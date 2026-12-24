@@ -1,5 +1,13 @@
 # OpenRank · 新仓库雷达（纯前端静态站）
 
+> 🏆 本项目获 **第二届开放原子大赛——OpenRank 开源数字生态分析与应用创新赛（OpenSODA）三等奖**（开放原子开源基金会主办，2024；[官方赛事页](https://www.openatom.org/journalism/detail/qNEFvZuQbln7)）
+
+## 项目背景与获奖 / Background & Award
+
+第二届开放原子大赛——OpenRank 开源数字生态分析与应用创新赛（OpenSODA）由开放原子开源基金会主办，华东师范大学、清华大学、复旦大学、湖北大学等联合承办，围绕 OpenDigger、IoTDB、EasyGraph 等开源项目鼓励参赛者基于开源生态数据开展应用创新。赛事于 2024 年 12 月进行报名、初赛与复赛，并于 2025 年 1 月 11 日线下 Top 16 路演及颁奖；详见[官方赛事页](https://www.openatom.org/journalism/detail/qNEFvZuQbln7)。
+
+本项目源于 OpenSODA 参赛作品，获得**三等奖**；此后演进为当前的纯前端开源仓库发现与健康度静态站点，使用 OpenDigger OpenRank 指标与 GitHub 元数据发现值得关注的新开源仓库。
+
 用 [OpenDigger](https://open-digger.cn/) 的 OpenRank 指标与 GitHub 仓库元数据，发现值得关注的新开源仓库，并给每个仓库附上一段简短中文点评。
 
 当前版本是 **纯前端静态站点**：React 19 + Vite + TypeScript，构建为静态文件，无后端运行时、无数据库、无登录。数据由 Node 22 ESM 脚本在构建/CI 阶段生成，直接写入 `public/data/`。

@@ -112,6 +112,16 @@ export function App() {
 
       <footer className="site-footer">
         <div className="site-footer-inner">
+          <span className="site-footer-award">
+            🏆 第二届开放原子大赛 · OpenRank 开源数字生态分析与应用创新赛（OpenSODA）三等奖 ·{' '}
+            <a
+              href="https://www.openatom.org/journalism/detail/qNEFvZuQbln7"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              官方赛事页 ↗
+            </a>
+          </span>
           <span>数据来源：GitHub API · OpenDigger · 旧版 rankopen.sql 基线</span>
           <span>点评由 AI/规则离线生成 · 收藏与笔记仅存本机浏览器</span>
         </div>

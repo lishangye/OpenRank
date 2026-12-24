@@ -106,6 +106,15 @@ export function HomeView({ repos, meta, favorites, onToggleFavorite, notes }: Ho
       <section className="hero">
         <p className="eyebrow">Open Source Discovery</p>
         <h1>新仓库雷达 · 用 OpenRank 发现值得关注的开源项目</h1>
+        <a
+          className="hero-award"
+          href="https://www.openatom.org/journalism/detail/qNEFvZuQbln7"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          <span aria-hidden="true">🏆</span>{' '}
+          第二届开放原子大赛 · OpenRank 开源数字生态分析与应用创新赛（OpenSODA）三等奖
+        </a>
         <p className="hero-sub">
           结合 GitHub 元数据与 OpenDigger OpenRank 指标，重点关注新近创建或近期活跃的仓库，并保留
           {' '}
