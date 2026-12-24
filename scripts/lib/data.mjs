@@ -38,6 +38,24 @@ export function normalizeMonthlySeries(raw, { limit = DEFAULT_SERIES_MONTHS } = 
   return sliced.map(([period, value]) => ({ period, value }));
 }
 
+/** Extract a non-null metric field from an existing series as an OpenDigger-style period map. */
+export function metricMapFromSeries(metrics, field) {
+  const result = {};
+  if (!Array.isArray(metrics)) return result;
+  for (const metric of metrics) {
+    if (
+      metric &&
+      typeof metric.period === 'string' &&
+      /^\d{4}-\d{2}$/.test(metric.period) &&
+      typeof metric[field] === 'number' &&
+      Number.isFinite(metric[field])
+    ) {
+      result[metric.period] = metric[field];
+    }
+  }
+  return result;
+}
+
 /** Combine OpenDigger openrank + stars maps into [{ period, openrank, stars }] ascending. */
 export function buildMetricSeries(openrankRaw, starsRaw, { limit = DEFAULT_SERIES_MONTHS } = {}) {
   const openrank = new Map(extractMonthlyPairs(openrankRaw));

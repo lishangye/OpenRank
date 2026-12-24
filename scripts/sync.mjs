@@ -18,6 +18,7 @@ import {
   HIGH_SCORE_THRESHOLD,
   buildMetricSeries,
   buildRuleReview,
+  metricMapFromSeries,
   validateDataset,
 } from './lib/data.mjs';
 
@@ -358,9 +359,10 @@ async function main() {
     let period = existing?.period ?? null;
 
     if (openrankOk || starsOk) {
+      // Preserve the last-good series for whichever metric failed transiently.
       metrics = buildMetricSeries(
-        openrankOk ? openrankRes.value : null,
-        starsOk ? starsRes.value : null,
+        openrankOk ? openrankRes.value : metricMapFromSeries(existing?.metrics, 'openrank'),
+        starsOk ? starsRes.value : metricMapFromSeries(existing?.metrics, 'stars'),
         { limit: DEFAULT_SERIES_MONTHS },
       );
     }
