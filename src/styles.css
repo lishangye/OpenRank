@@ -445,6 +445,7 @@ code {
   box-shadow: var(--shadow-sm);
   transition: border-color 0.15s, box-shadow 0.15s, transform 0.15s;
   min-width: 0;
+  cursor: pointer;
 }
 
 .repo-card:hover {

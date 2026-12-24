@@ -320,7 +320,13 @@ function RepoCard({ repo, favorite, hasNote, onToggleFavorite }: RepoCardProps) 
   const visibleTags = repo.tags.slice(0, 4);
 
   return (
-    <article className="repo-card">
+    <article
+      className="repo-card"
+      onClick={(event) => {
+        if ((event.target as Element).closest('a, button')) return;
+        window.location.hash = href.slice(1);
+      }}
+    >
       <div className="card-head">
         <div className="badge-row">
           <SegmentBadges segments={repo.segments} />

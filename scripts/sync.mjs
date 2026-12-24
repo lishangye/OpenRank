@@ -287,8 +287,10 @@ async function main() {
     if (i < searchQueries.length - 1) await sleep(1200);
   }
 
-  for (const fullName of manualRepos) {
-    if (typeof fullName !== 'string' || !fullName.includes('/')) continue;
+  const validManualRepos = manualRepos.filter(
+    (name) => typeof name === 'string' && name.includes('/'),
+  );
+  for (const fullName of validManualRepos) {
     try {
       const item = await fetchGithubRepo(fullName.trim());
       if (!item) continue;
@@ -302,10 +304,12 @@ async function main() {
   }
 
   const searchPartial = searchSucceeded < searchQueries.length;
+  const manualPartial = manuallyFetched < validManualRepos.length;
+  const partialFailure = searchPartial || manualPartial;
   const discoveredBase = new Map();
 
-  // On partial search failures, carry over previously discovered repos as last-good data.
-  if (searchPartial) {
+  // On partial GitHub failures, carry over previously discovered repos as last-good data.
+  if (partialFailure) {
     for (const [key, repo] of previousByKey) {
       if (legacyKeys.has(key)) continue;
       if (!discoveredBase.has(key)) discoveredBase.set(key, { carried: repo });
@@ -443,6 +447,7 @@ async function main() {
         queries: searchQueries.length,
         succeeded: searchSucceeded,
         freshCandidates: freshCandidates.size,
+        manualConfigured: validManualRepos.length,
         manualSucceeded: manuallyFetched,
       },
       opendigger: {
@@ -459,7 +464,7 @@ async function main() {
         openrankFailed: odOpenrankFailed,
         starsSucceeded: odStarsOk,
       },
-      searchPartial,
+      partialFailure,
     },
     warnings: warnings.slice(0, MAX_WARNINGS),
   };
@@ -472,7 +477,7 @@ async function main() {
     `Wrote ${repos.length} repos (legacy=${counts.legacy}, radar=${counts.radar}, high-score=${counts.highScore}, withOpenrank=${counts.withOpenrank}, withMetrics=${counts.withMetrics})`,
   );
   console.log(
-    `GitHub search ${searchSucceeded}/${searchQueries.length}, manual ${manuallyFetched}/${manualRepos.length}; OpenDigger openrank ${odOpenrankOk}/${odReposAttempted} (stars ${odStarsOk}/${odReposAttempted})`,
+    `GitHub search ${searchSucceeded}/${searchQueries.length}, manual ${manuallyFetched}/${validManualRepos.length}; OpenDigger openrank ${odOpenrankOk}/${odReposAttempted} (stars ${odStarsOk}/${odReposAttempted})`,
   );
   console.log(`Output: ${path.relative(ROOT, REPOS_PATH)}, ${path.relative(ROOT, META_PATH)}`);
 }
