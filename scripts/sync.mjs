@@ -1,41 +1,52 @@
 #!/usr/bin/env node
 /**
- * Static data pipeline for the OpenRank discovery site.
+ * Static data pipeline for the OpenRank health & selection radar site.
  *
- * - Legacy baseline: 106 repos converted from the old rankopen.sql dump.
- * - Discovery: a few modest GitHub Search queries for newer/active repos.
- * - OpenRank/Stars monthly series: OpenDigger public JSON files.
- * - Reviews: preserves existing LLM reviews; fills missing ones with deterministic rule text.
+ * - Legacy baseline: 106 repos from the old rankopen.sql snapshot (enriched with OpenDigger series).
+ * - Curated established catalog: scripts/curated-repos.json across 8 domains (metadata snapshot).
+ * - Radar discovery: a few modest GitHub Search queries targeting newer but data-covered repos.
+ * - OpenDigger multi-metric monthly series (10 metrics) for every catalog repo, with last-good fallback.
+ * - Transparent health model + risk flags + momentum/insights, computed by pure modules.
  *
- * Writes public/data/repos.json and public/data/meta.json. No database, no server.
- * Partial API failures keep the last good data (and always keep the legacy baseline).
+ * Writes public/data/repos.json, meta.json and insights.json. No database, no server.
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_SERIES_MONTHS,
+  HEALTH_MODEL,
   HIGH_SCORE_THRESHOLD,
-  buildMetricSeries,
+  OPENDIGGER_ENDPOINTS,
+  buildMultiMetricSeries,
   buildRuleReview,
+  extractMetricMap,
   metricMapFromSeries,
   validateDataset,
+  validateInsights,
 } from './lib/data.mjs';
+import { ALLOWED_DOMAINS, classifyDomain } from './lib/domain.mjs';
+import { METRIC_FIELDS, computeCatalogHealth } from './lib/health.mjs';
+import { buildInsights } from './lib/insights.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA_DIR = path.join(ROOT, 'public', 'data');
 const REPOS_PATH = path.join(DATA_DIR, 'repos.json');
 const META_PATH = path.join(DATA_DIR, 'meta.json');
+const INSIGHTS_PATH = path.join(DATA_DIR, 'insights.json');
 const LEGACY_PATH = path.join(ROOT, 'scripts', 'legacy-repos.json');
+const CURATED_PATH = path.join(ROOT, 'scripts', 'curated-repos.json');
 const SOURCES_PATH = path.join(ROOT, 'scripts', 'sources.json');
 
-const USER_AGENT = 'openrank-static-sync/3.0 (+https://github.com/lishangye/OpenRank)';
+const USER_AGENT = 'openrank-static-sync/4.0 (+https://github.com/lishangye/OpenRank)';
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN?.trim();
 const OPENDIGGER_BASE = 'https://oss.x-lab.info/open_digger/github';
 const GITHUB_TIMEOUT_MS = 12_000;
-const OPENDIGGER_TIMEOUT_MS = 7_000;
-const OPENDIGGER_CONCURRENCY = 6;
-const MAX_WARNINGS = 15;
+const OPENDIGGER_TIMEOUT_MS = 6_000;
+const OPENDIGGER_CONCURRENCY = 14;
+const MAX_WARNINGS = 25;
+const MAX_RADAR_REPOS = 20;
+const MIN_RADAR_METRIC_FIELDS = 7;
 
 const warnings = [];
 function warn(message) {
@@ -61,6 +72,10 @@ function cleanText(value) {
   if (typeof value !== 'string') return null;
   const trimmed = value.replace(/\s+/g, ' ').trim();
   return trimmed || null;
+}
+
+function isFiniteNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value);
 }
 
 async function fetchJson(url, headers = {}, timeoutMs = GITHUB_TIMEOUT_MS) {
@@ -110,8 +125,7 @@ function normalizeGithubItem(item, source) {
     ? item.topics.map((topic) => cleanText(topic)).filter(Boolean).slice(0, 6)
     : [];
   const starsRaw = item.stargazers_count;
-  const stars =
-    typeof starsRaw === 'number' && Number.isFinite(starsRaw) && starsRaw >= 0 ? Math.round(starsRaw) : null;
+  const stars = isFiniteNumber(starsRaw) && starsRaw >= 0 ? Math.round(starsRaw) : null;
   return {
     full_name: `${owner}/${repo}`,
     owner,
@@ -132,7 +146,7 @@ async function fetchGithubSearch(config, now) {
     q,
     sort: 'stars',
     order: 'desc',
-    per_page: String(Math.min(Math.max(config.perPage ?? 30, 1), 50)),
+    per_page: String(Math.min(Math.max(config.perPage ?? 20, 1), 50)),
     page: '1',
   });
   const url = `https://api.github.com/search/repositories?${params.toString()}`;
@@ -147,11 +161,6 @@ async function fetchGithubRepo(fullName) {
   const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
   const data = await fetchJson(url, githubHeaders());
   return normalizeGithubItem(data, 'manual');
-}
-
-async function fetchOpenDigger(owner, repo, metric) {
-  const url = `${OPENDIGGER_BASE}/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${metric}.json`;
-  return fetchJson(url, {}, OPENDIGGER_TIMEOUT_MS);
 }
 
 async function mapLimit(items, limit, worker) {
@@ -179,23 +188,13 @@ function readJsonIfExists(filePath) {
   }
 }
 
-function segmentsForLegacy(openrank) {
-  const segments = ['legacy'];
-  if (typeof openrank === 'number' && Number.isFinite(openrank) && openrank >= HIGH_SCORE_THRESHOLD) {
-    segments.push('high-score');
-  }
+function segmentsFor(kind, openrank) {
+  const segments = [kind];
+  if (isFiniteNumber(openrank) && openrank >= HIGH_SCORE_THRESHOLD) segments.push('high-score');
   return segments;
 }
 
-function segmentsForRadar(openrank) {
-  const segments = ['radar'];
-  if (typeof openrank === 'number' && Number.isFinite(openrank) && openrank >= HIGH_SCORE_THRESHOLD) {
-    segments.push('high-score');
-  }
-  return segments;
-}
-
-function keepExistingReview(existing, fallbackRepo) {
+function keepExistingReview(existing, repoForRule) {
   if (
     existing &&
     typeof existing.review === 'string' &&
@@ -204,22 +203,72 @@ function keepExistingReview(existing, fallbackRepo) {
   ) {
     return { review: existing.review, reviewSource: existing.reviewSource };
   }
-  return { review: buildRuleReview(fallbackRepo), reviewSource: 'rule' };
+  return { review: buildRuleReview(repoForRule), reviewSource: 'rule' };
 }
 
-function latestOpenrankFromMetrics(metrics) {
+function latestMetric(metrics, field) {
+  if (!Array.isArray(metrics)) return null;
   for (let i = metrics.length - 1; i >= 0; i -= 1) {
-    const value = metrics[i]?.openrank;
-    if (typeof value === 'number' && Number.isFinite(value)) return { openrank: value, period: metrics[i].period };
+    const value = metrics[i]?.[field];
+    if (isFiniteNumber(value)) return { value, period: metrics[i].period };
   }
   return null;
 }
 
+function metricFieldCoverage(metrics) {
+  const fields = new Set();
+  if (!Array.isArray(metrics)) return 0;
+  for (const row of metrics) {
+    for (const field of METRIC_FIELDS) {
+      if (isFiniteNumber(row?.[field])) fields.add(field);
+    }
+  }
+  return fields.size;
+}
+
+async function fetchRepoMetricMaps(seedMetrics, previous) {
+  const previousMaps = {};
+  for (const field of METRIC_FIELDS) {
+    previousMaps[field] = metricMapFromSeries(previous, field);
+  }
+  const maps = {};
+  const stats = { requests: 0, succeeded: 0, notFound: 0, failures: 0 };
+  for (const field of METRIC_FIELDS) {
+    const endpoint = OPENDIGGER_ENDPOINTS[field];
+    const url = `${OPENDIGGER_BASE}/${encodeURIComponent(seedMetrics.owner)}/${encodeURIComponent(seedMetrics.repo)}/${endpoint}.json`;
+    stats.requests += 1;
+    try {
+      const raw = await fetchJson(url, {}, OPENDIGGER_TIMEOUT_MS);
+      let parsed = extractMetricMap(field, raw);
+      if (Object.keys(parsed).length === 0 && Object.keys(previousMaps[field]).length > 0) {
+        parsed = previousMaps[field]; // preserve last-good if upstream returned an empty payload
+      }
+      maps[field] = parsed;
+      stats.succeeded += 1;
+    } catch (error) {
+      if (error.status === 404) {
+        stats.notFound += 1;
+      } else {
+        stats.failures += 1;
+      }
+      maps[field] = previousMaps[field];
+    }
+  }
+  return { maps, stats };
+}
+
 async function main() {
   const startedAt = new Date();
+  const generatedAt = startedAt.toISOString();
+
   const legacyRaw = readJsonIfExists(LEGACY_PATH);
   if (!Array.isArray(legacyRaw) || legacyRaw.length === 0) {
     throw new Error('scripts/legacy-repos.json is missing or empty');
+  }
+  const curatedRaw = readJsonIfExists(CURATED_PATH);
+  const curatedList = Array.isArray(curatedRaw) ? curatedRaw : [];
+  if (curatedList.length === 0) {
+    throw new Error('scripts/curated-repos.json is missing or empty');
   }
   const sourcesConfig = readJsonIfExists(SOURCES_PATH) ?? {};
   const searchQueries = Array.isArray(sourcesConfig.searchQueries) ? sourcesConfig.searchQueries : [];
@@ -234,43 +283,136 @@ async function main() {
     }
   }
 
-  // 1) Legacy baseline (always present, never fetched from network).
-  const legacyRepos = [];
-  const legacyKeys = new Set();
+  const catalogSeeds = new Map(); // key -> seed (base kind: legacy | established)
+  const radarSeeds = new Map(); // key -> seed (candidate radar repos, filtered after metrics)
+
+  function addSeed(seed) {
+    const key = seed.full_name.toLowerCase();
+    if (!catalogSeeds.has(key) && !radarSeeds.has(key)) {
+      if (seed.kind === 'radar') radarSeeds.set(key, seed);
+      else catalogSeeds.set(key, seed);
+    }
+  }
+
+  // 1) Legacy baseline (always present).
   for (const base of legacyRaw) {
-    if (!base || typeof base.full_name !== 'string') continue;
+    if (!base || typeof base.full_name !== 'string' || !base.full_name.includes('/')) continue;
     const key = base.full_name.toLowerCase();
-    if (legacyKeys.has(key)) continue;
-    legacyKeys.add(key);
+    if (catalogSeeds.has(key)) continue;
     const existing = previousByKey.get(key);
-    const metrics = Array.isArray(existing?.metrics) ? existing.metrics : [];
-    const baseRepo = {
+    const tags = Array.isArray(base.tags) ? base.tags : [];
+    const description = base.description ?? existing?.description ?? null;
+    const language = base.language ?? existing?.language ?? null;
+    addSeed({
+      kind: 'legacy',
       full_name: base.full_name,
-      owner: base.owner,
-      repo: base.repo,
-      description: base.description ?? null,
-      language: base.language ?? null,
-      stars: typeof base.stars === 'number' ? base.stars : null,
-      openrank: typeof base.openrank === 'number' ? base.openrank : null,
-      period: base.period ?? null,
-      tags: Array.isArray(base.tags) ? base.tags : [],
-      segments: segmentsForLegacy(base.openrank),
+      owner: base.owner ?? base.full_name.split('/')[0],
+      repo: base.repo ?? base.full_name.split('/')[1],
+      description,
+      language,
+      stars: isFiniteNumber(base.stars) ? base.stars : isFiniteNumber(existing?.stars) ? existing.stars : null,
+      tags,
       source: 'legacy',
       createdAt: existing?.createdAt ?? null,
       pushedAt: existing?.pushedAt ?? null,
       addedAt: base.addedAt ?? existing?.addedAt ?? null,
-      metrics,
-    };
-    const review = keepExistingReview(existing, baseRepo);
-    legacyRepos.push({ ...baseRepo, ...review });
+      baseOpenrank: isFiniteNumber(base.openrank) ? base.openrank : null,
+      basePeriod: base.period ?? null,
+      domain: classifyDomain({ full_name: base.full_name, description, language, tags }),
+      existing,
+    });
   }
 
-  // 2) GitHub Search discovery.
+  // 2) Curated established catalog.
+  for (const item of curatedList) {
+    if (!item || typeof item.full_name !== 'string' || !item.full_name.includes('/')) continue;
+    const key = item.full_name.toLowerCase();
+    if (catalogSeeds.has(key)) continue;
+    const existing = previousByKey.get(key);
+    const [owner, repo] = item.full_name.split('/');
+    const tags = Array.isArray(item.tags) ? item.tags.filter((t) => typeof t === 'string') : [];
+    const domain = ALLOWED_DOMAINS.includes(item.domain)
+      ? item.domain
+      : classifyDomain({ ...item, tags });
+    addSeed({
+      kind: 'established',
+      full_name: item.full_name,
+      owner: item.owner ?? owner,
+      repo: item.repo ?? repo,
+      description: item.description ?? existing?.description ?? null,
+      language: item.language ?? existing?.language ?? null,
+      stars: isFiniteNumber(item.stars)
+        ? item.stars
+        : isFiniteNumber(existing?.stars)
+          ? existing.stars
+          : null,
+      tags,
+      source: 'curated',
+      createdAt: item.createdAt ?? existing?.createdAt ?? null,
+      pushedAt: item.pushedAt ?? existing?.pushedAt ?? null,
+      addedAt: existing?.addedAt ?? generatedAt,
+      domain,
+      existing,
+    });
+  }
+
+  // 3) Manual repos (modest GitHub metadata fetch).
+  const validManualRepos = manualRepos.filter(
+    (name) => typeof name === 'string' && name.includes('/'),
+  );
+  let manuallyFetched = 0;
+  for (const fullName of validManualRepos) {
+    const key = fullName.trim().toLowerCase();
+    if (catalogSeeds.has(key) || radarSeeds.has(key)) continue;
+    const existing = previousByKey.get(key);
+    try {
+      const item = await fetchGithubRepo(fullName.trim());
+      if (!item) continue;
+      manuallyFetched += 1;
+      addSeed({
+        kind: 'established',
+        full_name: item.full_name,
+        owner: item.owner,
+        repo: item.repo,
+        description: item.description,
+        language: item.language,
+        stars: item.stars,
+        tags: item.tags,
+        source: 'manual',
+        createdAt: item.createdAt,
+        pushedAt: item.pushedAt,
+        addedAt: existing?.addedAt ?? generatedAt,
+        domain: classifyDomain(item),
+        existing,
+      });
+      console.log(`Manual repo ${item.full_name}: ok`);
+    } catch (error) {
+      warn(`Manual repo ${fullName} failed: ${error.message}`);
+      if (existing && typeof existing.full_name === 'string') {
+        addSeed({
+          kind: 'established',
+          full_name: existing.full_name,
+          owner: existing.owner,
+          repo: existing.repo,
+          description: existing.description ?? null,
+          language: existing.language ?? null,
+          stars: isFiniteNumber(existing.stars) ? existing.stars : null,
+          tags: Array.isArray(existing.tags) ? existing.tags : [],
+          source: 'manual',
+          createdAt: existing.createdAt ?? null,
+          pushedAt: existing.pushedAt ?? null,
+          addedAt: existing.addedAt ?? null,
+          domain: classifyDomain(existing),
+          existing,
+        });
+      }
+    }
+  }
+
+  // 4) Radar discovery: modest GitHub Search queries targeted at newer repos with OpenDigger coverage.
   const freshCandidates = new Map();
   let searchSucceeded = 0;
-  let manuallyFetched = 0;
   const now = startedAt.getTime();
-
   for (let i = 0; i < searchQueries.length; i += 1) {
     const config = searchQueries[i];
     try {
@@ -278,7 +420,7 @@ async function main() {
       searchSucceeded += 1;
       for (const item of items) {
         const key = item.full_name.toLowerCase();
-        if (legacyKeys.has(key)) continue;
+        if (catalogSeeds.has(key) || radarSeeds.has(key)) continue;
         if (!freshCandidates.has(key)) freshCandidates.set(key, item);
       }
       console.log(`GitHub search "${config.name ?? i + 1}": ${items.length} item(s)`);
@@ -288,131 +430,203 @@ async function main() {
     if (i < searchQueries.length - 1) await sleep(1200);
   }
 
-  const validManualRepos = manualRepos.filter(
-    (name) => typeof name === 'string' && name.includes('/'),
-  );
-  for (const fullName of validManualRepos) {
-    try {
-      const item = await fetchGithubRepo(fullName.trim());
-      if (!item) continue;
-      manuallyFetched += 1;
-      const key = item.full_name.toLowerCase();
-      if (!legacyKeys.has(key)) freshCandidates.set(key, { ...item, source: 'manual' });
-      console.log(`Manual repo ${item.full_name}: ok`);
-    } catch (error) {
-      warn(`Manual repo ${fullName} failed: ${error.message}`);
-    }
-  }
-
   const searchPartial = searchSucceeded < searchQueries.length;
-  const manualPartial = manuallyFetched < validManualRepos.length;
-  const partialFailure = searchPartial || manualPartial;
-  const discoveredBase = new Map();
-
-  // On partial GitHub failures, carry over previously discovered repos as last-good data.
-  if (partialFailure) {
-    for (const [key, repo] of previousByKey) {
-      if (legacyKeys.has(key)) continue;
-      if (!discoveredBase.has(key)) discoveredBase.set(key, { carried: repo });
-    }
-  }
   for (const [key, item] of freshCandidates) {
-    discoveredBase.set(key, { fresh: item, existing: previousByKey.get(key) });
+    const existing = previousByKey.get(key);
+    radarSeeds.set(key, {
+      kind: 'radar',
+      radarOrigin: 'fresh',
+      full_name: item.full_name,
+      owner: item.owner,
+      repo: item.repo,
+      description: item.description,
+      language: item.language,
+      stars: item.stars,
+      tags: item.tags,
+      source: item.source,
+      createdAt: item.createdAt,
+      pushedAt: item.pushedAt,
+      addedAt: existing?.addedAt ?? generatedAt,
+      domain: classifyDomain({ ...item, domain: undefined }),
+      existing,
+    });
   }
 
-  // 3) OpenDigger metrics for fresh candidates (carried-over entries keep their last-good data).
-  let odReposAttempted = 0;
-  let odOpenrankOk = 0;
-  let odOpenrankFailed = 0;
-  let odStarsOk = 0;
-
-  const discoveredItems = [...discoveredBase.entries()];
-  const discoveredRepos = await mapLimit(discoveredItems, OPENDIGGER_CONCURRENCY, async ([key, entry]) => {
-    if (!entry.fresh) {
-      const carried = entry.carried;
-      if (!carried || typeof carried.full_name !== 'string') return null;
-      return {
-        ...carried,
-        tags: Array.isArray(carried.tags) ? carried.tags : [],
-        segments: segmentsForRadar(carried.openrank),
-        metrics: Array.isArray(carried.metrics) ? carried.metrics : [],
-        reviewSource: carried.reviewSource === 'llm' ? 'llm' : 'rule',
-        review: carried.review?.trim() ? carried.review : buildRuleReview(carried),
-      };
+  // Keep some previously discovered radar repos (that had OpenDigger OpenRank) as candidates too;
+  // on partial GitHub failures the previous radar set is preserved as last-good.
+  for (const repo of previousList) {
+    if (!repo || typeof repo.full_name !== 'string') continue;
+    const key = repo.full_name.toLowerCase();
+    if (catalogSeeds.has(key) || radarSeeds.has(key)) continue;
+    const isRadar = Array.isArray(repo.segments) && repo.segments.includes('radar');
+    if (!isRadar) continue;
+    if (!isFiniteNumber(repo.openrank) && !(Array.isArray(repo.metrics) && repo.metrics.length > 0)) continue;
+    if (!searchPartial && freshCandidates.size > 0) {
+      // Keep up to a small set of previous radar repos with OpenRank to preserve continuity.
     }
+    radarSeeds.set(key, {
+      kind: 'radar',
+      radarOrigin: 'previous',
+      full_name: repo.full_name,
+      owner: repo.owner,
+      repo: repo.repo,
+      description: repo.description ?? null,
+      language: repo.language ?? null,
+      stars: isFiniteNumber(repo.stars) ? repo.stars : null,
+      tags: Array.isArray(repo.tags) ? repo.tags : [],
+      source: ['github', 'manual'].includes(repo.source) ? repo.source : 'github',
+      createdAt: repo.createdAt ?? null,
+      pushedAt: repo.pushedAt ?? null,
+      addedAt: repo.addedAt ?? generatedAt,
+      domain: classifyDomain(repo),
+      existing: repo,
+    });
+  }
 
-    const fresh = entry.fresh;
-    const existing = entry.existing;
-    odReposAttempted += 1;
-    const [openrankRes, starsRes] = await Promise.allSettled([
-      fetchOpenDigger(fresh.owner, fresh.repo, 'openrank'),
-      fetchOpenDigger(fresh.owner, fresh.repo, 'stars'),
-    ]);
-    const openrankOk = openrankRes.status === 'fulfilled';
-    const starsOk = starsRes.status === 'fulfilled';
-    if (openrankOk) odOpenrankOk += 1;
-    else odOpenrankFailed += 1;
-    if (starsOk) odStarsOk += 1;
+  // 5) Fetch OpenDigger multi-metric series for all seeds (catalog + radar candidates).
+  const allSeeds = [...catalogSeeds.values(), ...radarSeeds.values()];
+  let nextSeed = 0;
+  const fetchStats = { requests: 0, succeeded: 0, notFound: 0, failures: 0, reposAttempted: 0 };
+  const metricsByKey = new Map();
 
-    let metrics = Array.isArray(existing?.metrics) ? existing.metrics : [];
-    let openrank = existing?.openrank ?? null;
-    let period = existing?.period ?? null;
-
-    if (openrankOk || starsOk) {
-      // Preserve the last-good series for whichever metric failed transiently.
-      metrics = buildMetricSeries(
-        openrankOk ? openrankRes.value : metricMapFromSeries(existing?.metrics, 'openrank'),
-        starsOk ? starsRes.value : metricMapFromSeries(existing?.metrics, 'stars'),
-        { limit: DEFAULT_SERIES_MONTHS },
-      );
-    }
-    if (openrankOk) {
-      const latest = latestOpenrankFromMetrics(metrics);
-      if (latest) {
-        openrank = latest.openrank;
-        period = latest.period;
+  async function seedWorker() {
+    while (nextSeed < allSeeds.length) {
+      const seed = allSeeds[nextSeed];
+      nextSeed += 1;
+      const key = seed.full_name.toLowerCase();
+      const previousMetrics = Array.isArray(seed.existing?.metrics) ? seed.existing.metrics : [];
+      fetchStats.reposAttempted += 1;
+      const { maps, stats } = await fetchRepoMetricMaps(seed, previousMetrics);
+      fetchStats.requests += stats.requests;
+      fetchStats.succeeded += stats.succeeded;
+      fetchStats.notFound += stats.notFound;
+      fetchStats.failures += stats.failures;
+      metricsByKey.set(key, buildMultiMetricSeries(maps, { limit: DEFAULT_SERIES_MONTHS }));
+      if (fetchStats.reposAttempted % 25 === 0) {
+        console.log(`OpenDigger fetched ${fetchStats.reposAttempted}/${allSeeds.length} repos`);
       }
-    } else if (!existing) {
-      openrank = null;
-      period = null;
     }
+  }
+  await Promise.all(Array.from({ length: OPENDIGGER_CONCURRENCY }, seedWorker));
 
-    const repo = {
-      full_name: fresh.full_name,
-      owner: fresh.owner,
-      repo: fresh.repo,
-      description: fresh.description,
-      language: fresh.language,
-      stars: fresh.stars,
+  function materializeRepo(seed, metrics, segmentKind) {
+    const existing = seed.existing;
+    const openrankLatest = latestMetric(metrics, 'openrank');
+    let openrank = openrankLatest?.value ?? null;
+    let period = openrankLatest?.period ?? null;
+    if (openrank === null && seed.kind === 'legacy' && isFiniteNumber(seed.baseOpenrank)) {
+      openrank = seed.baseOpenrank;
+      period = seed.basePeriod ?? existing?.period ?? null;
+    }
+    const baseRepo = {
+      full_name: seed.full_name,
+      owner: seed.owner,
+      repo: seed.repo,
+      description: seed.description ?? null,
+      language: seed.language ?? null,
+      stars: isFiniteNumber(seed.stars) ? seed.stars : isFiniteNumber(existing?.stars) ? existing.stars : null,
       openrank,
       period,
-      tags: fresh.tags,
-      segments: segmentsForRadar(openrank),
-      source: fresh.source,
-      createdAt: fresh.createdAt,
-      pushedAt: fresh.pushedAt,
-      addedAt: existing?.addedAt ?? startedAt.toISOString(),
+      tags: Array.isArray(seed.tags) ? seed.tags : [],
+      segments: segmentsFor(segmentKind, openrank),
+      domain: ALLOWED_DOMAINS.includes(seed.domain) ? seed.domain : classifyDomain(seed),
+      source: seed.source,
+      createdAt: seed.createdAt ?? null,
+      pushedAt: seed.pushedAt ?? null,
+      addedAt: seed.addedAt ?? existing?.addedAt ?? null,
       metrics,
     };
-    const review = keepExistingReview(existing, repo);
-    return { ...repo, ...review };
-  });
+    const review = keepExistingReview(existing, baseRepo);
+    return { ...baseRepo, ...review };
+  }
 
-  const repos = [...legacyRepos, ...discoveredRepos.filter(Boolean)];
+  // Materialize catalog seeds.
+  const repos = [];
+  for (const seed of catalogSeeds.values()) {
+    const key = seed.full_name.toLowerCase();
+    const metrics = metricsByKey.get(key) ?? [];
+    const segmentKind = seed.kind === 'legacy' ? 'legacy' : 'established';
+    repos.push(materializeRepo(seed, metrics, segmentKind));
+  }
+
+  // Select radar repos: must have OpenDigger OpenRank and reasonable metric field coverage.
+  const radarCandidates = [...radarSeeds.values()]
+    .map((seed) => {
+      const key = seed.full_name.toLowerCase();
+      const metrics = metricsByKey.get(key) ?? [];
+      return {
+        seed,
+        metrics,
+        openrankLatest: latestMetric(metrics, 'openrank'),
+        coverage: metricFieldCoverage(metrics),
+      };
+    })
+    .filter(
+      (item) =>
+        item.openrankLatest !== null &&
+        item.coverage >= MIN_RADAR_METRIC_FIELDS &&
+        item.metrics.length >= 3,
+    )
+    .sort(
+      (a, b) =>
+        b.openrankLatest.value - a.openrankLatest.value ||
+        (b.seed.stars ?? 0) - (a.seed.stars ?? 0) ||
+        a.seed.full_name.localeCompare(b.seed.full_name),
+    );
+
+  let selectedRadar = radarCandidates.slice(0, MAX_RADAR_REPOS);
+  // Preserve some previously discovered radar repos on partial search failures.
+  if (searchPartial) {
+    const previousRadar = radarCandidates.filter((item) => item.seed.radarOrigin === 'previous');
+    const freshRadar = radarCandidates.filter((item) => item.seed.radarOrigin === 'fresh');
+    const merged = [...previousRadar, ...freshRadar];
+    const seen = new Set();
+    selectedRadar = merged
+      .filter((item) => {
+        const key = item.seed.full_name.toLowerCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .slice(0, MAX_RADAR_REPOS);
+  }
+  for (const item of selectedRadar) {
+    repos.push(materializeRepo(item.seed, item.metrics, 'radar'));
+  }
+
+  console.log(
+    `Catalog: catalogSeeds=${catalogSeeds.size}, total repos materialized=${repos.length}, radar selected=${selectedRadar.length}/${radarSeeds.size} candidates`,
+  );
+
+  // 6) Health model + risk flags + summaries.
+  const { healthByKey, catalog: healthCatalog } = computeCatalogHealth(repos);
+  for (const repo of repos) {
+    repo.health = healthByKey.get(repo.full_name.toLowerCase());
+  }
+
   repos.sort((a, b) => {
-    const ao = typeof a.openrank === 'number' ? a.openrank : -Infinity;
-    const bo = typeof b.openrank === 'number' ? b.openrank : -Infinity;
+    const ah = isFiniteNumber(a.health?.score) ? a.health.score : -Infinity;
+    const bh = isFiniteNumber(b.health?.score) ? b.health.score : -Infinity;
+    if (ah !== bh) return bh - ah;
+    const ao = isFiniteNumber(a.openrank) ? a.openrank : -Infinity;
+    const bo = isFiniteNumber(b.openrank) ? b.openrank : -Infinity;
     if (ao !== bo) return bo - ao;
-    const as = typeof a.stars === 'number' ? a.stars : -Infinity;
-    const bs = typeof b.stars === 'number' ? b.stars : -Infinity;
-    if (as !== bs) return bs - as;
     return a.full_name.localeCompare(b.full_name);
   });
 
+  // 7) Validate before writing anything.
   const validation = validateDataset(repos);
   if (!validation.ok) {
     console.error('Generated dataset is invalid; keeping previous files untouched.');
-    for (const error of validation.errors.slice(0, 20)) console.error(`  - ${error}`);
+    for (const error of validation.errors.slice(0, 25)) console.error(`  - ${error}`);
+    process.exitCode = 1;
+    return;
+  }
+  const insights = buildInsights(repos, { generatedAt });
+  const insightsValidation = validateInsights(insights, repos);
+  if (!insightsValidation.ok) {
+    console.error('Generated insights are invalid; keeping previous files untouched.');
+    for (const error of insightsValidation.errors.slice(0, 25)) console.error(`  - ${error}`);
     process.exitCode = 1;
     return;
   }
@@ -420,11 +634,20 @@ async function main() {
   const counts = {
     total: repos.length,
     legacy: repos.filter((repo) => repo.segments.includes('legacy')).length,
+    established: repos.filter((repo) => repo.segments.includes('established')).length,
     radar: repos.filter((repo) => repo.segments.includes('radar')).length,
     highScore: repos.filter((repo) => repo.segments.includes('high-score')).length,
     withOpenrank: repos.filter((repo) => repo.openrank !== null).length,
     withMetrics: repos.filter((repo) => repo.metrics.length > 0).length,
+    withCompleteMetrics: repos.filter(
+      (repo) => repo.metrics.length >= 6 && metricFieldCoverage(repo.metrics) >= 8,
+    ).length,
+    withHealth: repos.filter((repo) => repo.health.score !== null).length,
+    highConfidence: repos.filter((repo) => repo.health.confidence === 'high').length,
     languages: new Set(repos.map((repo) => repo.language).filter(Boolean)).size,
+    domains: healthCatalog.domainCounts,
+    verdicts: healthCatalog.verdictCounts,
+    confidence: healthCatalog.confidenceCounts,
     reviews: {
       total: repos.filter((repo) => repo.review.trim()).length,
       llm: repos.filter((repo) => repo.reviewSource === 'llm').length,
@@ -432,11 +655,22 @@ async function main() {
     },
   };
 
+  const opendiggerStatus =
+    fetchStats.requests === 0
+      ? 'skipped'
+      : fetchStats.failures === 0
+        ? 'ok'
+        : fetchStats.succeeded > 0
+          ? 'partial'
+          : 'failed';
+
   const meta = {
-    generatedAt: startedAt.toISOString(),
+    generatedAt,
+    latestPeriod: healthCatalog.latestPeriod,
     counts,
     sources: {
-      legacy: { file: 'scripts/legacy-repos.json', count: legacyRepos.length },
+      legacy: { file: 'scripts/legacy-repos.json', count: counts.legacy },
+      curated: { file: 'scripts/curated-repos.json', count: curatedList.length },
       github: {
         status:
           searchQueries.length === 0
@@ -453,35 +687,55 @@ async function main() {
         manualSucceeded: manuallyFetched,
       },
       opendigger: {
-        status:
-          odReposAttempted === 0
-            ? 'skipped'
-            : odOpenrankFailed === 0
-              ? 'ok'
-              : odOpenrankOk > 0
-                ? 'partial'
-                : 'failed',
-        reposAttempted: odReposAttempted,
-        openrankSucceeded: odOpenrankOk,
-        openrankFailed: odOpenrankFailed,
-        starsSucceeded: odStarsOk,
+        status: opendiggerStatus,
+        endpoints: Object.values(OPENDIGGER_ENDPOINTS),
+        reposAttempted: fetchStats.reposAttempted,
+        requests: fetchStats.requests,
+        succeeded: fetchStats.succeeded,
+        notFound: fetchStats.notFound,
+        failures: fetchStats.failures,
       },
-      partialFailure,
+      partialFailure: searchPartial || manuallyFetched < validManualRepos.length,
+    },
+    healthModel: HEALTH_MODEL,
+    insights: {
+      rising: insights.rising.length,
+      newEntrants: insights.newEntrants.length,
+      warnings: insights.warnings.length,
     },
     warnings: warnings.slice(0, MAX_WARNINGS),
   };
 
+  if (fetchStats.failures > 0) {
+    meta.warnings = [
+      ...meta.warnings,
+      `OpenDigger 有 ${fetchStats.failures} 次请求失败（非 404），已尽量复用上次成功数据。`,
+    ].slice(0, MAX_WARNINGS);
+  }
+
+  // Write compact one-repo-per-line JSON to keep repos.json small and diff-friendly.
   mkdirSync(DATA_DIR, { recursive: true });
-  writeFileSync(REPOS_PATH, `${JSON.stringify(repos, null, 2)}\n`);
+  const reposJson = `[\n${repos.map((repo) => JSON.stringify(repo)).join(',\n')}\n]\n`;
+  writeFileSync(REPOS_PATH, reposJson);
+  writeFileSync(INSIGHTS_PATH, `${JSON.stringify(insights, null, 2)}\n`);
   writeFileSync(META_PATH, `${JSON.stringify(meta, null, 2)}\n`);
 
   console.log(
-    `Wrote ${repos.length} repos (legacy=${counts.legacy}, radar=${counts.radar}, high-score=${counts.highScore}, withOpenrank=${counts.withOpenrank}, withMetrics=${counts.withMetrics})`,
+    `Wrote ${counts.total} repos (legacy=${counts.legacy}, established=${counts.established}, radar=${counts.radar}, withOpenrank=${counts.withOpenrank}, withCompleteMetrics=${counts.withCompleteMetrics}, withHealth=${counts.withHealth}, highConfidence=${counts.highConfidence})`,
   );
   console.log(
-    `GitHub search ${searchSucceeded}/${searchQueries.length}, manual ${manuallyFetched}/${validManualRepos.length}; OpenDigger openrank ${odOpenrankOk}/${odReposAttempted} (stars ${odStarsOk}/${odReposAttempted})`,
+    `Health verdicts: ${Object.entries(counts.verdicts)
+      .map(([key, value]) => `${key}=${value}`)
+      .join(', ')}; domains: ${Object.entries(counts.domains)
+      .map(([key, value]) => `${key}=${value}`)
+      .join(', ')}`,
   );
-  console.log(`Output: ${path.relative(ROOT, REPOS_PATH)}, ${path.relative(ROOT, META_PATH)}`);
+  console.log(
+    `GitHub search ${searchSucceeded}/${searchQueries.length}, manual ${manuallyFetched}/${validManualRepos.length}; OpenDigger ${fetchStats.succeeded}/${fetchStats.requests} requests ok (404=${fetchStats.notFound}, failures=${fetchStats.failures})`,
+  );
+  console.log(
+    `Output: ${path.relative(ROOT, REPOS_PATH)} (${reposJson.length} bytes), ${path.relative(ROOT, INSIGHTS_PATH)}, ${path.relative(ROOT, META_PATH)}`,
+  );
 }
 
 main().catch((error) => {

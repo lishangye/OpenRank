@@ -1,9 +1,10 @@
+import { DOMAIN_LABELS } from '../lib/health';
 import { formatSigned } from '../lib/format';
 import { SEGMENT_LABELS } from '../lib/repos';
 import type { Trend } from '../lib/trend';
-import type { ReviewSource, Segment } from '../types';
+import type { Domain, ReviewSource, Segment } from '../types';
 
-const SEGMENT_ORDER: Segment[] = ['radar', 'legacy', 'high-score'];
+const SEGMENT_ORDER: Segment[] = ['radar', 'established', 'legacy', 'high-score'];
 
 export function SegmentBadges({ segments, limit = 3 }: { segments: Segment[]; limit?: number }) {
   const ordered = SEGMENT_ORDER.filter((segment) => segments.includes(segment)).slice(0, limit);
@@ -16,6 +17,10 @@ export function SegmentBadges({ segments, limit = 3 }: { segments: Segment[]; li
       ))}
     </>
   );
+}
+
+export function DomainBadge({ domain }: { domain: Domain }) {
+  return <span className="pill pill-domain">{DOMAIN_LABELS[domain] ?? domain}</span>;
 }
 
 export function TrendBadge({ trend }: { trend: Trend | null }) {

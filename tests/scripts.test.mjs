@@ -4,16 +4,66 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
+  HEALTH_MODEL,
   HIGH_SCORE_THRESHOLD,
   buildMetricSeries,
+  buildMultiMetricSeries,
   buildRuleReview,
   computeTrend,
+  extractMetricMap,
   metricMapFromSeries,
   normalizeMonthlySeries,
+  normalizeResponseTimeLevels,
   validateDataset,
+  validateInsights,
 } from '../scripts/lib/data.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function validMetric(overrides = {}) {
+  return {
+    period: '2024-10',
+    openrank: 45.67,
+    stars: 12,
+    activity: 30,
+    attention: 20,
+    participants: 5,
+    issueResponse7d: 0.8,
+    issuesNew: 8,
+    issuesClosed: 6,
+    changeRequests: 4,
+    newContributors: 2,
+    ...overrides,
+  };
+}
+
+function validHealth(overrides = {}) {
+  return {
+    score: 72.5,
+    verdict: 'good',
+    verdictLabel: '良好',
+    confidence: 'high',
+    dataCoverage: 1,
+    dimensions: {
+      activity: 70,
+      community: 74,
+      growth: 68,
+      sustainability: 65,
+      influence: 80,
+    },
+    flags: [
+      {
+        id: 'sample-flag',
+        severity: 'info',
+        label_zh: '示例提示',
+        label_en: 'Sample note',
+        evidence: '示例证据 12.3%。',
+      },
+    ],
+    summary: '综合健康分 72.5（良好，置信度高）。',
+    ...overrides,
+  };
+}
 
 function validRepo(overrides = {}) {
   return {
@@ -27,14 +77,16 @@ function validRepo(overrides = {}) {
     period: '2024-10',
     tags: ['ai', 'tool'],
     segments: ['radar'],
+    domain: 'ai',
     source: 'github',
     createdAt: '2024-01-02T00:00:00Z',
     pushedAt: '2026-11-20T00:00:00Z',
     addedAt: '2026-12-01T00:00:00Z',
     metrics: [
-      { period: '2024-09', openrank: 40.5, stars: 10 },
-      { period: '2024-10', openrank: 45.67, stars: 12 },
+      validMetric({ period: '2024-09', openrank: 40.5 }),
+      validMetric({ period: '2024-10', openrank: 45.67 }),
     ],
+    health: validHealth(),
     review: '示例点评。',
     reviewSource: 'rule',
     ...overrides,
@@ -65,6 +117,29 @@ test('normalizeMonthlySeries filters and sorts monthly keys only', () => {
   assert.deepEqual(normalizeMonthlySeries([1, 2, 3]), []);
 });
 
+test('normalizeResponseTimeLevels derives 7-day response share from levels buckets', () => {
+  const raw = {
+    avg: { '2024-10': -5476.69 },
+    levels: {
+      '2024-09': [10, 5, 5, 30],
+      '2024-10': [80, 10, 5, 5],
+      '2024-11': [0, 0, 0, 0],
+      'bad': [1, 2, 3, 4],
+    },
+  };
+  assert.deepEqual(normalizeResponseTimeLevels(raw), {
+    '2024-09': 0.3,
+    '2024-10': 0.9,
+  });
+  assert.deepEqual(normalizeResponseTimeLevels({ avg: { '2024-10': -1 } }), {});
+  assert.deepEqual(normalizeResponseTimeLevels(null), {});
+  assert.deepEqual(extractMetricMap('issueResponse7d', raw), {
+    '2024-09': 0.3,
+    '2024-10': 0.9,
+  });
+  assert.deepEqual(extractMetricMap('openrank', { '2024-01': 3, avg: 99 }), { '2024-01': 3 });
+});
+
 test('buildMetricSeries combines openrank and stars by month', () => {
   const metrics = buildMetricSeries(
     { '2024-01': 10, '2024-02': 20, '2024-03': 30 },
@@ -77,6 +152,38 @@ test('buildMetricSeries combines openrank and stars by month', () => {
     { period: '2024-04', openrank: null, stars: 9 },
   ]);
   assert.deepEqual(buildMetricSeries(null, null), []);
+});
+
+test('buildMultiMetricSeries merges all metric fields compactly', () => {
+  const series = buildMultiMetricSeries(
+    {
+      openrank: { '2024-01': 10, '2024-02': 20 },
+      stars: { '2024-02': 5 },
+      activity: { '2024-01': 30 },
+      attention: { '2024-02': 12 },
+      participants: { '2024-01': 4, '2024-02': 5 },
+      issueResponse7d: { '2024-02': 0.75 },
+      issuesNew: { '2024-02': 8 },
+      issuesClosed: { '2024-02': 6 },
+      changeRequests: { '2024-02': 3 },
+      newContributors: { '2024-01': 1, '2024-02': 2 },
+    },
+    { limit: 2 },
+  );
+  assert.equal(series.length, 2);
+  assert.equal(series[0].period, '2024-01');
+  assert.equal(series[0].openrank, 10);
+  assert.equal(series[0].activity, 30);
+  assert.equal(series[0].stars, null);
+  assert.equal(series[1].period, '2024-02');
+  assert.equal(series[1].issueResponse7d, 0.75);
+  assert.equal(series[1].newContributors, 2);
+  assert.deepEqual(buildMultiMetricSeries(null), []);
+  const limited = buildMultiMetricSeries(
+    { openrank: { '2024-01': 1, '2024-02': 2, '2024-03': 3 } },
+    { limit: 2 },
+  );
+  assert.deepEqual(limited.map((row) => row.period), ['2024-02', '2024-03']);
 });
 
 test('metricMapFromSeries extracts valid values for last-good metric fallback', () => {
@@ -120,14 +227,14 @@ test('buildRuleReview generates honest deterministic fallback text', () => {
     language: 'TypeScript',
     stars: 180546,
     openrank: 779.68,
-    period: '2026-01',
+    period: '2024-10',
     metrics: [],
     source: 'legacy',
     segments: ['legacy'],
   };
   assert.equal(
     buildRuleReview(legacy),
-    '主要语言 TypeScript，OpenRank 779.68（2026-01），180,546 Stars。历史基线快照，暂无月度序列用于趋势对比。',
+    '主要语言 TypeScript，OpenRank 779.68（2024-10），180,546 Stars。历史基线快照，暂无月度序列用于趋势对比。',
   );
   assert.equal(buildRuleReview(legacy), buildRuleReview(legacy));
 
@@ -226,6 +333,8 @@ test('validateDataset accepts valid data and rejects duplicates / missing fields
     'tags',
     'segments',
     'metrics',
+    'domain',
+    'health',
     'review',
     'reviewSource',
   ]) {
@@ -246,12 +355,22 @@ test('validateDataset accepts valid data and rejects duplicates / missing fields
       repo: 'new-repo',
       stars: -1,
       openrank: 'high',
+      domain: 'unknown-domain',
       segments: ['unknown'],
       review: '   ',
       reviewSource: 'manual',
+      health: validHealth({
+        score: 120,
+        verdict: 'great',
+        confidence: 'certain',
+        dataCoverage: 2,
+        dimensions: { activity: 80, community: null, growth: 101, sustainability: null, influence: null },
+        flags: [{ id: '', severity: 'fatal', label_zh: '', label_en: 'x', evidence: '' }],
+        summary: '',
+      }),
       metrics: [
-        { period: '2024-10', openrank: 1, stars: null },
-        { period: '2024-09', openrank: 2, stars: null },
+        validMetric({ period: '2024-10', openrank: 1, extra: true, stars: undefined }),
+        validMetric({ period: '2024-09', openrank: 2 }),
       ],
       addedAt: 'not-a-date',
     }),
@@ -260,24 +379,61 @@ test('validateDataset accepts valid data and rejects duplicates / missing fields
   assert.ok(bad.errors.some((error) => error.includes('full_name must match owner/repo')));
   assert.ok(bad.errors.some((error) => error.includes('stars must be')));
   assert.ok(bad.errors.some((error) => error.includes('openrank must be')));
+  assert.ok(bad.errors.some((error) => error.includes('domain must be')));
   assert.ok(bad.errors.some((error) => error.includes('segments must be')));
+  assert.ok(bad.errors.some((error) => error.includes('health.score must be')));
+  assert.ok(bad.errors.some((error) => error.includes('health.verdict must be')));
+  assert.ok(bad.errors.some((error) => error.includes('health.flags[0].severity')));
+  assert.ok(bad.errors.some((error) => error.includes('metrics[0].stars must be')));
+  assert.ok(bad.errors.some((error) => error.includes('sorted ascending')));
   assert.ok(bad.errors.some((error) => error.includes('review must be')));
   assert.ok(bad.errors.some((error) => error.includes('reviewSource must be')));
-  assert.ok(bad.errors.some((error) => error.includes('sorted ascending')));
   assert.ok(bad.errors.some((error) => error.includes('addedAt must be')));
 });
 
-test('committed static dataset is valid, deduped and keeps all 106 legacy repos', () => {
+test('validateInsights checks schema, duplicates and dataset references', () => {
+  const repos = [validRepo()];
+  const pick = {
+    full_name: 'example/new-repo',
+    reason: '近 3 个月 OpenRank 上升 12.3%。',
+    score: 72.5,
+    verdict: 'good',
+    verdictLabel: '良好',
+    openrankChangePct: 12.3,
+    starsChangePct: 5,
+    activityChangePct: 8,
+    riskCount: 0,
+  };
+  const valid = {
+    generatedAt: '2026-12-24T00:00:00Z',
+    windowMonths: 3,
+    rising: [pick],
+    newEntrants: [],
+    warnings: [],
+  };
+  assert.deepEqual(validateInsights(valid, repos), { ok: true, errors: [] });
+  assert.equal(validateInsights({ ...valid, generatedAt: 'nope' }, repos).ok, false);
+  assert.equal(validateInsights({ ...valid, rising: [pick, pick] }, repos).ok, false);
+  assert.equal(
+    validateInsights({ ...valid, warnings: [{ ...pick, full_name: 'missing/repo' }] }, repos).ok,
+    false,
+  );
+  assert.equal(validateInsights({ ...valid, rising: [{ ...pick, reason: ' ' }] }, repos).ok, false);
+  assert.equal(validateInsights(null, repos).ok, false);
+});
+
+test('committed static dataset is valid, deduped, well-covered and keeps all 106 legacy repos', () => {
   const repos = JSON.parse(readFileSync(path.join(ROOT, 'public/data/repos.json'), 'utf8'));
   const validation = validateDataset(repos);
   assert.deepEqual(validation.errors, []);
   assert.equal(validation.ok, true);
-  assert.ok(repos.length >= 106);
+  assert.ok(repos.length >= 180, `expected 180-300 repos, got ${repos.length}`);
+  assert.ok(repos.length <= 300, `expected 180-300 repos, got ${repos.length}`);
 
   const legacyRepos = repos.filter((repo) => repo.segments.includes('legacy'));
   assert.equal(legacyRepos.length, 106);
   const radarRepos = repos.filter((repo) => repo.segments.includes('radar'));
-  assert.ok(radarRepos.length > 0);
+  assert.ok(radarRepos.length > 0, 'radar repos should be kept');
   for (const repo of radarRepos) {
     assert.ok(['github', 'manual'].includes(repo.source));
     assert.equal(typeof repo.review, 'string');
@@ -286,12 +442,30 @@ test('committed static dataset is valid, deduped and keeps all 106 legacy repos'
   const names = new Set(repos.map((repo) => repo.full_name.toLowerCase()));
   assert.equal(names.size, repos.length);
 
+  const withHealth = repos.filter((repo) => repo.health.score !== null);
+  assert.ok(withHealth.length >= 180, `expected broad health coverage, got ${withHealth.length}`);
+  const withComplete = repos.filter(
+    (repo) => repo.metrics.length >= 6 && new Set(repo.metrics.flatMap((row) => Object.keys(row))).size >= 11,
+  );
+  assert.ok(withComplete.length >= 180, `expected broad metric coverage, got ${withComplete.length}`);
+  for (const domain of ['ai', 'frontend', 'backend', 'database', 'devops', 'mobile', 'learning', 'tools']) {
+    assert.ok(repos.some((repo) => repo.domain === domain), `domain ${domain} should be populated`);
+  }
+  for (const repo of repos) {
+    assert.ok(repo.metrics.length <= 18, `${repo.full_name} series should be compact`);
+    assert.equal(typeof repo.health.summary, 'string');
+    assert.ok(repo.health.summary.trim().length > 0);
+    for (const flag of repo.health.flags) {
+      assert.ok(flag.evidence.trim().length > 0);
+    }
+  }
+
   const vscode = repos.find((repo) => repo.full_name === 'microsoft/vscode');
   assert.ok(vscode);
   assert.equal(vscode.openrank, 779.68);
   assert.equal(vscode.stars, 180546);
   assert.equal(vscode.language, 'TypeScript');
-  assert.equal(vscode.period, '2026-01');
+  assert.equal(vscode.period, '2024-10');
   assert.equal(vscode.source, 'legacy');
   assert.ok(vscode.segments.includes('legacy'));
 
@@ -312,6 +486,23 @@ test('committed static dataset is valid, deduped and keeps all 106 legacy repos'
   );
 });
 
+test('insights.json is valid and references existing repos', () => {
+  const repos = JSON.parse(readFileSync(path.join(ROOT, 'public/data/repos.json'), 'utf8'));
+  const insights = JSON.parse(readFileSync(path.join(ROOT, 'public/data/insights.json'), 'utf8'));
+  const validation = validateInsights(insights, repos);
+  assert.deepEqual(validation.errors, []);
+  assert.equal(validation.ok, true);
+  assert.ok(insights.rising.length > 0);
+  assert.ok(insights.newEntrants.length > 0);
+  assert.ok(insights.warnings.length > 0);
+  for (const group of ['rising', 'newEntrants', 'warnings']) {
+    for (const pick of insights[group]) {
+      assert.ok(pick.reason.trim().length > 0);
+      assert.match(pick.reason, /\d/);
+    }
+  }
+});
+
 test('meta.json describes generated dataset counts consistently', () => {
   const repos = JSON.parse(readFileSync(path.join(ROOT, 'public/data/repos.json'), 'utf8'));
   const meta = JSON.parse(readFileSync(path.join(ROOT, 'public/data/meta.json'), 'utf8'));
@@ -319,9 +510,25 @@ test('meta.json describes generated dataset counts consistently', () => {
   assert.equal(meta.counts.total, repos.length);
   assert.equal(meta.counts.legacy, repos.filter((r) => r.segments.includes('legacy')).length);
   assert.equal(meta.counts.radar, repos.filter((r) => r.segments.includes('radar')).length);
-  assert.equal(meta.counts.reviews.total, repos.filter((r) => r.review.trim()).length);
   assert.equal(
-    meta.counts.reviews.total,
-    meta.counts.reviews.llm + meta.counts.reviews.rule,
+    meta.counts.established,
+    repos.filter((r) => r.segments.includes('established')).length,
   );
+  assert.equal(meta.counts.withHealth, repos.filter((r) => r.health.score !== null).length);
+  assert.equal(
+    meta.counts.highConfidence,
+    repos.filter((r) => r.health.confidence === 'high').length,
+  );
+  assert.equal(meta.counts.reviews.total, repos.filter((r) => r.review.trim()).length);
+  assert.equal(meta.counts.reviews.total, meta.counts.reviews.llm + meta.counts.reviews.rule);
+  assert.equal(
+    Object.values(meta.counts.verdicts).reduce((sum, value) => sum + value, 0),
+    repos.length,
+  );
+  assert.equal(
+    Object.values(meta.counts.domains).reduce((sum, value) => sum + value, 0),
+    repos.length,
+  );
+  assert.deepEqual(meta.healthModel, HEALTH_MODEL);
+  assert.equal(meta.sources.opendigger.requests > 0, true);
 });

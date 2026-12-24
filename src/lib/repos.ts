@@ -1,10 +1,12 @@
-import type { Repo, Segment } from '../types';
+import type { Domain, Repo, Segment } from '../types';
+import { DOMAIN_LABELS, DOMAIN_ORDER, latestMetricValue } from './health';
 
-export type SortKey = 'openrank' | 'stars' | 'active' | 'added';
+export type SortKey = 'health' | 'openrank' | 'activity' | 'growth';
 
 export interface RepoFilters {
   query?: string;
   language?: string;
+  domain?: string;
   segment?: string;
   favoritesOnly?: boolean;
   favorites?: ReadonlySet<string>;
@@ -41,12 +43,14 @@ function compareTimeDesc(a: string | null, b: string | null): number {
 export function filterRepos(repos: Repo[], filters: RepoFilters = {}): Repo[] {
   const query = (filters.query ?? '').trim().toLowerCase();
   const language = (filters.language ?? '').trim().toLowerCase();
+  const domain = (filters.domain ?? '').trim();
   const segment = (filters.segment ?? '').trim();
   const favoritesOnly = Boolean(filters.favoritesOnly);
   const favorites = filters.favorites;
 
   return repos.filter((repo) => {
     if (segment && !repo.segments.includes(segment as Segment)) return false;
+    if (domain && repo.domain !== domain) return false;
     if (language && (repo.language ?? '').toLowerCase() !== language) return false;
     if (favoritesOnly && (!favorites || !favorites.has(repo.full_name))) return false;
     if (!query) return true;
@@ -54,28 +58,42 @@ export function filterRepos(repos: Repo[], filters: RepoFilters = {}): Repo[] {
       repo.full_name,
       repo.description ?? '',
       repo.review,
+      repo.health?.summary ?? '',
       repo.language ?? '',
+      repo.domain ? DOMAIN_LABELS[repo.domain] : '',
       repo.tags.join(' '),
     ];
     return haystacks.some((text) => text.toLowerCase().includes(query));
   });
 }
 
+function activitySortValue(repo: Repo): number | null {
+  const metric = latestMetricValue(repo.metrics, 'activity');
+  return metric ? metric.value : null;
+}
+
 export function sortRepos(repos: Repo[], sort: SortKey): Repo[] {
   const list = [...repos];
   list.sort((a, b) => {
     let primary = 0;
-    if (sort === 'stars') {
-      primary = compareNumberDesc(a.stars, b.stars);
+    if (sort === 'health') {
+      primary = compareNumberDesc(a.health?.score ?? null, b.health?.score ?? null);
       if (primary === 0) primary = compareNumberDesc(a.openrank, b.openrank);
-    } else if (sort === 'active') {
-      primary = compareTimeDesc(a.pushedAt, b.pushedAt);
-      if (primary === 0) primary = compareTimeDesc(a.addedAt, b.addedAt);
-    } else if (sort === 'added') {
-      primary = compareTimeDesc(a.addedAt, b.addedAt);
+      if (primary === 0) primary = compareTimeDesc(a.pushedAt, b.pushedAt);
+    } else if (sort === 'activity') {
+      primary = compareNumberDesc(activitySortValue(a), activitySortValue(b));
+      if (primary === 0) primary = compareTimeDesc(a.pushedAt, b.pushedAt);
+      if (primary === 0) primary = compareNumberDesc(a.health?.score ?? null, b.health?.score ?? null);
+    } else if (sort === 'growth') {
+      primary = compareNumberDesc(
+        a.health?.dimensions?.growth ?? null,
+        b.health?.dimensions?.growth ?? null,
+      );
+      if (primary === 0) primary = compareNumberDesc(a.health?.score ?? null, b.health?.score ?? null);
       if (primary === 0) primary = compareNumberDesc(a.openrank, b.openrank);
     } else {
       primary = compareNumberDesc(a.openrank, b.openrank);
+      if (primary === 0) primary = compareNumberDesc(a.health?.score ?? null, b.health?.score ?? null);
       if (primary === 0) primary = compareNumberDesc(a.stars, b.stars);
     }
     if (primary !== 0) return primary;
@@ -99,8 +117,31 @@ export function deriveLanguages(repos: Repo[]): Array<{ language: string; count:
     .sort((a, b) => b.count - a.count || a.language.localeCompare(b.language));
 }
 
+export function deriveDomainCounts(repos: Repo[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const repo of repos) {
+    if (!repo.domain) continue;
+    counts[repo.domain] = (counts[repo.domain] ?? 0) + 1;
+  }
+  return counts;
+}
+
+export function deriveDomains(repos: Repo[]): Array<{ domain: Domain; label: string; count: number }> {
+  const counts = deriveDomainCounts(repos);
+  return DOMAIN_ORDER.filter((domain) => (counts[domain] ?? 0) > 0).map((domain) => ({
+    domain,
+    label: DOMAIN_LABELS[domain],
+    count: counts[domain],
+  }));
+}
+
 export function deriveSegmentCounts(repos: Repo[]): Record<Segment, number> {
-  const counts: Record<Segment, number> = { radar: 0, legacy: 0, 'high-score': 0 };
+  const counts: Record<Segment, number> = {
+    radar: 0,
+    legacy: 0,
+    established: 0,
+    'high-score': 0,
+  };
   for (const repo of repos) {
     for (const segment of repo.segments) {
       if (segment in counts) counts[segment] += 1;
@@ -112,5 +153,6 @@ export function deriveSegmentCounts(repos: Repo[]): Record<Segment, number> {
 export const SEGMENT_LABELS: Record<Segment, string> = {
   radar: '新仓库雷达',
   legacy: '经典基线',
+  established: '成熟项目',
   'high-score': '高分榜',
 };

@@ -1,0 +1,209 @@
+{
+  "generatedAt": "2026-12-24T14:50:38.687Z",
+  "windowMonths": 3,
+  "method": "近 3 个月均值对比此前 3 个月均值；上升榜使用平滑动量 (recent-prior)/(|prior|+5) 排序；新项目为 2021 年后创建或来自新仓库雷达的高分项目；风险预警优先展示 OpenRank/活跃度下滑与数据化风险信号。",
+  "rising": [
+    {
+      "full_name": "TheAlgorithms/Python",
+      "reason": "近 3 个月 OpenRank 均值 36.53，较此前 3 个月 +263%；Stars 月度增速 +199%；Activity +511%；健康分 64.6（一般）。",
+      "score": 64.6,
+      "verdict": "fair",
+      "verdictLabel": "一般",
+      "openrankChangePct": 262.6,
+      "starsChangePct": 198.5,
+      "activityChangePct": 511.2,
+      "riskCount": 1
+    },
+    {
+      "full_name": "EbookFoundation/free-programming-books",
+      "reason": "近 3 个月 OpenRank 均值 24.86，较此前 3 个月 +218%；Stars 月度增速 -25.3%；Activity +613%；健康分 71.0（良好）。",
+      "score": 71,
+      "verdict": "good",
+      "verdictLabel": "良好",
+      "openrankChangePct": 218.3,
+      "starsChangePct": -25.3,
+      "activityChangePct": 613.1,
+      "riskCount": 0
+    },
+    {
+      "full_name": "TheAlgorithms/C-Plus-Plus",
+      "reason": "近 3 个月 OpenRank 均值 10.89，较此前 3 个月 +362%；Stars 月度增速 +41.7%；Activity +967%；健康分 59.8（一般）。",
+      "score": 59.8,
+      "verdict": "fair",
+      "verdictLabel": "一般",
+      "openrankChangePct": 361.6,
+      "starsChangePct": 41.7,
+      "activityChangePct": 966.6,
+      "riskCount": 1
+    },
+    {
+      "full_name": "tailwindlabs/tailwindcss",
+      "reason": "近 3 个月 OpenRank 均值 54.44，较此前 3 个月 +105%；Stars 月度增速 -12.2%；Activity +68.7%；健康分 59.9（一般）。",
+      "score": 59.9,
+      "verdict": "fair",
+      "verdictLabel": "一般",
+      "openrankChangePct": 105,
+      "starsChangePct": -12.2,
+      "activityChangePct": 68.7,
+      "riskCount": 1
+    },
+    {
+      "full_name": "TheAlgorithms/Java",
+      "reason": "近 3 个月 OpenRank 均值 26.48，较此前 3 个月 +111%；Stars 月度增速 +56.0%；Activity +243%；健康分 67.9（良好）。",
+      "score": 67.9,
+      "verdict": "good",
+      "verdictLabel": "良好",
+      "openrankChangePct": 111.1,
+      "starsChangePct": 56,
+      "activityChangePct": 243.4,
+      "riskCount": 1
+    },
+    {
+      "full_name": "astral-sh/uv",
+      "reason": "近 3 个月 OpenRank 均值 279.17，较此前 3 个月 +70.2%；Stars 月度增速 +117%；Activity +121%；健康分 80.8（优秀）。",
+      "score": 80.8,
+      "verdict": "excellent",
+      "verdictLabel": "优秀",
+      "openrankChangePct": 70.2,
+      "starsChangePct": 116.5,
+      "activityChangePct": 120.7,
+      "riskCount": 1
+    }
+  ],
+  "newEntrants": [
+    {
+      "full_name": "oxc-project/oxc",
+      "reason": "GitHub 创建于 2023-02-09，健康分 73.3（良好），OpenRank 近 3 月上升 40.1%，开发工具。",
+      "score": 73.3,
+      "verdict": "good",
+      "verdictLabel": "良好",
+      "openrankChangePct": 40.1,
+      "starsChangePct": 60.2,
+      "activityChangePct": 46.3,
+      "riskCount": 0
+    },
+    {
+      "full_name": "vllm-project/vllm",
+      "reason": "GitHub 创建于 2023-02-09，健康分 72.4（良好），OpenRank 近 3 月上升 34.2%，AI / LLM。",
+      "score": 72.4,
+      "verdict": "good",
+      "verdictLabel": "良好",
+      "openrankChangePct": 34.2,
+      "starsChangePct": 4.6,
+      "activityChangePct": 20.2,
+      "riskCount": 1
+    },
+    {
+      "full_name": "lobehub/lobe-chat",
+      "reason": "GitHub 创建于 2023-05-21，健康分 68.3（良好），OpenRank 近 3 月上升 3.9%，AI / LLM。",
+      "score": 68.3,
+      "verdict": "good",
+      "verdictLabel": "良好",
+      "openrankChangePct": 3.9,
+      "starsChangePct": 16.7,
+      "activityChangePct": 10.2,
+      "riskCount": 0
+    },
+    {
+      "full_name": "BerriAI/litellm",
+      "reason": "GitHub 创建于 2023-07-27，健康分 66.4（良好），OpenRank 近 3 月上升 5.7%，AI / LLM。",
+      "score": 66.4,
+      "verdict": "good",
+      "verdictLabel": "良好",
+      "openrankChangePct": 5.7,
+      "starsChangePct": 0.1,
+      "activityChangePct": 1.6,
+      "riskCount": 1
+    },
+    {
+      "full_name": "astral-sh/ruff",
+      "reason": "GitHub 创建于 2022-08-09，健康分 64.7（一般），OpenRank 近 3 月上升 11.9%，开发工具。",
+      "score": 64.7,
+      "verdict": "fair",
+      "verdictLabel": "一般",
+      "openrankChangePct": 11.9,
+      "starsChangePct": 2.4,
+      "activityChangePct": 11.3,
+      "riskCount": 1
+    },
+    {
+      "full_name": "unslothai/unsloth",
+      "reason": "GitHub 创建于 2023-11-29，健康分 60.8（一般），OpenRank 近 3 月上升 14.2%，AI / LLM。",
+      "score": 60.8,
+      "verdict": "fair",
+      "verdictLabel": "一般",
+      "openrankChangePct": 14.2,
+      "starsChangePct": -20.7,
+      "activityChangePct": -5.4,
+      "riskCount": 0
+    }
+  ],
+  "warnings": [
+    {
+      "full_name": "DataTalksClub/mlops-zoomcamp",
+      "reason": "风险信号（共 4 项）：活跃度明显下降 —— 近 3 个月（2024-08~2024-10）Activity 均值 2.1，较此前 3 个月（2024-05~2024-07）48.1 下降 95.6%。",
+      "score": 1.3,
+      "verdict": "caution",
+      "verdictLabel": "需谨慎",
+      "openrankChangePct": -81.5,
+      "starsChangePct": -82,
+      "activityChangePct": -95.6,
+      "riskCount": 4
+    },
+    {
+      "full_name": "harry0703/MoneyPrinterTurbo",
+      "reason": "风险信号（共 4 项）：活跃度明显下降 —— 近 3 个月（2024-08~2024-10）Activity 均值 28.9，较此前 3 个月（2024-05~2024-07）62.3 下降 53.7%。",
+      "score": 16.1,
+      "verdict": "caution",
+      "verdictLabel": "需谨慎",
+      "openrankChangePct": -70,
+      "starsChangePct": -71,
+      "activityChangePct": -53.7,
+      "riskCount": 4
+    },
+    {
+      "full_name": "DataTalksClub/data-engineering-zoomcamp",
+      "reason": "风险信号：OpenRank 近 3 月明显下滑 —— 近 3 个月（2024-08~2024-10）OpenRank 均值 0.54，较此前 3 个月（2024-05~2024-07）1.48 下降 63.7%。",
+      "score": 29.4,
+      "verdict": "caution",
+      "verdictLabel": "需谨慎",
+      "openrankChangePct": -63.7,
+      "starsChangePct": -24.8,
+      "activityChangePct": -23,
+      "riskCount": 1
+    },
+    {
+      "full_name": "psf/requests",
+      "reason": "风险信号（共 4 项）：活跃度明显下降 —— 近 3 个月（2024-08~2024-10）Activity 均值 32.6，较此前 3 个月（2024-05~2024-07）65.6 下降 50.3%。",
+      "score": 15.2,
+      "verdict": "caution",
+      "verdictLabel": "需谨慎",
+      "openrankChangePct": -59,
+      "starsChangePct": -19,
+      "activityChangePct": -50.3,
+      "riskCount": 4
+    },
+    {
+      "full_name": "JetBrains/compose-multiplatform",
+      "reason": "风险信号（共 3 项）：活跃度明显下降 —— 近 3 个月（2024-08~2024-10）Activity 均值 66.8，较此前 3 个月（2024-05~2024-07）267.8 下降 75.1%。",
+      "score": 17.4,
+      "verdict": "caution",
+      "verdictLabel": "需谨慎",
+      "openrankChangePct": -57.1,
+      "starsChangePct": -30.9,
+      "activityChangePct": -75.1,
+      "riskCount": 3
+    },
+    {
+      "full_name": "Anduin2017/HowToCook",
+      "reason": "风险信号（共 4 项）：活跃度明显下降 —— 近 3 个月（2024-08~2024-10）Activity 均值 13.3，较此前 3 个月（2024-05~2024-07）32.3 下降 58.7%。",
+      "score": 22.6,
+      "verdict": "caution",
+      "verdictLabel": "需谨慎",
+      "openrankChangePct": -57,
+      "starsChangePct": -65.6,
+      "activityChangePct": -58.7,
+      "riskCount": 4
+    }
+  ]
+}

@@ -1,171 +1,297 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ReviewSourceBadge, SegmentBadges, TrendBadge } from '../components/Badges';
+import { DomainBadge, SegmentBadges, TrendBadge } from '../components/Badges';
+import {
+  DimensionMiniBars,
+  HealthBadge,
+  RiskCountBadge,
+  VerdictBadge,
+} from '../components/Health';
+import { readFavorites, readWatchSnapshot, writeWatchSnapshot } from '../hooks/useLocalUserData';
+import type { ToggleCompareResult } from '../lib/compare';
 import { formatDateOnly, formatDateTime, formatInteger, formatOpenrank } from '../lib/format';
 import {
-  SEGMENT_LABELS,
+  DIMENSION_DESCRIPTIONS,
+  DIMENSION_LABELS,
+  DIMENSION_ORDER,
+  DIMENSION_WEIGHTS,
+  DOMAIN_LABELS,
+  VERDICT_LABELS,
+  formatScore,
+  formatSignedPercent,
+} from '../lib/health';
+import { OPEN_SODA_AWARD_URL, REPO_REQUEST_URL } from '../lib/links';
+import {
+  deriveDomains,
   deriveLanguages,
-  deriveSegmentCounts,
   filterAndSortRepos,
+  sortRepos,
   type SortKey,
 } from '../lib/repos';
 import { repoHash } from '../lib/routes';
 import { computeTrend } from '../lib/trend';
-import type { DatasetMeta, Repo, Segment } from '../types';
+import {
+  buildWatchSnapshot,
+  computeWatchlistChanges,
+  type WatchlistChange,
+} from '../lib/watchlist';
+import type { DatasetMeta, InsightPick, Insights, Repo } from '../types';
 
-const PAGE_SIZE = 12;
-type SegmentFilter = '' | Segment;
+const PAGE_SIZE = 18;
+const MAX_COMPARE = 3;
 
 interface HomeViewProps {
   repos: Repo[];
   meta: DatasetMeta | null;
+  insights: Insights | null;
   favorites: ReadonlySet<string>;
   onToggleFavorite: (fullName: string) => void;
   notes: Record<string, string>;
+  compare: ReadonlySet<string>;
+  onToggleCompare: (fullName: string) => ToggleCompareResult;
 }
 
 const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
-  { value: 'openrank', label: 'OpenRank 分数' },
-  { value: 'stars', label: 'Stars' },
-  { value: 'active', label: '最新活跃' },
-  { value: 'added', label: '新近入库' },
+  { value: 'health', label: '健康分' },
+  { value: 'openrank', label: 'OpenRank' },
+  { value: 'activity', label: '活跃' },
+  { value: 'growth', label: '增长' },
 ];
 
-export function HomeView({ repos, meta, favorites, onToggleFavorite, notes }: HomeViewProps) {
+const INSIGHT_GROUPS: Array<{
+  key: keyof Pick<Insights, 'rising' | 'newEntrants' | 'warnings'>;
+  title: string;
+  subtitle: string;
+  tone: string;
+}> = [
+  {
+    key: 'rising',
+    title: '上升最快',
+    subtitle: 'OpenRank 近 3 个月相对此前 3 个月增长领先',
+    tone: 'rising',
+  },
+  {
+    key: 'newEntrants',
+    title: '值得关注的新项目',
+    subtitle: '2021 年后创建或新仓库雷达收录的高分项目',
+    tone: 'new',
+  },
+  {
+    key: 'warnings',
+    title: '风险预警',
+    subtitle: 'OpenRank / 活跃度下滑或出现数据化风险信号',
+    tone: 'warning',
+  },
+];
+
+export function HomeView({
+  repos,
+  meta,
+  insights,
+  favorites,
+  onToggleFavorite,
+  notes,
+  compare,
+  onToggleCompare,
+}: HomeViewProps) {
   const [searchInput, setSearchInput] = useState('');
   const [query, setQuery] = useState('');
   const [language, setLanguage] = useState('');
-  const [segment, setSegment] = useState<SegmentFilter>('radar');
-  const [sort, setSort] = useState<SortKey>('openrank');
+  const [domain, setDomain] = useState('');
+  const [sort, setSort] = useState<SortKey>('health');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
-  const [page, setPage] = useState(0);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const [compareNotice, setCompareNotice] = useState('');
+  const [watchChanges, setWatchChanges] = useState<WatchlistChange[]>([]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
       setQuery(searchInput.trim());
-      setPage(0);
-    }, 250);
+      setVisibleCount(PAGE_SIZE);
+    }, 220);
     return () => window.clearTimeout(timer);
   }, [searchInput]);
 
+  useEffect(() => {
+    if (repos.length === 0) return;
+    const favoriteNames = readFavorites();
+    if (favoriteNames.length === 0) return;
+    const snapshot = readWatchSnapshot();
+    const changes = computeWatchlistChanges(snapshot, repos, favoriteNames);
+    setWatchChanges(changes);
+    writeWatchSnapshot(buildWatchSnapshot(repos, favoriteNames, new Date().toISOString()));
+  }, [repos]);
+
   const languages = useMemo(() => deriveLanguages(repos), [repos]);
-  const segmentCounts = useMemo(() => deriveSegmentCounts(repos), [repos]);
+  const domains = useMemo(() => deriveDomains(repos), [repos]);
+  const repoMap = useMemo(() => {
+    const map = new Map<string, Repo>();
+    for (const repo of repos) map.set(repo.full_name.toLowerCase(), repo);
+    return map;
+  }, [repos]);
+  const latestPeriod = useMemo(() => {
+    if (meta?.latestPeriod) return meta.latestPeriod;
+    let max: string | null = null;
+    for (const repo of repos) {
+      for (const row of repo.metrics) {
+        if (typeof row.openrank === 'number' && (!max || row.period > max)) max = row.period;
+      }
+    }
+    return max;
+  }, [meta, repos]);
+  const topHealth = useMemo(() => sortRepos(repos, 'health').slice(0, 3), [repos]);
 
   const filtered = useMemo(
     () =>
       filterAndSortRepos(repos, {
         query,
         language,
-        segment,
+        domain,
         favoritesOnly,
         favorites,
         sort,
       }),
-    [repos, query, language, segment, favoritesOnly, favorites, sort],
+    [repos, query, language, domain, favoritesOnly, favorites, sort],
   );
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  useEffect(() => {
-    if (page > totalPages - 1) setPage(totalPages - 1);
-  }, [page, totalPages]);
-
-  const pageItems = filtered.slice(page * PAGE_SIZE, page * PAGE_SIZE + PAGE_SIZE);
-  const offset = filtered.length === 0 ? 0 : page * PAGE_SIZE + 1;
-  const end = Math.min(filtered.length, (page + 1) * PAGE_SIZE);
-
-  const segmentOptions: Array<{ value: SegmentFilter; label: string; count: number }> = [
-    { value: '', label: '全部', count: repos.length },
-    { value: 'radar', label: SEGMENT_LABELS.radar, count: segmentCounts.radar },
-    { value: 'high-score', label: SEGMENT_LABELS['high-score'], count: segmentCounts['high-score'] },
-    { value: 'legacy', label: SEGMENT_LABELS.legacy, count: segmentCounts.legacy },
-  ];
+  const pageItems = filtered.slice(0, visibleCount);
 
   const hasFilters =
-    searchInput.trim() !== '' ||
-    language !== '' ||
-    segment !== 'radar' ||
-    sort !== 'openrank' ||
-    favoritesOnly;
+    searchInput.trim() !== '' || language !== '' || domain !== '' || sort !== 'health' || favoritesOnly;
 
   function clearFilters() {
     setSearchInput('');
     setQuery('');
     setLanguage('');
-    setSegment('radar');
-    setSort('openrank');
+    setDomain('');
+    setSort('health');
     setFavoritesOnly(false);
-    setPage(0);
+    setVisibleCount(PAGE_SIZE);
+    setCompareNotice('');
   }
 
-  function goToPage(nextPage: number) {
-    setPage(nextPage);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  function handleToggleCompare(fullName: string) {
+    const result = onToggleCompare(fullName);
+    setCompareNotice(result.limitReached ? `最多对比 ${MAX_COMPARE} 个项目，请先移除一个再添加。` : '');
   }
 
   return (
     <div className="home">
       <section className="hero">
-        <p className="eyebrow">Open Source Discovery</p>
-        <h1>新仓库雷达 · 用 OpenRank 发现值得关注的开源项目</h1>
+        <p className="eyebrow">Open Source Health Check & Selection Radar</p>
+        <h1>OpenRank · 开源项目体检与选型雷达</h1>
+        <p className="hero-sub">
+          回答「这个项目健康吗？适合学习、使用还是依赖？」——用 OpenDigger 多维月度指标与 GitHub
+          元数据给出透明的五维健康分、风险预警与选型对比，全部数据离线预计算，纯静态站点。
+        </p>
         <a
           className="hero-award"
-          href="https://www.openatom.org/journalism/detail/qNEFvZuQbln7"
+          href={OPEN_SODA_AWARD_URL}
           target="_blank"
           rel="noopener noreferrer"
         >
-          <span aria-hidden="true">🏆</span>{' '}
-          第二届开放原子大赛 · OpenRank 开源数字生态分析与应用创新赛（OpenSODA）三等奖
+          <span aria-hidden="true">🏆</span> 第二届开放原子大赛 · OpenRank 开源数字生态分析与应用创新赛（OpenSODA）三等奖
         </a>
-        <p className="hero-sub">
-          结合 GitHub 元数据与 OpenDigger OpenRank 指标，重点关注新近创建或近期活跃的仓库，并保留
-          {' '}
-          {segmentCounts.legacy} 个历史基线仓库作为参照。
-        </p>
-        <div className="dataset-meta">
-          <span className="meta-chip">数据更新于 {formatDateTime(meta?.generatedAt)}</span>
-          <span className="meta-chip">共 {repos.length} 个仓库</span>
-          <span className="meta-chip meta-chip-accent">新仓库雷达 {segmentCounts.radar}</span>
-          <span className="meta-chip">高分榜 {segmentCounts['high-score']}</span>
-          {meta?.reviewsUpdatedAt ? (
-            <span className="meta-chip">点评更新于 {formatDateTime(meta.reviewsUpdatedAt)}</span>
-          ) : null}
-        </div>
-      </section>
 
-      <section className="controls" aria-label="搜索、筛选与排序">
-        <div className="field field-search">
-          <label htmlFor="search-input">搜索仓库</label>
+        <div className="hero-search">
+          <label htmlFor="search-input" className="sr-only">
+            搜索仓库
+          </label>
           <input
             id="search-input"
             type="search"
-            placeholder="仓库名、描述、点评、语言或标签，如 agent / Rust / vscode"
+            placeholder="搜索仓库名、描述、领域、语言或标签，如 agent / Rust / 数据库"
             value={searchInput}
             onChange={(event) => {
               setSearchInput(event.target.value);
-              setPage(0);
+              setVisibleCount(PAGE_SIZE);
             }}
             autoComplete="off"
           />
+          <span className="hero-search-hint">
+            不知道选什么？先看下方「本周异动雷达」，再勾选 2–3 个项目对比。
+          </span>
         </div>
 
-        <div className="segment-tabs" role="group" aria-label="榜单分组">
-          {segmentOptions.map((option) => (
-            <button
-              key={option.value || 'all'}
-              type="button"
-              className={`segment-tab ${segment === option.value ? 'is-active' : ''}`}
-              aria-pressed={segment === option.value}
-              onClick={() => {
-                setSegment(option.value);
-                setPage(0);
+        <div className="dataset-meta">
+          <span className="meta-chip">数据更新于 {formatDateTime(meta?.generatedAt)}</span>
+          <span className="meta-chip">共 {formatInteger(repos.length)} 个项目</span>
+          <span className="meta-chip meta-chip-accent">
+            可评分 {formatInteger(meta?.counts?.withHealth ?? repos.filter((r) => r.health.score !== null).length)}
+          </span>
+          <span className="meta-chip">高置信度 {formatInteger(meta?.counts?.highConfidence ?? 0)}</span>
+          <span className="meta-chip">领域 {domains.length}</span>
+          <span className="meta-chip">OpenDigger 最新周期 {latestPeriod ?? '—'}</span>
+          <a className="meta-chip meta-chip-link" href={REPO_REQUEST_URL} target="_blank" rel="noopener noreferrer">
+            没找到想查的项目？求体检 ↗
+          </a>
+        </div>
+      </section>
+
+      {watchChanges.length > 0 && favorites.size > 0 ? (
+        <section className="panel watch-diff" aria-labelledby="watch-diff-title">
+          <div className="panel-head">
+            <h2 id="watch-diff-title">自上次访问以来，你的关注项目有变化</h2>
+            <button type="button" className="btn-link" onClick={() => setWatchChanges([])}>
+              收起
+            </button>
+          </div>
+          <ul className="watch-diff-list">
+            {watchChanges.map((change) => (
+              <li key={change.full_name}>
+                <a href={repoHash(change.full_name)}>{change.full_name}</a>
+                <span>
+                  {change.scoreDelta !== null
+                    ? `健康分 ${change.previousScore === null ? '—' : formatScore(change.previousScore)} → ${change.currentScore === null ? '—' : formatScore(change.currentScore)}（${formatSignedPercent(change.scoreDelta)}）`
+                    : '健康分数据不足'}
+                </span>
+                <VerdictBadge
+                  verdict={change.currentVerdict}
+                  label={
+                    change.previousVerdict !== change.currentVerdict
+                      ? `${VERDICT_LABELS[change.previousVerdict]} → ${VERDICT_LABELS[change.currentVerdict]}`
+                      : VERDICT_LABELS[change.currentVerdict]
+                  }
+                />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      <InsightsRadar insights={insights} repoMap={repoMap} compare={compare} onToggleCompare={handleToggleCompare} />
+
+      {topHealth.length > 0 ? (
+        <section className="quick-picks" aria-label="健康分领先">
+          <span className="quick-picks-label">当前健康分领先</span>
+          {topHealth.map((repo) => (
+            <a className="quick-pick" href={repoHash(repo.full_name)} key={repo.full_name}>
+              {repo.full_name}
+              <strong>{repo.health.score === null ? '—' : formatScore(repo.health.score)}</strong>
+            </a>
+          ))}
+        </section>
+      ) : null}
+
+      <section className="controls" aria-label="筛选与排序">
+        <div className="filter-row">
+          <div className="field">
+            <label htmlFor="domain-select">领域</label>
+            <select
+              id="domain-select"
+              value={domain}
+              onChange={(event) => {
+                setDomain(event.target.value);
+                setVisibleCount(PAGE_SIZE);
               }}
             >
-              {option.label}
-              <span className="segment-count">{option.count}</span>
-            </button>
-          ))}
-        </div>
-
-        <div className="filter-row">
+              <option value="">全部领域</option>
+              {domains.map((item) => (
+                <option key={item.domain} value={item.domain}>
+                  {item.label} ({item.count})
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="field">
             <label htmlFor="language-select">语言</label>
             <select
@@ -173,7 +299,7 @@ export function HomeView({ repos, meta, favorites, onToggleFavorite, notes }: Ho
               value={language}
               onChange={(event) => {
                 setLanguage(event.target.value);
-                setPage(0);
+                setVisibleCount(PAGE_SIZE);
               }}
             >
               <option value="">全部语言</option>
@@ -191,7 +317,7 @@ export function HomeView({ repos, meta, favorites, onToggleFavorite, notes }: Ho
               value={sort}
               onChange={(event) => {
                 setSort(event.target.value as SortKey);
-                setPage(0);
+                setVisibleCount(PAGE_SIZE);
               }}
             >
               {SORT_OPTIONS.map((option) => (
@@ -208,10 +334,10 @@ export function HomeView({ repos, meta, favorites, onToggleFavorite, notes }: Ho
                 checked={favoritesOnly}
                 onChange={(event) => {
                   setFavoritesOnly(event.target.checked);
-                  setPage(0);
+                  setVisibleCount(PAGE_SIZE);
                 }}
               />
-              <span>仅看收藏</span>
+              <span>仅看关注</span>
               <span className="favorite-count">{favorites.size}</span>
             </label>
             {hasFilters ? (
@@ -221,16 +347,18 @@ export function HomeView({ repos, meta, favorites, onToggleFavorite, notes }: Ho
             ) : null}
           </div>
         </div>
+        {compareNotice ? <p className="compare-notice" role="status">{compareNotice}</p> : null}
       </section>
 
       <div className="results-head" aria-live="polite">
         <span>
           共 {formatInteger(filtered.length)} 个结果
-          {segment === 'radar' ? '（新仓库雷达）' : segment === 'legacy' ? '（经典基线）' : ''}
+          {domain ? `（${DOMAIN_LABELS[domain as keyof typeof DOMAIN_LABELS]}）` : ''}
+          {sort !== 'health' ? ` · 按 ${SORT_OPTIONS.find((item) => item.value === sort)?.label} 排序` : ' · 默认按健康分排序'}
         </span>
         {filtered.length > 0 ? (
           <span className="muted">
-            第 {offset}–{end} 条 · 第 {Math.min(page + 1, totalPages)} / {totalPages} 页
+            已显示 {Math.min(pageItems.length, filtered.length)} / {formatInteger(filtered.length)}
           </span>
         ) : null}
       </div>
@@ -239,13 +367,13 @@ export function HomeView({ repos, meta, favorites, onToggleFavorite, notes }: Ho
         <div className="state">
           {favoritesOnly && favorites.size === 0 ? (
             <>
-              <p>还没有收藏任何仓库。</p>
-              <p className="muted">点击卡片上的 ☆ 即可收藏，收藏仅保存在当前浏览器。</p>
+              <p>还没有关注任何项目。</p>
+              <p className="muted">点击卡片上的 ☆ 即可加入关注，关注列表仅保存在当前浏览器。</p>
             </>
           ) : (
             <>
-              <p>没有匹配的仓库。</p>
-              <p className="muted">可以调整搜索词、切换分组或清除筛选后重试。</p>
+              <p>没有匹配的项目。</p>
+              <p className="muted">可以调整搜索词、切换领域/语言或清除筛选后重试。</p>
             </>
           )}
         </div>
@@ -257,57 +385,58 @@ export function HomeView({ repos, meta, favorites, onToggleFavorite, notes }: Ho
               repo={repo}
               favorite={favorites.has(repo.full_name)}
               hasNote={Boolean(notes[repo.full_name]?.trim())}
+              compareChecked={compare.has(repo.full_name)}
+              compareDisabled={!compare.has(repo.full_name) && compare.size >= MAX_COMPARE}
               onToggleFavorite={onToggleFavorite}
+              onToggleCompare={handleToggleCompare}
             />
           ))}
         </div>
       )}
 
-      {totalPages > 1 ? (
-        <nav className="pagination" aria-label="分页">
+      {pageItems.length < filtered.length ? (
+        <div className="load-more-wrap">
           <button
             type="button"
-            className="btn"
-            disabled={page <= 0}
-            onClick={() => goToPage(Math.max(0, page - 1))}
+            className="btn btn-primary"
+            onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}
           >
-            上一页
+            加载更多（剩余 {formatInteger(filtered.length - pageItems.length)} 个）
           </button>
-          <span className="page-info">
-            第 {Math.min(page + 1, totalPages)} / {totalPages} 页
-          </span>
-          <button
-            type="button"
-            className="btn"
-            disabled={page >= totalPages - 1}
-            onClick={() => goToPage(Math.min(totalPages - 1, page + 1))}
-          >
-            下一页
-          </button>
-        </nav>
+        </div>
       ) : null}
 
       <section className="panel about" id="about" aria-labelledby="about-title">
-        <h2 id="about-title">关于数据与点评</h2>
+        <h2 id="about-title">健康分怎么算？数据从哪里来？</h2>
         <div className="about-grid">
           <div>
-            <h3>数据来源与刷新</h3>
+            <h3>五维健康分（目录内百分位归一化）</h3>
+            <ul className="about-list">
+              {DIMENSION_ORDER.map((key) => (
+                <li key={key}>
+                  <strong>{DIMENSION_LABELS[key]}</strong>（权重 {Math.round(DIMENSION_WEIGHTS[key] * 100)}%）：{DIMENSION_DESCRIPTIONS[key]}
+                </li>
+              ))}
+            </ul>
             <p>
-              仓库元数据来自 GitHub Search API（Stars、语言、Topics、创建/推送日期），OpenRank /
-              Stars 月度序列来自 OpenDigger 公共数据。经典基线来自旧版 <code>rankopen.sql</code>{' '}
-              的 106 条仓库快照，保留原始分数与周期。
-            </p>
-            <p>
-              当前静态数据生成于 {formatDateTime(meta?.generatedAt)}；GitHub Actions 每日定时执行同步并重新发布静态站点。
+              综合健康分 = 可用维度按权重重归一化后的加权平均；缺失指标会降低置信度，维度覆盖低于 65%
+              时标为「数据不足」而不强行给分。OpenRank 衡量关注度与协作活跃，不等于代码质量。
             </p>
           </div>
           <div>
-            <h3>点评与本地数据</h3>
+            <h3>数据来源与刷新</h3>
             <p>
-              每条点评由离线脚本生成：配置 LLM 时为「AI 点评」，否则或调用失败时回退为仅基于真实字段的「规则点评」，不会编造日期或数据。点评仅供参考。
+              仓库元数据来自 GitHub API（Stars、语言、Topics、创建/推送日期）；月度序列来自
+              OpenDigger 公共数据（OpenRank、Stars、Activity、Attention、Participants、Issue
+              响应分桶、Issue 增关、变更请求、新增贡献者），保留最近 12 个月。
             </p>
             <p>
-              收藏与个人笔记仅保存在当前浏览器的 localStorage 中，不会上传，也不跨设备同步；清除浏览器数据会将其删除。
+              当前静态数据生成于 {formatDateTime(meta?.generatedAt)}；GitHub Actions
+              每日定时同步并重新发布静态站点。OpenDigger 公共数据存在覆盖范围与更新滞后限制，页面会如实标注。
+            </p>
+            <p>
+              关注、对比篮与个人笔记仅保存在当前浏览器 localStorage，不会上传；清除浏览器数据会丢失。
+              想添加新项目？<a href={REPO_REQUEST_URL} target="_blank" rel="noopener noreferrer">提交「求体检」Issue ↗</a>
             </p>
           </div>
         </div>
@@ -316,14 +445,134 @@ export function HomeView({ repos, meta, favorites, onToggleFavorite, notes }: Ho
   );
 }
 
+function InsightsRadar({
+  insights,
+  repoMap,
+  compare,
+  onToggleCompare,
+}: {
+  insights: Insights | null;
+  repoMap: Map<string, Repo>;
+  compare: ReadonlySet<string>;
+  onToggleCompare: (fullName: string) => void;
+}) {
+  if (!insights) {
+    return (
+      <section className="panel radar-panel" aria-labelledby="radar-title">
+        <div className="panel-head">
+          <h2 id="radar-title">本周异动雷达</h2>
+        </div>
+        <p className="empty-note">暂无异动雷达数据（insights.json 未生成或加载失败）。</p>
+      </section>
+    );
+  }
+  const generated = formatDateTime(insights.generatedAt);
+  return (
+    <section className="radar-panel" aria-labelledby="radar-title">
+      <div className="radar-head">
+        <div>
+          <h2 id="radar-title">本周异动雷达</h2>
+          <p className="muted">
+            基于最近 3 个月对比此前 3 个月的 OpenRank / Stars / Activity 异动与风险信号（数据时间 {generated}）
+          </p>
+        </div>
+      </div>
+      <div className="radar-groups">
+        {INSIGHT_GROUPS.map((group) => {
+          const picks = insights[group.key] ?? [];
+          return (
+            <div className={`radar-group radar-group-${group.tone}`} key={group.key}>
+              <div className="radar-group-head">
+                <h3>{group.title}</h3>
+                <span>{group.subtitle}</span>
+              </div>
+              {picks.length === 0 ? (
+                <p className="empty-note">本组暂无符合条件的数据。</p>
+              ) : (
+                <ol className="radar-list">
+                  {picks.map((pick) => (
+                    <InsightCard
+                      key={pick.full_name}
+                      pick={pick}
+                      repo={repoMap.get(pick.full_name.toLowerCase())}
+                      compareChecked={compare.has(pick.full_name)}
+                      compareDisabled={!compare.has(pick.full_name) && compare.size >= MAX_COMPARE}
+                      onToggleCompare={onToggleCompare}
+                    />
+                  ))}
+                </ol>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function InsightCard({
+  pick,
+  repo,
+  compareChecked,
+  compareDisabled,
+  onToggleCompare,
+}: {
+  pick: InsightPick;
+  repo: Repo | undefined;
+  compareChecked: boolean;
+  compareDisabled: boolean;
+  onToggleCompare: (fullName: string) => void;
+}) {
+  return (
+    <li className="radar-card">
+      <div className="radar-card-head">
+        <a className="radar-repo" href={repoHash(pick.full_name)}>
+          {pick.full_name}
+        </a>
+        <VerdictBadge verdict={pick.verdict} label={pick.verdictLabel} />
+      </div>
+      <p className="radar-reason">{pick.reason}</p>
+      <div className="radar-card-foot">
+        <span className="radar-meta">
+          {repo?.domain ? DOMAIN_LABELS[repo.domain] : ''}
+          {repo?.language ? ` · ${repo.language}` : ''}
+        </span>
+        <div className="radar-card-actions">
+          <label className="compare-check compare-check-small">
+            <input
+              type="checkbox"
+              checked={compareChecked}
+              disabled={compareDisabled}
+              onChange={() => onToggleCompare(pick.full_name)}
+            />
+            <span>对比</span>
+          </label>
+          <a href={repoHash(pick.full_name)}>体检报告 →</a>
+        </div>
+      </div>
+    </li>
+  );
+}
+
 interface RepoCardProps {
   repo: Repo;
   favorite: boolean;
   hasNote: boolean;
+  compareChecked: boolean;
+  compareDisabled: boolean;
   onToggleFavorite: (fullName: string) => void;
+  onToggleCompare: (fullName: string) => void;
 }
 
-function RepoCard({ repo, favorite, hasNote, onToggleFavorite }: RepoCardProps) {
+function RepoCard({
+  repo,
+  favorite,
+  hasNote,
+  compareChecked,
+  compareDisabled,
+  onToggleFavorite,
+  onToggleCompare,
+}: RepoCardProps) {
   const trend = computeTrend(repo.metrics);
   const href = repoHash(repo.full_name);
   const visibleTags = repo.tags.slice(0, 4);
@@ -332,60 +581,83 @@ function RepoCard({ repo, favorite, hasNote, onToggleFavorite }: RepoCardProps) 
     <article
       className="repo-card"
       onClick={(event) => {
-        if ((event.target as Element).closest('a, button')) return;
+        if ((event.target as Element).closest('a, button, input, label')) return;
         window.location.hash = href.slice(1);
       }}
     >
-      <div className="card-head">
+      <div className="card-top">
         <div className="badge-row">
-          <SegmentBadges segments={repo.segments} />
+          <DomainBadge domain={repo.domain} />
+          <SegmentBadges segments={repo.segments} limit={1} />
+          <RiskCountBadge health={repo.health} />
         </div>
-        <button
-          type="button"
-          className={`fav-btn ${favorite ? 'is-active' : ''}`}
-          aria-pressed={favorite}
-          aria-label={favorite ? `取消收藏 ${repo.full_name}` : `收藏 ${repo.full_name}`}
-          title={favorite ? '取消收藏' : '收藏（保存在本机浏览器）'}
-          onClick={() => onToggleFavorite(repo.full_name)}
-        >
-          {favorite ? '★' : '☆'}
-        </button>
+        <div className="card-actions">
+          <label
+            className="compare-check"
+            title={compareDisabled ? `最多对比 ${MAX_COMPARE} 个项目` : '加入对比（最多 3 个）'}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <input
+              type="checkbox"
+              checked={compareChecked}
+              disabled={compareDisabled}
+              onChange={() => onToggleCompare(repo.full_name)}
+            />
+            <span>对比</span>
+          </label>
+          <button
+            type="button"
+            className={`fav-btn ${favorite ? 'is-active' : ''}`}
+            aria-pressed={favorite}
+            aria-label={favorite ? `取消关注 ${repo.full_name}` : `关注 ${repo.full_name}`}
+            title={favorite ? '取消关注' : '关注（保存在本机浏览器）'}
+            onClick={() => onToggleFavorite(repo.full_name)}
+          >
+            {favorite ? '★' : '☆'}
+          </button>
+        </div>
       </div>
 
-      <h2 className="repo-name">
-        <a href={href}>{repo.full_name}</a>
-      </h2>
-      {repo.description ? <p className="repo-desc">{repo.description}</p> : <p className="repo-desc repo-desc-empty">暂无仓库描述</p>}
+      <div className="card-main">
+        <div className="card-title-row">
+          <h2 className="repo-name">
+            <a href={href}>{repo.full_name}</a>
+          </h2>
+          <HealthBadge health={repo.health} />
+        </div>
+        {repo.description ? (
+          <p className="repo-desc">{repo.description}</p>
+        ) : (
+          <p className="repo-desc repo-desc-empty">暂无仓库描述</p>
+        )}
 
-      <div className="repo-meta">
-        {repo.language ? <span className="pill pill-lang">{repo.language}</span> : null}
-        <span className="stat-inline">
-          <span className="stat-label">Stars</span>
-          <strong>{formatInteger(repo.stars)}</strong>
-        </span>
-        <span className="stat-inline">
-          <span className="stat-label">OpenRank</span>
-          <strong className="stat-openrank">{formatOpenrank(repo.openrank)}</strong>
-          <TrendBadge trend={trend} />
-        </span>
+        <DimensionMiniBars health={repo.health} />
+
+        <div className="repo-meta">
+          {repo.language ? <span className="pill pill-lang">{repo.language}</span> : null}
+          <span className="stat-inline">
+            <span className="stat-label">Stars</span>
+            <strong>{formatInteger(repo.stars)}</strong>
+          </span>
+          <span className="stat-inline">
+            <span className="stat-label">OpenRank</span>
+            <strong className="stat-openrank">{formatOpenrank(repo.openrank)}</strong>
+            <TrendBadge trend={trend} />
+          </span>
+        </div>
+
+        <p className="card-summary">{repo.health.summary}</p>
+
+        <p className="repo-activity">
+          {repo.period ? `指标周期 ${repo.period}` : '暂无指标周期'}
+          {repo.pushedAt
+            ? ` · 最近推送 ${formatDateOnly(repo.pushedAt)}`
+            : repo.createdAt
+              ? ` · 创建于 ${formatDateOnly(repo.createdAt)}`
+              : ''}
+          {hasNote ? ' · 有个人笔记' : ''}
+        </p>
       </div>
-
-      <p className="repo-activity">
-        {repo.pushedAt
-          ? `最近推送 ${formatDateOnly(repo.pushedAt)}`
-          : repo.period
-            ? `指标周期 ${repo.period}`
-            : '暂无活跃日期'}
-        {repo.createdAt ? ` · 创建于 ${formatDateOnly(repo.createdAt)}` : ''}
-      </p>
-
-      <blockquote className="repo-review">
-        <p>{repo.review}</p>
-        <footer className="review-foot">
-          <ReviewSourceBadge source={repo.reviewSource} />
-          {hasNote ? <span className="note-flag">有个人笔记</span> : null}
-        </footer>
-      </blockquote>
 
       <div className="card-foot">
         <div className="tag-row">
@@ -396,7 +668,7 @@ function RepoCard({ repo, favorite, hasNote, onToggleFavorite }: RepoCardProps) 
           ))}
         </div>
         <a className="detail-link" href={href}>
-          查看详情 →
+          体检报告 →
         </a>
       </div>
     </article>
