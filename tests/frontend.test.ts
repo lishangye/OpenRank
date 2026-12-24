@@ -33,10 +33,23 @@ import {
   filterRepos,
   sortRepos,
 } from '../src/lib/repos';
+import {
+  ACTION_PLAN_KEY,
+  buildAudienceHints,
+  generateRecommendations,
+  isActionPlanItemDone,
+  loadActionPlan,
+  parseActionPlan,
+  saveActionPlan,
+  serializeActionPlan,
+  toggleActionPlanItem,
+  type ActionPlanState,
+} from '../src/lib/recommendations';
+import { getLiveStatus } from '../src/lib/live';
 import { compareHash, parseCompareRepos, parseHashRoute, repoHash } from '../src/lib/routes';
 import { computeTrend } from '../src/lib/trend';
 import { buildWatchSnapshot, computeWatchlistChanges } from '../src/lib/watchlist';
-import type { HealthInfo, Repo, RepoMetric } from '../src/types';
+import type { ForecastInfo, HealthInfo, LiveInfo, Repo, RepoMetric } from '../src/types';
 
 function metric(overrides: Partial<RepoMetric> = {}): RepoMetric {
   return {
@@ -75,6 +88,56 @@ function health(overrides: Partial<HealthInfo> = {}): HealthInfo {
   };
 }
 
+function liveInfo(overrides: Partial<LiveInfo> = {}): LiveInfo {
+  return {
+    fetchedAt: '2026-12-24T12:00:00.000Z',
+    pushedAt: '2026-12-20T08:00:00.000Z',
+    updatedAt: '2026-12-20T08:00:00.000Z',
+    createdAt: '2024-01-02T00:00:00.000Z',
+    archived: false,
+    disabled: false,
+    forks: 320,
+    openIssues: 14,
+    defaultBranch: 'main',
+    license: 'MIT',
+    topics: ['ai', 'agent'],
+    homepage: null,
+    releaseStatus: 'ok',
+    latestRelease: {
+      tag: 'v1.2.0',
+      publishedAt: '2026-11-15T00:00:00.000Z',
+      url: 'https://github.com/alpha/agent-kit/releases/tag/v1.2.0',
+    },
+    flags: [],
+    ...overrides,
+  };
+}
+
+function forecastInfo(overrides: Partial<ForecastInfo> = {}): ForecastInfo {
+  return {
+    horizonMonths: 6,
+    method: 'damped-log-linear-trend',
+    sourcePeriod: '2026-02',
+    sourceValue: 1200,
+    points: [
+      { month: '2026-03', openrank: 1230 },
+      { month: '2026-04', openrank: 1250 },
+      { month: '2026-05', openrank: 1270 },
+      { month: '2026-06', openrank: 1288 },
+      { month: '2026-07', openrank: 1304 },
+      { month: '2026-08', openrank: 1318 },
+    ],
+    direction: 'rising',
+    changePct: 9.8,
+    confidence: 'high',
+    backtestMape: 8.2,
+    backtestPoints: 6,
+    volatilityPct: 6.1,
+    bandPct: 18.4,
+    ...overrides,
+  };
+}
+
 function makeRepo(overrides: Partial<Repo> & Pick<Repo, 'full_name'>): Repo {
   const [owner, repo] = overrides.full_name.split('/');
   return {
@@ -94,6 +157,9 @@ function makeRepo(overrides: Partial<Repo> & Pick<Repo, 'full_name'>): Repo {
     addedAt: null,
     metrics: [],
     health: health(),
+    live: null,
+    forecast: null,
+    forecastReason: null,
     review: '点评',
     reviewSource: 'rule',
     ...overrides,
@@ -617,4 +683,257 @@ test('watchlist snapshot computes score/verdict/openrank changes for favorites',
   const current = buildWatchSnapshot(repos, ['alpha/agent-kit'], '2026-12-24T00:00:00Z');
   assert.deepEqual(computeWatchlistChanges(current, repos, ['alpha/agent-kit']), []);
   assert.deepEqual(computeWatchlistChanges(null, repos, ['alpha/agent-kit']), []);
+});
+
+test('recommendation generator maps risk flags, weak dimensions, verdicts, live signals and forecast', () => {
+  const riskyRepo = makeRepo({
+    full_name: 'risk/archived-project',
+    health: health({
+      score: 28,
+      verdict: 'caution',
+      verdictLabel: '需谨慎',
+      dataCoverage: 0.9,
+      dimensions: {
+        activity: 30,
+        community: 28,
+        growth: 40,
+        sustainability: 32,
+        influence: 60,
+      },
+      flags: [
+        {
+          id: 'issue-backlog',
+          severity: 'risk',
+          label_zh: 'Issue 关闭率偏低 / 积压扩大',
+          label_en: 'Issue closure rate is low or backlog is growing',
+          evidence: '近 3 个月新增 Issue 40 个，关闭 10 个，关闭率 25%。',
+        },
+        {
+          id: 'issue-response-slow',
+          severity: 'warn',
+          label_zh: 'Issue 响应偏慢',
+          label_en: 'Issue response is slow',
+          evidence: '7 天内响应率仅 30%。',
+        },
+        {
+          id: 'stale-data',
+          severity: 'warn',
+          label_zh: 'OpenDigger 数据滞后',
+          label_en: 'Stale OpenDigger data',
+          evidence: '落后目录最新周期约 4 个月。',
+        },
+      ],
+    }),
+    live: liveInfo({
+      archived: true,
+      license: null,
+      openIssues: 240,
+      flags: [
+        {
+          id: 'live-archived',
+          severity: 'risk',
+          label_zh: '实时信号：仓库已归档',
+          label_en: 'Live signal: repository is archived',
+          evidence: 'GitHub 实时元数据显示仓库已归档（archived=true）。',
+        },
+      ],
+    }),
+    forecast: forecastInfo({ direction: 'falling', changePct: -22.5, confidence: 'medium' }),
+  });
+
+  const recs = generateRecommendations(riskyRepo);
+  const ids = recs.map((rec) => rec.id);
+  assert.ok(ids.includes('live-archived'));
+  assert.ok(ids.includes('live-license-missing'));
+  assert.ok(ids.includes('flag-issue-backlog'));
+  assert.ok(ids.includes('flag-issue-response-slow'));
+  assert.ok(ids.includes('flag-stale-data'));
+  assert.ok(ids.includes('weak-community'));
+  assert.ok(ids.includes('verdict-caution'));
+  assert.ok(ids.includes('forecast-falling'));
+  assert.equal(recs[0].priority, 'high');
+  // Sorted by priority high -> medium -> low.
+  const priorityRanks = recs.map((rec) => (rec.priority === 'high' ? 0 : rec.priority === 'medium' ? 1 : 2));
+  assert.deepEqual(priorityRanks, [...priorityRanks].sort((a, b) => a - b));
+  for (const rec of recs) {
+    assert.ok(rec.title_zh.trim().length > 0);
+    assert.ok(rec.title_en.trim().length > 0);
+    assert.ok(rec.why_zh.trim().length > 0);
+    assert.ok(rec.why_en.trim().length > 0);
+    assert.ok(rec.steps_zh.length > 0);
+    assert.ok(rec.steps_en.length > 0);
+    assert.doesNotMatch(rec.why_zh, /undefined|NaN/);
+  }
+  const archivedRec = recs.find((rec) => rec.id === 'live-archived');
+  assert.match(archivedRec?.title_zh ?? '', /归档/);
+  const issueRec = recs.find((rec) => rec.id === 'flag-issue-backlog');
+  assert.ok(issueRec?.links.some((link) => link.url.includes('/issues')));
+  assert.ok(issueRec?.links.some((link) => link.url.includes('good%20first%20issue')));
+
+  const healthyRepo = makeRepo({
+    full_name: 'good/healthy-project',
+    health: health({
+      score: 88,
+      verdict: 'excellent',
+      verdictLabel: '优秀',
+      dimensions: { activity: 90, community: 82, growth: 88, sustainability: 80, influence: 85 },
+      flags: [],
+    }),
+    live: liveInfo(),
+    forecast: forecastInfo(),
+  });
+  const healthyRecs = generateRecommendations(healthyRepo);
+  assert.ok(healthyRecs.some((rec) => rec.id === 'verdict-excellent'));
+  assert.ok(healthyRecs.some((rec) => rec.id === 'forecast-rising'));
+  assert.ok(!healthyRecs.some((rec) => rec.id === 'live-archived'));
+  assert.ok(healthyRecs.every((rec) => rec.priority === 'low' || rec.priority === 'medium'));
+
+  const insufficient = makeRepo({
+    full_name: 'empty/data-project',
+    health: health({
+      score: null,
+      verdict: 'insufficient',
+      verdictLabel: '数据不足',
+      confidence: 'insufficient',
+      dataCoverage: 0.2,
+      dimensions: { activity: null, community: null, growth: null, sustainability: null, influence: null },
+      flags: [
+        {
+          id: 'missing-metrics',
+          severity: 'warn',
+          label_zh: '数据不足',
+          label_en: 'Insufficient metrics',
+          evidence: 'OpenDigger 暂无可用指标。',
+        },
+      ],
+    }),
+    forecastReason: 'missing_series',
+  });
+  const insufficientRecs = generateRecommendations(insufficient);
+  assert.ok(insufficientRecs.some((rec) => rec.id === 'verdict-insufficient'));
+  assert.ok(insufficientRecs.some((rec) => rec.id === 'flag-missing-metrics'));
+
+  const hints = buildAudienceHints(riskyRepo);
+  assert.deepEqual(hints.map((hint) => hint.key), ['production', 'learning', 'contribution']);
+  assert.match(hints[0].text_zh, /不建议/);
+  assert.match(hints[0].text_en, /Not recommended/);
+  assert.match(hints[2].text_zh, /维护活跃度低/);
+  const healthyHints = buildAudienceHints(healthyRepo);
+  assert.match(healthyHints[0].text_zh, /候选/);
+  assert.match(healthyHints[1].text_zh, /学习参考/);
+});
+
+test('action plan localStorage helpers parse, serialize, toggle and persist per repo', () => {
+  assert.deepEqual(parseActionPlan(null), {});
+  assert.deepEqual(parseActionPlan('not json'), {});
+  assert.deepEqual(parseActionPlan('[1,2]'), {});
+  assert.deepEqual(
+    parseActionPlan(
+      JSON.stringify({
+        'Alpha/Repo': ['r1', 'r1', 'r2', 3, ''],
+        '': ['ignored'],
+        'bad/value': 'not-array',
+      }),
+    ),
+    { 'alpha/repo': ['r1', 'r2'] },
+  );
+
+  let state: ActionPlanState = {};
+  state = toggleActionPlanItem(state, 'Alpha/Repo', 'r1');
+  assert.equal(isActionPlanItemDone(state, 'alpha/repo', 'r1'), true);
+  assert.equal(isActionPlanItemDone(state, 'alpha/repo', 'r2'), false);
+  state = toggleActionPlanItem(state, 'Alpha/Repo', 'r2');
+  assert.deepEqual(state['alpha/repo'], ['r1', 'r2']);
+  const afterRemove = toggleActionPlanItem(state, 'Alpha/Repo', 'r1');
+  assert.deepEqual(afterRemove['alpha/repo'], ['r2']);
+  assert.deepEqual(toggleActionPlanItem(afterRemove, 'alpha/repo', 'r2'), {});
+  // Original state is immutable.
+  assert.deepEqual(state['alpha/repo'], ['r1', 'r2']);
+
+  const serialized = serializeActionPlan({ 'B/Repo': ['z', 'a'], 'A/Repo': ['x', 'x'] });
+  assert.equal(serialized, '{"a/repo":["x"],"b/repo":["a","z"]}');
+  const parsed = parseActionPlan(serialized);
+  assert.deepEqual(parsed, { 'a/repo': ['x'], 'b/repo': ['a', 'z'] });
+
+  const store = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, value);
+    },
+  };
+  saveActionPlan(storage, state);
+  assert.equal(store.has(ACTION_PLAN_KEY), true);
+  assert.deepEqual(loadActionPlan(storage), state);
+  assert.deepEqual(loadActionPlan(null), {});
+  assert.deepEqual(loadActionPlan({ getItem: () => { throw new Error('blocked'); }, setItem: () => undefined }), {});
+});
+
+test('live status helper and Markdown export include live signals, forecast and action plan', () => {
+  const archived = liveInfo({
+    archived: true,
+    flags: [
+      {
+        id: 'live-archived',
+        severity: 'risk',
+        label_zh: '实时信号：仓库已归档',
+        label_en: 'Live signal: repository is archived',
+        evidence: '已归档。',
+      },
+    ],
+  });
+  assert.equal(getLiveStatus(archived)?.key, 'archived');
+  const inactive = liveInfo({ pushedAt: '2024-01-01T00:00:00.000Z' });
+  assert.equal(getLiveStatus(inactive)?.key, 'inactive');
+  const stale = liveInfo({ pushedAt: '2026-05-01T00:00:00.000Z' });
+  assert.equal(getLiveStatus(stale)?.key, 'stale');
+  assert.equal(getLiveStatus(liveInfo())?.key, 'active');
+  assert.equal(getLiveStatus(liveInfo({ pushedAt: '2026-09-01T00:00:00.000Z' })), null);
+  assert.equal(getLiveStatus(null), null);
+
+  const repo = makeRepo({
+    full_name: 'alpha/agent-kit',
+    openrank: 1200,
+    period: '2026-02',
+    live: liveInfo(),
+    forecast: forecastInfo(),
+    health: health({
+      score: 72,
+      verdict: 'good',
+      verdictLabel: '良好',
+      flags: [
+        {
+          id: 'issue-backlog',
+          severity: 'warn',
+          label_zh: 'Issue 关闭率偏低 / 积压扩大',
+          label_en: 'Issue backlog',
+          evidence: '关闭率 55%。',
+        },
+      ],
+    }),
+  });
+  const recs = generateRecommendations(repo);
+  const firstRec = recs[0];
+  const markdown = buildMarkdownReport(repo, [], {
+    completedActionIds: new Set([firstRec.id]),
+  });
+  assert.match(markdown, /## 实时信号 \/ Live signals/);
+  assert.match(markdown, /最新 Release：v1\.2\.0/);
+  assert.match(markdown, /不参与健康分计算/);
+  assert.match(markdown, /## 趋势预测 \/ Forecast/);
+  assert.match(markdown, /锚定最新采样月 2026-02/);
+  assert.match(markdown, /## 行动建议 \/ Action plan/);
+  assert.match(markdown, /### 适合谁/);
+  assert.match(markdown, /- \[x\] \[/);
+  assert.ok(markdown.includes(firstRec.title_zh));
+
+  const noForecast = makeRepo({
+    full_name: 'empty/no-data',
+    live: null,
+    forecast: null,
+    forecastReason: 'missing_series',
+  });
+  const markdownNoData = buildMarkdownReport(noForecast);
+  assert.match(markdownNoData, /暂不提供预测：missing_series/);
+  assert.doesNotMatch(markdownNoData, /## 实时信号/);
 });

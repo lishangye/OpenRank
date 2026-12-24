@@ -1,8 +1,9 @@
-import { DOMAIN_LABELS } from '../lib/health';
+import { DOMAIN_LABELS, formatSignedPercent } from '../lib/health';
 import { formatSigned } from '../lib/format';
+import { getLiveStatus } from '../lib/live';
 import { SEGMENT_LABELS } from '../lib/repos';
 import type { Trend } from '../lib/trend';
-import type { Domain, ReviewSource, Segment } from '../types';
+import type { Domain, ForecastInfo, LiveInfo, ReviewSource, Segment } from '../types';
 
 const SEGMENT_ORDER: Segment[] = ['radar', 'established', 'legacy', 'high-score'];
 
@@ -33,6 +34,36 @@ export function TrendBadge({ trend }: { trend: Trend | null }) {
       title={`OpenRank ${trend.previousPeriod} → ${trend.period}`}
     >
       {arrow} {label}
+    </span>
+  );
+}
+
+export function ForecastBadge({ forecast }: { forecast: ForecastInfo | null | undefined }) {
+  if (!forecast) return null;
+  const arrow = forecast.direction === 'rising' ? '↑' : forecast.direction === 'falling' ? '↓' : '→';
+  const dirZh = forecast.direction === 'rising' ? '上升' : forecast.direction === 'falling' ? '下降' : '平稳';
+  const pct = forecast.changePct === null ? '' : ` ${formatSignedPercent(forecast.changePct)}`;
+  const mape =
+    forecast.backtestMape === null ? '回测样本不足' : `回测 MAPE ${forecast.backtestMape.toFixed(1)}%`;
+  return (
+    <span
+      className={`forecast-badge forecast-${forecast.direction}`}
+      title={`OpenRank 未来 ${forecast.horizonMonths} 个月预测：${dirZh}${pct}（锚定最新采样月 ${forecast.sourcePeriod}，非相对今天；置信度 ${forecast.confidence}，${mape}）`}
+    >
+      {arrow} 预测{pct}
+    </span>
+  );
+}
+
+export function LiveStatusBadge({ live }: { live: LiveInfo | null | undefined }) {
+  const status = getLiveStatus(live);
+  if (!status) return null;
+  return (
+    <span
+      className={`live-badge live-badge-${status.tone}`}
+      title={`${status.detail} · 实时信号不参与健康分计算`}
+    >
+      <span className="live-dot" aria-hidden="true">●</span> {status.labelZh}
     </span>
   );
 }

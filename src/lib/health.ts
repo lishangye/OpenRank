@@ -8,6 +8,13 @@ import type {
   RiskSeverity,
   VerdictKey,
 } from '../types';
+import {
+  buildAudienceHints,
+  generateRecommendations,
+  PRIORITY_LABELS,
+  type AudienceHint,
+  type Recommendation,
+} from './recommendations';
 
 export const DIMENSION_ORDER: DimensionKey[] = [
   'activity',
@@ -392,7 +399,17 @@ export function findSimilarRepos(repo: Repo, repos: Repo[], limit = 4): Repo[] {
   return candidates.slice(0, limit).map((entry) => entry.item);
 }
 
-export function buildMarkdownReport(repo: Repo, similar: Repo[] = []): string {
+export interface MarkdownReportOptions {
+  recommendations?: Recommendation[];
+  audience?: AudienceHint[];
+  completedActionIds?: ReadonlySet<string>;
+}
+
+export function buildMarkdownReport(
+  repo: Repo,
+  similar: Repo[] = [],
+  options: MarkdownReportOptions = {},
+): string {
   const health = repo.health;
   const lines: string[] = [];
   lines.push(`# ${repo.full_name} · 开源项目体检报告`);
@@ -425,12 +442,75 @@ export function buildMarkdownReport(repo: Repo, similar: Repo[] = []): string {
     }
   }
   lines.push('');
+  if (repo.live) {
+    const live = repo.live;
+    lines.push('## 实时信号 / Live signals');
+    lines.push('');
+    lines.push(`- 实时抓取时间：${live.fetchedAt}`);
+    lines.push(`- 最近推送：${live.pushedAt ? live.pushedAt.slice(0, 10) : '—'}`);
+    lines.push(`- 最新 Release：${live.latestRelease ? `${live.latestRelease.tag}（${live.latestRelease.publishedAt?.slice(0, 10) ?? '日期未知'}）` : live.releaseStatus === 'none' ? '未发现' : '未查询'}`);
+    lines.push(`- 未关闭 Issue：${live.openIssues ?? '—'} · Forks：${live.forks ?? '—'}`);
+    lines.push(`- 归档 / 禁用：${live.archived ? '是' : '否'} / ${live.disabled ? '是' : '否'} · License：${live.license ?? '未识别'}`);
+    if (live.topics.length > 0) lines.push(`- Topics：${live.topics.join(', ')}`);
+    if (live.flags.length > 0) {
+      for (const flag of live.flags) {
+        lines.push(`- [实时/${SEVERITY_LABELS[flag.severity]}] ${flag.label_zh}：${flag.evidence}`);
+      }
+    }
+    lines.push(`- 说明：实时信号来自 GitHub REST API，不参与健康分计算；OpenDigger 最新采样月为 ${repo.period ?? '—'}，与实时抓取时间不同。`);
+    lines.push('');
+  }
+  if (repo.forecast) {
+    const forecast = repo.forecast;
+    const finalPoint = forecast.points[forecast.points.length - 1];
+    lines.push('## 趋势预测 / Forecast');
+    lines.push('');
+    lines.push(`- 预测期：${forecast.horizonMonths} 个月（锚定最新采样月 ${forecast.sourcePeriod}，并非相对今天）`);
+    lines.push(`- 方向：${forecast.direction} · 预计变化：${forecast.changePct === null ? '—' : formatSignedPercent(forecast.changePct)} · 置信度：${forecast.confidence}`);
+    lines.push(`- 终点预测：${finalPoint.month} 约 ${finalPoint.openrank.toFixed(2)}（${forecast.sourcePeriod} 为 ${forecast.sourceValue.toFixed(2)}）`);
+    lines.push(`- 回测 MAPE：${forecast.backtestMape === null ? '样本不足' : `${forecast.backtestMape.toFixed(1)}%`} · 方法：${forecast.method}`);
+    lines.push('');
+  } else if (repo.forecastReason) {
+    lines.push('## 趋势预测 / Forecast');
+    lines.push('');
+    lines.push(`- 暂不提供预测：${repo.forecastReason}（OpenDigger 历史月度序列不足或缺失，不虚构数据）。`);
+    lines.push('');
+  }
   lines.push('## 关键指标');
   lines.push('');
   lines.push('| 指标 | 最新 | 近 3 月均值/合计 | 环比 |');
   lines.push('| --- | --- | --- | --- |');
   for (const row of buildEvidenceRows(repo)) {
     lines.push(`| ${row.label} | ${row.latest} | ${row.recent} | ${row.trend} |`);
+  }
+  lines.push('');
+  const recommendations = options.recommendations ?? generateRecommendations(repo);
+  const audience = options.audience ?? buildAudienceHints(repo);
+  const completed = options.completedActionIds;
+  lines.push('## 行动建议 / Action plan');
+  lines.push('');
+  if (audience.length > 0) {
+    lines.push('### 适合谁');
+    lines.push('');
+    for (const hint of audience) {
+      lines.push(`- ${hint.label_zh}：${hint.text_zh}`);
+    }
+    lines.push('');
+  }
+  if (recommendations.length === 0) {
+    lines.push('- 暂无额外行动建议。');
+  } else {
+    for (const rec of recommendations) {
+      const checked = completed?.has(rec.id) ? 'x' : ' ';
+      lines.push(`- [${checked}] [${PRIORITY_LABELS.zh[rec.priority]}] ${rec.title_zh}`);
+      lines.push(`  - 依据：${rec.why_zh}`);
+      for (const step of rec.steps_zh) {
+        lines.push(`  - 步骤：${step}`);
+      }
+      if (rec.links.length > 0) {
+        lines.push(`  - 链接：${rec.links.map((link) => `[${link.label}](${link.url})`).join(' · ')}`);
+      }
+    }
   }
   lines.push('');
   if (similar.length > 0) {
@@ -447,6 +527,7 @@ export function buildMarkdownReport(repo: Repo, similar: Repo[] = []): string {
   lines.push(`- GitHub：https://github.com/${repo.full_name}`);
   lines.push(`- OpenDigger：https://open-digger.cn/`);
   lines.push('- 健康分基于 OpenDigger 公开月度指标在目录内做百分位归一化，仅反映活跃度、社区响应、增长、可持续性与影响力；OpenRank 不等于代码质量。');
+  lines.push('- 趋势预测为基于最新采样月的统计外推，不构成保证；实时信号来自 GitHub REST API，不参与健康分。');
   lines.push('- 数据由静态站点在构建时离线生成，仅供参考，请结合实际使用体验与代码审查。');
   return lines.join('\n');
 }

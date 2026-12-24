@@ -175,6 +175,37 @@ function buildWarningCandidates(entries) {
   return candidates;
 }
 
+function buildForecastCandidates(entries, { exclude }) {
+  const confidenceWeight = { high: 1.2, medium: 1, low: 0.6 };
+  const candidates = [];
+  for (const entry of entries) {
+    const { repo, health, features } = entry;
+    const forecast = repo.forecast;
+    if (!forecast || typeof forecast !== 'object') continue;
+    if (forecast.direction !== 'rising') continue;
+    if (forecast.changePct === null || forecast.changePct < 5) continue;
+    if (health.score === null) continue;
+    if (exclude.has(repo.full_name.toLowerCase())) continue;
+    if (health.flags.some((flag) => flag.severity === 'risk' && flag.id !== 'missing-metrics')) continue;
+    const finalPoint = forecast.points[forecast.points.length - 1];
+    const mapeText =
+      forecast.backtestMape === null ? '回测样本不足' : `回测 MAPE ${formatNumber(forecast.backtestMape, 1)}%`;
+    const reason = `预测未来 ${forecast.horizonMonths} 个月 OpenRank（自 ${forecast.sourcePeriod} 的 ${formatNumber(forecast.sourceValue, 2)} 至 ${finalPoint.month} 约 ${formatNumber(finalPoint.openrank, 2)}）变化 ${formatSignedPct(forecast.changePct)}，置信度${forecast.confidence}，${mapeText}；当前健康分 ${health.score.toFixed(1)}（${verdictLabel(health.verdict)}）。`;
+    candidates.push({
+      pick: basePick(repo, health, features, reason),
+      scoreSort: forecast.changePct * (confidenceWeight[forecast.confidence] ?? 0.6),
+      changePct: forecast.changePct,
+    });
+  }
+  candidates.sort(
+    (a, b) =>
+      b.scoreSort - a.scoreSort ||
+      b.changePct - a.changePct ||
+      a.pick.full_name.localeCompare(b.pick.full_name),
+  );
+  return candidates;
+}
+
 export function buildInsights(repos, { generatedAt, limit = 6 } = {}) {
   const list = Array.isArray(repos) ? repos : [];
   const timestamp =
@@ -207,14 +238,27 @@ export function buildInsights(repos, { generatedAt, limit = 6 } = {}) {
   });
   const newEntrants = newEntrantCandidates.slice(0, limit).map((item) => item.pick);
 
+  const forecastExcluded = new Set([
+    ...excluded,
+    ...newEntrants.map((pick) => pick.full_name.toLowerCase()),
+  ]);
+  const forecastCandidates = buildForecastCandidates(entries, { exclude: forecastExcluded });
+  let forecasts = forecastCandidates.slice(0, limit).map((item) => item.pick);
+  if (forecasts.length === 0) {
+    forecasts = buildForecastCandidates(entries, { exclude: new Set() })
+      .slice(0, limit)
+      .map((item) => item.pick);
+  }
+
   return {
     generatedAt: timestamp,
     windowMonths: WINDOW_MONTHS,
     method:
-      '近 3 个月均值对比此前 3 个月均值；上升榜使用平滑动量 (recent-prior)/(|prior|+5) 排序；新项目为 2021 年后创建或来自新仓库雷达的高分项目；风险预警优先展示 OpenRank/活跃度下滑与数据化风险信号。',
+      '近 3 个月均值对比此前 3 个月均值；上升榜使用平滑动量 (recent-prior)/(|prior|+5) 排序；新项目为 2021 年后创建或来自新仓库雷达的高分项目；风险预警优先展示 OpenRank/活跃度下滑与数据化风险信号；预测榜展示未来 6 个月 OpenRank 上升且置信度非低的项目（锚定最新采样月，非相对今天）。',
     rising,
     newEntrants,
     warnings,
+    forecasts,
   };
 }
 

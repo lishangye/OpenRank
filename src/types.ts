@@ -43,6 +43,60 @@ export interface RiskFlag {
   evidence: string;
 }
 
+export interface RiskFlag {
+  id: string;
+  severity: RiskSeverity;
+  label_zh: string;
+  label_en: string;
+  evidence: string;
+}
+
+export interface LiveRelease {
+  tag: string;
+  publishedAt: string | null;
+  url: string | null;
+}
+
+export interface LiveInfo {
+  fetchedAt: string;
+  pushedAt: string | null;
+  updatedAt: string | null;
+  createdAt: string | null;
+  archived: boolean;
+  disabled: boolean;
+  forks: number | null;
+  openIssues: number | null;
+  defaultBranch: string | null;
+  license: string | null;
+  topics: string[];
+  homepage: string | null;
+  releaseStatus: 'ok' | 'none' | 'not_checked';
+  latestRelease: LiveRelease | null;
+  flags: RiskFlag[];
+}
+
+export type ForecastDirection = 'rising' | 'stable' | 'falling';
+
+export interface ForecastPoint {
+  month: string;
+  openrank: number;
+}
+
+export interface ForecastInfo {
+  horizonMonths: number;
+  method: string;
+  sourcePeriod: string;
+  sourceValue: number;
+  points: ForecastPoint[];
+  direction: ForecastDirection;
+  changePct: number | null;
+  confidence: ConfidenceKey;
+  backtestMape: number | null;
+  backtestPoints: number;
+  volatilityPct: number | null;
+  bandPct: number;
+}
+
 export interface HealthInfo {
   score: number | null;
   verdict: VerdictKey;
@@ -72,6 +126,9 @@ export interface Repo {
   addedAt: string | null;
   metrics: RepoMetric[];
   health: HealthInfo;
+  live: LiveInfo | null;
+  forecast: ForecastInfo | null;
+  forecastReason: string | null;
   review: string;
   reviewSource: ReviewSource;
 }
@@ -95,11 +152,13 @@ export interface Insights {
   rising: InsightPick[];
   newEntrants: InsightPick[];
   warnings: InsightPick[];
+  forecasts: InsightPick[];
 }
 
 export interface DatasetMeta {
   generatedAt: string;
   latestPeriod?: string | null;
+  liveFetchedAt?: string | null;
   reviewsUpdatedAt?: string;
   counts?: {
     total?: number;
@@ -112,6 +171,11 @@ export interface DatasetMeta {
     withCompleteMetrics?: number;
     withHealth?: number;
     highConfidence?: number;
+    withLive?: number;
+    liveArchived?: number;
+    liveInactive?: number;
+    withForecast?: number;
+    forecastDirections?: Record<string, number>;
     languages?: number;
     domains?: Record<string, number>;
     verdicts?: Record<string, number>;

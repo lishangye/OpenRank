@@ -6,7 +6,7 @@ import {
   findBestIndices,
   resolveCompareRepos,
 } from '../lib/compare';
-import { formatInteger, formatOpenrank } from '../lib/format';
+import { formatDateOnly, formatInteger, formatOpenrank } from '../lib/format';
 import {
   DIMENSION_LABELS,
   DIMENSION_ORDER,
@@ -17,6 +17,7 @@ import {
   notableRiskCount,
   windowStats,
 } from '../lib/health';
+import { getLiveStatus } from '../lib/live';
 import { compareHash, repoHash } from '../lib/routes';
 import type { Repo } from '../types';
 
@@ -148,6 +149,37 @@ export function CompareView({
         values: riskCounts.map((count) => `${count} 项`),
         numeric: riskCounts,
         lowerIsBetter: true,
+      },
+      {
+        key: 'forecast',
+        label: 'OpenRank 预测（6 个月）',
+        hint: '锚定最新采样月，非相对今天',
+        values: found.map((repo) => {
+          if (!repo.forecast) return '数据不足';
+          const dirZh =
+            repo.forecast.direction === 'rising'
+              ? '上升'
+              : repo.forecast.direction === 'falling'
+                ? '下降'
+                : '平稳';
+          return `${dirZh} ${formatSignedPercent(repo.forecast.changePct)} · 置信度${repo.forecast.confidence}`;
+        }),
+        numeric: found.map((repo) => repo.forecast?.changePct ?? null),
+      },
+      {
+        key: 'live',
+        label: '实时信号',
+        hint: 'GitHub REST 抓取，不参与健康分',
+        values: found.map((repo) => {
+          if (!repo.live) return '暂无实时数据';
+          const status = getLiveStatus(repo.live);
+          const parts = [status ? status.labelZh : '近期无风险标记'];
+          parts.push(`最近推送 ${formatDateOnly(repo.live.pushedAt)}`);
+          if (repo.live.latestRelease) parts.push(`Release ${repo.live.latestRelease.tag}`);
+          parts.push(`License ${repo.live.license ?? '未识别'}`);
+          return parts.join(' · ');
+        }),
+        numeric: found.map(() => null),
       },
     ];
   }, [found]);

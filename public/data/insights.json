@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-24T14:50:38.687Z",
+  "generatedAt": "2026-12-24T15:15:13.513Z",
   "windowMonths": 3,
-  "method": "近 3 个月均值对比此前 3 个月均值；上升榜使用平滑动量 (recent-prior)/(|prior|+5) 排序；新项目为 2021 年后创建或来自新仓库雷达的高分项目；风险预警优先展示 OpenRank/活跃度下滑与数据化风险信号。",
+  "method": "近 3 个月均值对比此前 3 个月均值；上升榜使用平滑动量 (recent-prior)/(|prior|+5) 排序；新项目为 2021 年后创建或来自新仓库雷达的高分项目；风险预警优先展示 OpenRank/活跃度下滑与数据化风险信号；预测榜展示未来 6 个月 OpenRank 上升且置信度非低的项目（锚定最新采样月，非相对今天）。",
   "rising": [
     {
       "full_name": "TheAlgorithms/Python",
@@ -72,6 +72,17 @@
   ],
   "newEntrants": [
     {
+      "full_name": "langgenius/dify",
+      "reason": "GitHub 创建于 2023-04-12，健康分 76.2（良好），OpenRank 近 3 月上升 34.5%，AI / LLM。",
+      "score": 76.2,
+      "verdict": "good",
+      "verdictLabel": "良好",
+      "openrankChangePct": 34.5,
+      "starsChangePct": -24.2,
+      "activityChangePct": 16.2,
+      "riskCount": 0
+    },
+    {
       "full_name": "oxc-project/oxc",
       "reason": "GitHub 创建于 2023-02-09，健康分 73.3（良好），OpenRank 近 3 月上升 40.1%，开发工具。",
       "score": 73.3,
@@ -125,17 +136,6 @@
       "starsChangePct": 2.4,
       "activityChangePct": 11.3,
       "riskCount": 1
-    },
-    {
-      "full_name": "unslothai/unsloth",
-      "reason": "GitHub 创建于 2023-11-29，健康分 60.8（一般），OpenRank 近 3 月上升 14.2%，AI / LLM。",
-      "score": 60.8,
-      "verdict": "fair",
-      "verdictLabel": "一般",
-      "openrankChangePct": 14.2,
-      "starsChangePct": -20.7,
-      "activityChangePct": -5.4,
-      "riskCount": 0
     }
   ],
   "warnings": [
@@ -204,6 +204,74 @@
       "starsChangePct": -65.6,
       "activityChangePct": -58.7,
       "riskCount": 4
+    }
+  ],
+  "forecasts": [
+    {
+      "full_name": "langchain-ai/langgraph",
+      "reason": "预测未来 6 个月 OpenRank（自 2024-10 的 87.84 至 2025-04 约 262.59）变化 +199%，置信度low，回测 MAPE 54.2%；当前健康分 60.5（一般）。",
+      "score": 60.5,
+      "verdict": "fair",
+      "verdictLabel": "一般",
+      "openrankChangePct": 46.6,
+      "starsChangePct": -16.7,
+      "activityChangePct": 26.2,
+      "riskCount": 0
+    },
+    {
+      "full_name": "unslothai/unsloth",
+      "reason": "预测未来 6 个月 OpenRank（自 2024-10 的 79.8 至 2025-04 约 146.28）变化 +83.3%，置信度medium，回测 MAPE 27%；当前健康分 60.8（一般）。",
+      "score": 60.8,
+      "verdict": "fair",
+      "verdictLabel": "一般",
+      "openrankChangePct": 14.2,
+      "starsChangePct": -20.7,
+      "activityChangePct": -5.4,
+      "riskCount": 0
+    },
+    {
+      "full_name": "C4illin/ConvertX",
+      "reason": "预测未来 6 个月 OpenRank（自 2024-10 的 6.92 至 2025-04 约 12.27）变化 +77.3%，置信度medium，回测 MAPE 17.5%；当前健康分 54.4（一般）。",
+      "score": 54.4,
+      "verdict": "fair",
+      "verdictLabel": "一般",
+      "openrankChangePct": 82.8,
+      "starsChangePct": 1995.8,
+      "activityChangePct": 41.3,
+      "riskCount": 0
+    },
+    {
+      "full_name": "ollama/ollama",
+      "reason": "预测未来 6 个月 OpenRank（自 2024-10 的 285.2 至 2025-04 约 439.17）变化 +54.0%，置信度medium，回测 MAPE 18.2%；当前健康分 59.7（一般）。",
+      "score": 59.7,
+      "verdict": "fair",
+      "verdictLabel": "一般",
+      "openrankChangePct": -7.1,
+      "starsChangePct": -33.9,
+      "activityChangePct": -20,
+      "riskCount": 0
+    },
+    {
+      "full_name": "junegunn/fzf",
+      "reason": "预测未来 6 个月 OpenRank（自 2024-10 的 18.38 至 2025-04 约 27.54）变化 +49.8%，置信度medium，回测 MAPE 29.9%；当前健康分 31.0（需谨慎）。",
+      "score": 31,
+      "verdict": "caution",
+      "verdictLabel": "需谨慎",
+      "openrankChangePct": -26.4,
+      "starsChangePct": -12.2,
+      "activityChangePct": -32.4,
+      "riskCount": 4
+    },
+    {
+      "full_name": "langflow-ai/langflow",
+      "reason": "预测未来 6 个月 OpenRank（自 2024-10 的 122.69 至 2025-04 约 183.27）变化 +49.4%，置信度medium，回测 MAPE 15.5%；当前健康分 64.3（一般）。",
+      "score": 64.3,
+      "verdict": "fair",
+      "verdictLabel": "一般",
+      "openrankChangePct": 46.2,
+      "starsChangePct": 90.9,
+      "activityChangePct": 1.5,
+      "riskCount": 1
     }
   ]
 }

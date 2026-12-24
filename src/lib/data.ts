@@ -23,7 +23,8 @@ function isInsights(value: unknown): value is Insights {
     typeof candidate.generatedAt === 'string' &&
     Array.isArray(candidate.rising) &&
     Array.isArray(candidate.newEntrants) &&
-    Array.isArray(candidate.warnings)
+    Array.isArray(candidate.warnings) &&
+    Array.isArray(candidate.forecasts ?? [])
   );
 }
 
