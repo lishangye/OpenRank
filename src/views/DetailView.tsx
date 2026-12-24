@@ -1,5 +1,13 @@
 import { useMemo, useState } from 'react';
-import { DomainBadge, ReviewSourceBadge, SegmentBadges, TrendBadge } from '../components/Badges';
+import {
+  DomainBadge,
+  ForecastBadge,
+  LiveStatusBadge,
+  ReviewSourceBadge,
+  SegmentBadges,
+  TrendBadge,
+} from '../components/Badges';
+import { ForecastChart } from '../components/ForecastChart';
 import {
   DimensionBars,
   HealthBadge,
@@ -9,6 +17,7 @@ import {
   VerdictBadge,
 } from '../components/Health';
 import { TrendChart, type TrendPoint } from '../components/TrendChart';
+import { useActionPlan } from '../hooks/useLocalUserData';
 import type { ToggleCompareResult } from '../lib/compare';
 import { formatDateOnly, formatDateTime, formatInteger, formatOpenrank } from '../lib/format';
 import {
@@ -26,6 +35,12 @@ import {
   windowStats,
 } from '../lib/health';
 import { OPENDIGGER_URL } from '../lib/links';
+import {
+  buildAudienceHints,
+  CATEGORY_LABELS,
+  generateRecommendations,
+  PRIORITY_LABELS,
+} from '../lib/recommendations';
 import { SEGMENT_LABELS } from '../lib/repos';
 import { compareHash, repoHash } from '../lib/routes';
 import { computeTrend } from '../lib/trend';
@@ -65,11 +80,18 @@ export function DetailView({
 }: DetailViewProps) {
   const [exportState, setExportState] = useState('');
   const [compareNotice, setCompareNotice] = useState('');
+  const [recLang, setRecLang] = useState<'zh' | 'en'>('zh');
+  const { actionPlan, toggleAction } = useActionPlan();
 
   const similar = useMemo(
     () => (repo ? findSimilarRepos(repo, allRepos, 4) : []),
     [repo, allRepos],
   );
+  const recommendations = useMemo(
+    () => (repo ? generateRecommendations(repo) : []),
+    [repo],
+  );
+  const audienceHints = useMemo(() => (repo ? buildAudienceHints(repo) : []), [repo]);
 
   const backLink = (
     <a className="back-link" href="#/">
@@ -122,6 +144,11 @@ export function DetailView({
       (name) => name.toLowerCase() !== repo.full_name.toLowerCase(),
     ),
   ].slice(0, 3);
+  const completedActionIds = new Set(actionPlan[repo.full_name.toLowerCase()] ?? []);
+  const completedActionCount = recommendations.filter((rec) =>
+    completedActionIds.has(rec.id),
+  ).length;
+  const forecast = repo.forecast;
 
   function handleToggleCompare(fullName: string) {
     const result = onToggleCompare(fullName);
@@ -134,8 +161,16 @@ export function DetailView({
     );
   }
 
+  function buildReport() {
+    return buildMarkdownReport(currentRepo, similar, {
+      recommendations,
+      audience: audienceHints,
+      completedActionIds,
+    });
+  }
+
   function handleCopyMarkdown() {
-    const markdown = buildMarkdownReport(currentRepo, similar);
+    const markdown = buildReport();
     if (navigator.clipboard?.writeText) {
       navigator.clipboard
         .writeText(markdown)
@@ -147,7 +182,7 @@ export function DetailView({
   }
 
   function handleDownloadMarkdown() {
-    const markdown = buildMarkdownReport(currentRepo, similar);
+    const markdown = buildReport();
     const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -174,6 +209,8 @@ export function DetailView({
           <div className="badge-row">
             <DomainBadge domain={repo.domain} />
             <SegmentBadges segments={repo.segments} />
+            <LiveStatusBadge live={repo.live} />
+            <ForecastBadge forecast={repo.forecast} />
             <ReviewSourceBadge source={repo.reviewSource} />
           </div>
           <h1 className="detail-title">{repo.full_name}</h1>
@@ -296,6 +333,115 @@ export function DetailView({
             <p className="panel-note">
               风险信号均由存储的月度指标自动计算并附真实数值证据；OpenDigger 数据滞后、覆盖不足会单独提示。
             </p>
+          </section>
+
+          <section className="panel live-panel" aria-labelledby="live-title">
+            <div className="panel-head">
+              <h2 id="live-title">实时信号 / Live signals</h2>
+              <span className="muted">
+                {repo.live
+                  ? `GitHub REST 抓取于 ${formatDateTime(repo.live.fetchedAt)}`
+                  : '本次未获取实时 GitHub 元数据'}
+              </span>
+            </div>
+            {repo.live ? (
+              <>
+                <p className="live-freshness">
+                  <strong>口径分离：</strong>实时字段来自 GitHub REST API（{formatDateTime(repo.live.fetchedAt)} 抓取），
+                  OpenDigger 月度指标最新采样月为 {repo.period ?? '—'}；两者时间口径不同。实时信号单独展示，不参与健康分计算，健康分仍基于 OpenDigger 月度指标以保持可比。
+                </p>
+                <dl className="live-grid">
+                  <div>
+                    <dt>最近推送</dt>
+                    <dd>{formatDateOnly(repo.live.pushedAt)}</dd>
+                  </div>
+                  <div>
+                    <dt>最近更新</dt>
+                    <dd>{formatDateOnly(repo.live.updatedAt)}</dd>
+                  </div>
+                  <div>
+                    <dt>最新 Release</dt>
+                    <dd>
+                      {repo.live.latestRelease ? (
+                        <>
+                          <a
+                            href={repo.live.latestRelease.url ?? `https://github.com/${repo.full_name}/releases`}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                          >
+                            {repo.live.latestRelease.tag}
+                          </a>
+                          {repo.live.latestRelease.publishedAt
+                            ? ` · ${formatDateOnly(repo.live.latestRelease.publishedAt)}`
+                            : ''}
+                        </>
+                      ) : repo.live.releaseStatus === 'none' ? (
+                        '未发现 GitHub Release'
+                      ) : (
+                        '本次未查询'
+                      )}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>未关闭 Issue</dt>
+                    <dd>{formatInteger(repo.live.openIssues)}</dd>
+                  </div>
+                  <div>
+                    <dt>Forks</dt>
+                    <dd>{formatInteger(repo.live.forks)}</dd>
+                  </div>
+                  <div>
+                    <dt>归档 / 禁用</dt>
+                    <dd>
+                      {repo.live.archived ? '已归档' : '未归档'} / {repo.live.disabled ? '已禁用' : '正常'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>License</dt>
+                    <dd>{repo.live.license ?? '未识别'}</dd>
+                  </div>
+                  <div>
+                    <dt>默认分支</dt>
+                    <dd>{repo.live.defaultBranch ?? '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>Homepage</dt>
+                    <dd>
+                      {repo.live.homepage ? (
+                        <a href={repo.live.homepage} target="_blank" rel="noreferrer noopener">
+                          {repo.live.homepage}
+                        </a>
+                      ) : (
+                        '—'
+                      )}
+                    </dd>
+                  </div>
+                </dl>
+                {repo.live.topics.length > 0 ? (
+                  <div className="tag-row live-topics">
+                    {repo.live.topics.map((topic) => (
+                      <span className="tag" key={topic}>
+                        #{topic}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+                {repo.live.flags.length > 0 ? (
+                  <div className="live-flags">
+                    <h3>实时风险标记</h3>
+                    <RiskFlagsList flags={repo.live.flags} />
+                  </div>
+                ) : (
+                  <p className="empty-note live-empty-flags">
+                    实时元数据未发现归档、禁用、长期未推送或 Release 缺失等标记。
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="empty-note">
+                暂无实时 GitHub 信号（本次同步未设置 GITHUB_TOKEN 且没有上次缓存）；以下健康分、风险与趋势仍基于已存储的 OpenDigger 月度数据。
+              </p>
+            )}
           </section>
 
           <section className="panel" aria-labelledby="evidence-title">
@@ -434,6 +580,135 @@ export function DetailView({
             )}
           </section>
 
+          <section className="panel forecast-panel" aria-labelledby="forecast-title">
+            <div className="panel-head">
+              <h2 id="forecast-title">趋势预测 / Forecast</h2>
+              <ForecastBadge forecast={forecast} />
+            </div>
+            {forecast ? (
+              <>
+                <p className="forecast-conclusion">
+                  预计未来 {forecast.horizonMonths} 个月 OpenRank 自最新采样月 {forecast.sourcePeriod} 的{' '}
+                  {formatOpenrank(forecast.sourceValue)} 变化至{' '}
+                  {forecast.points[forecast.points.length - 1].month} 约{' '}
+                  {formatOpenrank(forecast.points[forecast.points.length - 1].openrank)}（
+                  {forecast.direction === 'rising' ? '上升' : forecast.direction === 'falling' ? '下降' : '平稳'}
+                  {forecast.changePct === null ? '' : ` ${formatSignedPercent(forecast.changePct)}`}），置信度{' '}
+                  {forecast.confidence}
+                  {forecast.backtestMape === null
+                    ? '，回测样本不足'
+                    : `，滚动回测 MAPE ${forecast.backtestMape.toFixed(1)}%`}
+                  。
+                </p>
+                <ForecastChart
+                  historical={openrankPoints}
+                  forecast={forecast}
+                  formatValue={formatOpenrank}
+                />
+                <p className="panel-note">
+                  方法：{forecast.method}（最近 ≤12 个月 log(1+OpenRank) 线性趋势 + 0.7 阻尼，外推{' '}
+                  {forecast.horizonMonths} 个月；区间 ±{forecast.bandPct}% 随步长扩大）。预测锚定最新采样月{' '}
+                  {forecast.sourcePeriod} 而非今天；OpenDigger 公共数据可能滞后（当前快照约至 2024-10），预测仅作趋势参考，不构成保证。实时 GitHub 信号见上节。
+                </p>
+              </>
+            ) : (
+              <p className="empty-note">
+                暂不提供预测：
+                {repo.forecastReason === 'missing_series'
+                  ? '缺少 OpenDigger OpenRank 月度序列'
+                  : repo.forecastReason === 'too_few_points'
+                    ? '有效 OpenRank 月度样本少于 3 期'
+                    : '模型无法给出有效结果'}
+                （不会虚构数据）。
+              </p>
+            )}
+          </section>
+
+          <section className="panel action-plan-panel" aria-labelledby="action-title">
+            <div className="panel-head">
+              <h2 id="action-title">行动建议 / Action plan</h2>
+              <div className="action-plan-tools">
+                <span className="muted">
+                  已完成 {completedActionCount}/{recommendations.length} · 进度存于本机 localStorage
+                </span>
+                <button
+                  type="button"
+                  className="btn-link"
+                  onClick={() => setRecLang((lang) => (lang === 'zh' ? 'en' : 'zh'))}
+                >
+                  {recLang === 'zh' ? 'English' : '中文'}
+                </button>
+              </div>
+            </div>
+            {audienceHints.length > 0 ? (
+              <div className="audience-row" aria-label="适合谁">
+                {audienceHints.map((hint) => (
+                  <div className={`audience-hint audience-${hint.tone}`} key={hint.key}>
+                    <strong>{recLang === 'zh' ? hint.label_zh : hint.label_en}</strong>
+                    <p>{recLang === 'zh' ? hint.text_zh : hint.text_en}</p>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+            {recommendations.length === 0 ? (
+              <p className="empty-note">暂无额外行动建议。</p>
+            ) : (
+              <ol className="action-list">
+                {recommendations.map((rec) => {
+                  const done = completedActionIds.has(rec.id);
+                  return (
+                    <li key={rec.id} className={`action-item ${done ? 'is-done' : ''}`}>
+                      <label className="action-check">
+                        <input
+                          type="checkbox"
+                          checked={done}
+                          onChange={() => toggleAction(currentRepo.full_name, rec.id)}
+                        />
+                        <span className="action-title">
+                          {recLang === 'zh' ? rec.title_zh : rec.title_en}
+                        </span>
+                      </label>
+                      <div className="action-meta">
+                        <span className={`priority-badge priority-${rec.priority}`}>
+                          {PRIORITY_LABELS[recLang][rec.priority]}
+                        </span>
+                        <span className="pill">{CATEGORY_LABELS[recLang][rec.category]}</span>
+                        <span className="action-id">{rec.id}</span>
+                      </div>
+                      <p className="action-why">
+                        <strong>{recLang === 'zh' ? '依据' : 'Why'}：</strong>
+                        {recLang === 'zh' ? rec.why_zh : rec.why_en}
+                      </p>
+                      <ul className="action-steps">
+                        {(recLang === 'zh' ? rec.steps_zh : rec.steps_en).map((step, index) => (
+                          <li key={index}>{step}</li>
+                        ))}
+                      </ul>
+                      {rec.links.length > 0 ? (
+                        <div className="action-links">
+                          {rec.links.map((link) => (
+                            <a
+                              key={link.url}
+                              className="external-link"
+                              href={link.url}
+                              target="_blank"
+                              rel="noreferrer noopener"
+                            >
+                              {link.label} ↗
+                            </a>
+                          ))}
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+            <p className="panel-note">
+              建议由规则基于风险信号、弱维度、结论、实时信号与预测生成，每条附存储的真实证据，不构成保证；勾选进度仅保存在当前浏览器 localStorage，不跨设备同步。
+            </p>
+          </section>
+
           <section className="panel" aria-labelledby="similar-title">
             <div className="panel-head">
               <h2 id="similar-title">同类项目</h2>
@@ -494,8 +769,10 @@ export function DetailView({
                 讨论与实际试用做决策。
               </li>
               <li>
-                <strong>数据滞后：</strong>OpenDigger 公共月度数据更新截至 {repo.period ?? '—'}{' '}
-                附近；静态站点每日同步但上游不更新时数值不会变化，页面不展示实时 GitHub 活跃。
+                <strong>数据滞后与实时信号：</strong>OpenDigger 公共月度数据最新采样月为 {repo.period ?? '—'}{' '}
+                附近；静态站点每日同步，但上游不更新时月度指标与预测不会变化。GitHub
+                实时信号（最近推送、Release、归档、License 等）单独展示于「实时信号 / Live signals」，抓取时间为{' '}
+                {repo.live ? formatDateTime(repo.live.fetchedAt) : '暂无'}，不参与健康分计算。
               </li>
             </ul>
           </section>
@@ -554,6 +831,18 @@ export function DetailView({
               <div>
                 <dt>创建日期</dt>
                 <dd>{formatDateOnly(repo.createdAt)}</dd>
+              </div>
+              <div>
+                <dt>实时信号抓取</dt>
+                <dd>{repo.live ? formatDateTime(repo.live.fetchedAt) : '暂无'}</dd>
+              </div>
+              <div>
+                <dt>OpenRank 预测</dt>
+                <dd>
+                  {forecast
+                    ? `${forecast.direction === 'rising' ? '上升' : forecast.direction === 'falling' ? '下降' : '平稳'} · ${forecast.changePct === null ? '—' : formatSignedPercent(forecast.changePct)}`
+                    : '数据不足'}
+                </dd>
               </div>
             </dl>
             {repo.tags.length > 0 ? (

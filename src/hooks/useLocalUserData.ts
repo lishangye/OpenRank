@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { MAX_COMPARE, toggleCompareList, type ToggleCompareResult } from '../lib/compare';
+import {
+  ACTION_PLAN_KEY,
+  loadActionPlan,
+  saveActionPlan,
+  toggleActionPlanItem,
+  type ActionPlanState,
+} from '../lib/recommendations';
 import type { WatchSnapshot, WatchSnapshotEntry } from '../lib/watchlist';
 import type { VerdictKey } from '../types';
 
@@ -54,6 +61,33 @@ export function useFavorites() {
   }, []);
 
   return { favorites, toggleFavorite };
+}
+
+export function readActionPlan(): ActionPlanState {
+  if (typeof window === 'undefined') return {};
+  return loadActionPlan(window.localStorage);
+}
+
+export function useActionPlan() {
+  const [actionPlan, setActionPlan] = useState<ActionPlanState>(readActionPlan);
+
+  useEffect(() => {
+    function onStorage(event: StorageEvent) {
+      if (event.key === ACTION_PLAN_KEY) setActionPlan(readActionPlan());
+    }
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  const toggleAction = useCallback((fullName: string, itemId: string) => {
+    setActionPlan((previous) => {
+      const next = toggleActionPlanItem(previous, fullName, itemId);
+      saveActionPlan(window.localStorage, next);
+      return next;
+    });
+  }, []);
+
+  return { actionPlan, toggleAction };
 }
 
 export function readCompare(): string[] {

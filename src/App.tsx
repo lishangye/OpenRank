@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CompareBar } from './components/CompareBar';
 import { useCompare, useFavorites, useNotes } from './hooks/useLocalUserData';
 import { loadDataset } from './lib/data';
-import { OPEN_SODA_AWARD_URL, REPO_REQUEST_URL } from './lib/links';
+import { OPEN_SODA_AWARD_URL, OPEN_SODA_TEAM_URL, REPO_REQUEST_URL } from './lib/links';
 import { compareHash } from './lib/routes';
 import { parseHashRoute, type Route } from './lib/routes';
 import type { DatasetMeta, Insights, Repo } from './types';
@@ -149,9 +149,13 @@ export function App() {
       <footer className="site-footer">
         <div className="site-footer-inner">
           <span className="site-footer-award">
-            🏆 第二届开放原子大赛 · OpenRank 开源数字生态分析与应用创新赛（OpenSODA）三等奖 ·{' '}
+            🏆 2025 “OpenRank杯”开源数字生态分析与应用创新赛（OpenSODA 2025）三等奖 ·{' '}
             <a href={OPEN_SODA_AWARD_URL} target="_blank" rel="noopener noreferrer">
               官方赛事页 ↗
+            </a>{' '}
+            ·{' '}
+            <a href={OPEN_SODA_TEAM_URL} target="_blank" rel="noopener noreferrer">
+              团队仓库 ↗
             </a>
           </span>
           <span>

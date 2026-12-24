@@ -17,6 +17,17 @@ import {
   validateDataset,
   validateInsights,
 } from '../scripts/lib/data.mjs';
+import {
+  FORECAST_METHOD,
+  addMonths,
+  extractOpenrankSeries,
+  forecastOpenrank,
+} from '../scripts/lib/forecast.mjs';
+import {
+  buildLiveFlags,
+  normalizeLiveMetadata,
+  validateLive,
+} from '../scripts/lib/live.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -65,6 +76,56 @@ function validHealth(overrides = {}) {
   };
 }
 
+function validForecast(overrides = {}) {
+  return {
+    horizonMonths: 6,
+    method: FORECAST_METHOD,
+    sourcePeriod: '2024-10',
+    sourceValue: 45.67,
+    points: [
+      { month: '2024-11', openrank: 47.1 },
+      { month: '2024-12', openrank: 48.4 },
+      { month: '2025-01', openrank: 49.6 },
+      { month: '2025-02', openrank: 50.7 },
+      { month: '2025-03', openrank: 51.7 },
+      { month: '2025-04', openrank: 52.6 },
+    ],
+    direction: 'rising',
+    changePct: 15.2,
+    confidence: 'medium',
+    backtestMape: 12.4,
+    backtestPoints: 4,
+    volatilityPct: 8.2,
+    bandPct: 22.5,
+    ...overrides,
+  };
+}
+
+function validLive(overrides = {}) {
+  return {
+    fetchedAt: '2026-12-24T00:00:00.000Z',
+    pushedAt: '2026-12-20T00:00:00.000Z',
+    updatedAt: '2026-12-20T00:00:00.000Z',
+    createdAt: '2024-01-02T00:00:00.000Z',
+    archived: false,
+    disabled: false,
+    forks: 120,
+    openIssues: 12,
+    defaultBranch: 'main',
+    license: 'MIT',
+    topics: ['ai', 'tool'],
+    homepage: 'https://example.com',
+    releaseStatus: 'ok',
+    latestRelease: {
+      tag: 'v1.2.3',
+      publishedAt: '2026-11-01T00:00:00.000Z',
+      url: 'https://github.com/example/new-repo/releases/tag/v1.2.3',
+    },
+    flags: [],
+    ...overrides,
+  };
+}
+
 function validRepo(overrides = {}) {
   return {
     full_name: 'example/new-repo',
@@ -87,6 +148,9 @@ function validRepo(overrides = {}) {
       validMetric({ period: '2024-10', openrank: 45.67 }),
     ],
     health: validHealth(),
+    live: validLive(),
+    forecast: validForecast(),
+    forecastReason: null,
     review: '示例点评。',
     reviewSource: 'rule',
     ...overrides,
@@ -335,6 +399,9 @@ test('validateDataset accepts valid data and rejects duplicates / missing fields
     'metrics',
     'domain',
     'health',
+    'live',
+    'forecast',
+    'forecastReason',
     'review',
     'reviewSource',
   ]) {
@@ -389,6 +456,160 @@ test('validateDataset accepts valid data and rejects duplicates / missing fields
   assert.ok(bad.errors.some((error) => error.includes('review must be')));
   assert.ok(bad.errors.some((error) => error.includes('reviewSource must be')));
   assert.ok(bad.errors.some((error) => error.includes('addedAt must be')));
+
+  const badForecast = validRepo({
+    forecast: validForecast({ points: [], confidence: 'certain', direction: 'sideways', bandPct: 0, backtestPoints: -1 }),
+  });
+  const badForecastResult = validateDataset([badForecast]);
+  assert.equal(badForecastResult.ok, false);
+  assert.ok(badForecastResult.errors.some((error) => error.includes('forecast.points length')));
+  assert.ok(badForecastResult.errors.some((error) => error.includes('forecast.direction')));
+  assert.ok(badForecastResult.errors.some((error) => error.includes('forecast.confidence')));
+  assert.ok(badForecastResult.errors.some((error) => error.includes('forecast.bandPct')));
+  assert.ok(badForecastResult.errors.some((error) => error.includes('forecast.backtestPoints')));
+
+  const missingForecastReason = validateDataset([
+    validRepo({ forecast: null, forecastReason: null }),
+  ]);
+  assert.equal(missingForecastReason.ok, false);
+  assert.ok(missingForecastReason.errors.some((error) => error.includes('forecastReason')));
+
+  const badLive = validateDataset([
+    validRepo({
+      live: validLive({
+        archived: 'yes',
+        topics: ['ok', 1],
+        releaseStatus: 'unknown',
+        flags: [{ id: '', severity: 'fatal', label_zh: '', label_en: 'x', evidence: '' }],
+      }),
+    }),
+  ]);
+  assert.equal(badLive.ok, false);
+  assert.ok(badLive.errors.some((error) => error.includes('live.archived')));
+  assert.ok(badLive.errors.some((error) => error.includes('live.topics')));
+  assert.ok(badLive.errors.some((error) => error.includes('live.releaseStatus')));
+  assert.ok(badLive.errors.some((error) => error.includes('live.flags[0].severity')));
+
+  assert.deepEqual(validateDataset([validRepo({ live: null })]), { ok: true, errors: [] });
+});
+
+test('forecastOpenrank handles rising, falling, flat, short and empty series', () => {
+  const series = (values, startYear = 2024) =>
+    values.map((openrank, index) => ({
+      period: addMonths(`${startYear}-01`, index),
+      openrank,
+    }));
+
+  const rising = forecastOpenrank(series([10, 12, 14, 17, 20, 24, 28, 33, 39, 45, 52, 60]));
+  assert.equal(rising.reason, null);
+  assert.equal(rising.forecast.horizonMonths, 6);
+  assert.equal(rising.forecast.direction, 'rising');
+  assert.ok(rising.forecast.changePct > 0);
+  assert.equal(rising.forecast.points.length, 6);
+  assert.equal(rising.forecast.sourcePeriod, '2024-12');
+  assert.equal(rising.forecast.points[0].month, '2025-01');
+  assert.equal(rising.forecast.points[5].month, '2025-06');
+  assert.equal(rising.forecast.confidence, 'high');
+  assert.ok(rising.forecast.backtestMape !== null && rising.forecast.backtestMape < 25);
+  assert.ok(rising.forecast.points.every((point, index, list) => index === 0 || point.openrank >= list[index - 1].openrank));
+  assert.ok(rising.forecast.points.every((point) => point.openrank > 0));
+
+  const falling = forecastOpenrank(series([120, 110, 100, 90, 80, 72, 65, 58, 52, 46, 41, 36]));
+  assert.equal(falling.forecast.direction, 'falling');
+  assert.ok(falling.forecast.changePct < 0);
+  assert.ok(falling.forecast.points.every((point) => point.openrank >= 0));
+  // Damped forecast should not fall below the linear endpoint trend.
+  assert.ok(falling.forecast.points[5].openrank > 0);
+
+  const flat = forecastOpenrank(series([50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50]));
+  assert.equal(flat.forecast.direction, 'stable');
+  assert.equal(flat.forecast.changePct, 0);
+  assert.ok(flat.forecast.points.every((point) => point.openrank === 50));
+  assert.ok(flat.forecast.backtestMape === 0);
+
+  const short = forecastOpenrank(series([10, 20]));
+  assert.equal(short.forecast, null);
+  assert.equal(short.reason, 'too_few_points');
+
+  const empty = forecastOpenrank([]);
+  assert.equal(empty.forecast, null);
+  assert.equal(empty.reason, 'missing_series');
+  assert.equal(forecastOpenrank(null).reason, 'missing_series');
+  assert.equal(forecastOpenrank([{ period: '2024-01', openrank: null }]).forecast, null);
+
+  // Three points still forecast, but with low confidence due to no backtest.
+  const minimal = forecastOpenrank(series([10, 11, 12]));
+  assert.equal(minimal.reason, null);
+  assert.equal(minimal.forecast.backtestMape, null);
+  assert.equal(minimal.forecast.confidence, 'low');
+  assert.equal(extractOpenrankSeries([{ period: 'bad', openrank: 1 }, { period: '2024-01', openrank: -2 }, { period: '2024-02', openrank: 3 }]).length, 1);
+  assert.equal(addMonths('2024-12', 1), '2025-01');
+});
+
+test('forecast backtest error is lower on clean trend than on noisy data', () => {
+  const cleanSeries = Array.from({ length: 12 }, (_, index) => ({
+    period: addMonths('2024-01', index),
+    openrank: 20 * Math.pow(1.1, index),
+  }));
+  const noisySeries = cleanSeries.map((row, index) => ({
+    ...row,
+    openrank: row.openrank * (index % 2 === 0 ? 1.55 : 0.55),
+  }));
+  const clean = forecastOpenrank(cleanSeries);
+  const noisy = forecastOpenrank(noisySeries);
+  assert.ok(clean.forecast.backtestMape < noisy.forecast.backtestMape);
+  assert.ok(noisy.forecast.bandPct >= clean.forecast.bandPct);
+  assert.notEqual(clean.forecast.confidence, 'low');
+});
+
+test('normalizeLiveMetadata and live risk flags are data-backed', () => {
+  const fetchedAt = '2026-12-24T00:00:00.000Z';
+  const live = normalizeLiveMetadata(
+    {
+      pushed_at: '2024-01-01T00:00:00Z',
+      updated_at: '2024-01-02T00:00:00Z',
+      created_at: '2020-01-01T00:00:00Z',
+      archived: true,
+      disabled: false,
+      forks_count: 321,
+      open_issues_count: 42,
+      default_branch: 'main',
+      license: { spdx_id: 'Apache-2.0', name: 'Apache License 2.0' },
+      topics: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j'],
+      homepage: 'https://example.com',
+    },
+    { tag_name: 'v1.0.0', published_at: '2024-02-01T00:00:00Z', html_url: 'https://github.com/x/y/releases/tag/v1.0.0' },
+    { fetchedAt, releaseStatus: 'ok' },
+  );
+  assert.equal(live.archived, true);
+  assert.equal(live.license, 'Apache-2.0');
+  assert.equal(live.forks, 321);
+  assert.equal(live.openIssues, 42);
+  assert.equal(live.topics.length, 8);
+  assert.equal(live.latestRelease.tag, 'v1.0.0');
+  assert.equal(live.releaseStatus, 'ok');
+  const ids = live.flags.map((flag) => flag.id);
+  assert.ok(ids.includes('live-archived'));
+  assert.ok(ids.includes('live-inactive'));
+  assert.ok(ids.includes('live-release-gap'));
+  assert.equal(live.flags[0].severity, 'risk');
+
+  const stale = normalizeLiveMetadata(
+    { pushed_at: '2026-05-01T00:00:00Z', updated_at: '2026-05-01T00:00:00Z', created_at: '2024-01-01T00:00:00Z', archived: false, disabled: false, forks_count: 1, open_issues_count: 0, default_branch: 'main', license: null, topics: [], homepage: '' },
+    null,
+    { fetchedAt, releaseStatus: 'none' },
+  );
+  assert.equal(stale.pushedAt, '2026-05-01T00:00:00.000Z');
+  const staleIds = stale.flags.map((flag) => flag.id);
+  assert.ok(staleIds.includes('live-stale-push'));
+  assert.ok(staleIds.includes('live-no-release'));
+  assert.equal(stale.license, null);
+  assert.equal(stale.latestRelease, null);
+  assert.equal(buildLiveFlags(null).length, 0);
+
+  const errors = [];
+  validateLive(validLive({ archived: 'nope' }), (message) => errors.push(message));
+  assert.ok(errors.some((message) => message.includes('live.archived')));
 });
 
 test('validateInsights checks schema, duplicates and dataset references', () => {
@@ -410,8 +631,10 @@ test('validateInsights checks schema, duplicates and dataset references', () => 
     rising: [pick],
     newEntrants: [],
     warnings: [],
+    forecasts: [pick],
   };
   assert.deepEqual(validateInsights(valid, repos), { ok: true, errors: [] });
+  assert.equal(validateInsights({ ...valid, forecasts: 'nope' }, repos).ok, false);
   assert.equal(validateInsights({ ...valid, generatedAt: 'nope' }, repos).ok, false);
   assert.equal(validateInsights({ ...valid, rising: [pick, pick] }, repos).ok, false);
   assert.equal(
@@ -458,7 +681,21 @@ test('committed static dataset is valid, deduped, well-covered and keeps all 106
     for (const flag of repo.health.flags) {
       assert.ok(flag.evidence.trim().length > 0);
     }
+    if (repo.live) {
+      assert.ok(Number.isFinite(Date.parse(repo.live.fetchedAt)));
+      assert.ok(Array.isArray(repo.live.flags));
+    }
+    if (repo.forecast) {
+      assert.equal(repo.forecast.points.length, repo.forecast.horizonMonths);
+      assert.equal(repo.forecastReason, null);
+    } else {
+      assert.ok(['missing_series', 'too_few_points', 'model_error'].includes(repo.forecastReason));
+    }
   }
+  const withLive = repos.filter((repo) => repo.live !== null);
+  assert.ok(withLive.length >= 200, `expected live metadata for most repos, got ${withLive.length}`);
+  const withForecast = repos.filter((repo) => repo.forecast !== null);
+  assert.ok(withForecast.length >= 200, `expected forecast coverage, got ${withForecast.length}`);
 
   const vscode = repos.find((repo) => repo.full_name === 'microsoft/vscode');
   assert.ok(vscode);
@@ -495,7 +732,8 @@ test('insights.json is valid and references existing repos', () => {
   assert.ok(insights.rising.length > 0);
   assert.ok(insights.newEntrants.length > 0);
   assert.ok(insights.warnings.length > 0);
-  for (const group of ['rising', 'newEntrants', 'warnings']) {
+  assert.ok(Array.isArray(insights.forecasts));
+  for (const group of ['rising', 'newEntrants', 'warnings', 'forecasts']) {
     for (const pick of insights[group]) {
       assert.ok(pick.reason.trim().length > 0);
       assert.match(pick.reason, /\d/);
@@ -531,4 +769,35 @@ test('meta.json describes generated dataset counts consistently', () => {
   );
   assert.deepEqual(meta.healthModel, HEALTH_MODEL);
   assert.equal(meta.sources.opendigger.requests > 0, true);
+  assert.ok(meta.liveFetchedAt === null || Number.isFinite(Date.parse(meta.liveFetchedAt)));
+  assert.equal(meta.counts.withLive, repos.filter((r) => r.live !== null).length);
+  assert.equal(meta.counts.withForecast, repos.filter((r) => r.forecast !== null).length);
+  assert.equal(
+    meta.counts.forecastDirections.rising +
+      meta.counts.forecastDirections.stable +
+      meta.counts.forecastDirections.falling,
+    meta.counts.withForecast,
+  );
+});
+
+test('award annotation uses verified OpenSODA 2025 wording and official link', () => {
+  const readme = readFileSync(path.join(ROOT, 'README.md'), 'utf8');
+  const links = readFileSync(path.join(ROOT, 'src/lib/links.ts'), 'utf8');
+  const home = readFileSync(path.join(ROOT, 'src/views/HomeView.tsx'), 'utf8');
+  const app = readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8');
+  const official = 'https://competition.openatom.tech/competitionInfo?id=0a5e298718189f3e889e18507064323d';
+  const team = 'https://atomgit.com/opensoda2025/00423bd8ce6a89996955a6fbd5d0d5f9';
+  for (const text of [readme, home, app]) {
+    assert.match(text, /OpenSODA 2025/);
+  }
+  assert.match(links, /OpenSODA|competition\.openatom\.tech/);
+  assert.match(readme, /2025 “OpenRank杯”开源数字生态分析与应用创新赛（OpenSODA 2025）三等奖/);
+  assert.match(readme, /神秘的变色土豆/);
+  assert.match(readme, /2026-01-23/);
+  assert.ok(readme.includes(official));
+  assert.ok(readme.includes(team));
+  assert.ok(links.includes(official));
+  assert.doesNotMatch(readme, /第二届开放原子大赛/);
+  assert.doesNotMatch(home, /第二届开放原子大赛/);
+  assert.doesNotMatch(app, /第二届开放原子大赛/);
 });

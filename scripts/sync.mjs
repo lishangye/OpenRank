@@ -6,7 +6,9 @@
  * - Curated established catalog: scripts/curated-repos.json across 8 domains (metadata snapshot).
  * - Radar discovery: a few modest GitHub Search queries targeting newer but data-covered repos.
  * - OpenDigger multi-metric monthly series (10 metrics) for every catalog repo, with last-good fallback.
- * - Transparent health model + risk flags + momentum/insights, computed by pure modules.
+ * - Live GitHub metadata (<=2 REST calls/repo, rate-limit aware, cached fallback) stored under repo.live.
+ * - 6-month OpenRank forecast per repo stored under repo.forecast (damped log-linear trend).
+ * - Transparent health model + risk flags + live flags + momentum/insights, computed by pure modules.
  *
  * Writes public/data/repos.json, meta.json and insights.json. No database, no server.
  */
@@ -26,8 +28,10 @@ import {
   validateInsights,
 } from './lib/data.mjs';
 import { ALLOWED_DOMAINS, classifyDomain } from './lib/domain.mjs';
+import { forecastOpenrank } from './lib/forecast.mjs';
 import { METRIC_FIELDS, computeCatalogHealth } from './lib/health.mjs';
 import { buildInsights } from './lib/insights.mjs';
+import { normalizeLiveMetadata } from './lib/live.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA_DIR = path.join(ROOT, 'public', 'data');
@@ -44,6 +48,8 @@ const OPENDIGGER_BASE = 'https://oss.x-lab.info/open_digger/github';
 const GITHUB_TIMEOUT_MS = 12_000;
 const OPENDIGGER_TIMEOUT_MS = 6_000;
 const OPENDIGGER_CONCURRENCY = 14;
+const LIVE_GITHUB_CONCURRENCY = 6;
+const LIVE_RATE_BUDGET_RESERVE = 5;
 const MAX_WARNINGS = 25;
 const MAX_RADAR_REPOS = 20;
 const MIN_RADAR_METRIC_FIELDS = 7;
@@ -176,6 +182,157 @@ async function mapLimit(items, limit, worker) {
   const count = Math.min(Math.max(limit, 1), items.length);
   await Promise.all(Array.from({ length: count }, run));
   return results;
+}
+
+/**
+ * Fetch live GitHub metadata for the materialized catalog (max 2 REST calls
+ * per repo: repo metadata + latest release). Rate-limit aware: honors
+ * 403/429 and x-ratelimit-* / retry-after headers, stops early when the budget
+ * is exhausted, and falls back to last-good repo.live from the previous
+ * snapshot. Without GITHUB_TOKEN it skips network calls and reuses cache.
+ */
+async function fetchLiveForRepos(repos, previousByKey, generatedAt) {
+  const enabled = Boolean(GITHUB_TOKEN);
+  const stats = {
+    enabled,
+    considered: repos.length,
+    attempted: 0,
+    repoRequests: 0,
+    releaseRequests: 0,
+    succeeded: 0,
+    cached: 0,
+    failed: 0,
+    missing: 0,
+    rateLimited: 0,
+    skippedForBudget: 0,
+    releaseNotFound: 0,
+    remaining: null,
+    resetAt: null,
+  };
+  const rate = { remaining: null, resetAt: null, blockedUntil: 0, stopped: false };
+  const blocked = () =>
+    rate.stopped ||
+    (rate.blockedUntil > 0 && Date.now() < rate.blockedUntil) ||
+    (rate.remaining !== null && rate.remaining <= LIVE_RATE_BUDGET_RESERVE);
+
+  function recordRateHeaders(res) {
+    const remainingHeader = res.headers.get('x-ratelimit-remaining');
+    const resetHeader = res.headers.get('x-ratelimit-reset');
+    const retryAfterHeader = res.headers.get('retry-after');
+    if (remainingHeader !== null && Number.isFinite(Number(remainingHeader))) {
+      rate.remaining = Number(remainingHeader);
+    }
+    if (resetHeader !== null && Number.isFinite(Number(resetHeader))) {
+      rate.resetAt = Number(resetHeader) * 1000;
+    }
+    if (retryAfterHeader !== null && Number.isFinite(Number(retryAfterHeader))) {
+      rate.blockedUntil = Math.max(rate.blockedUntil, Date.now() + Number(retryAfterHeader) * 1000);
+    }
+  }
+
+  async function githubLiveGet(pathname) {
+    const res = await fetch(`https://api.github.com${pathname}`, {
+      headers: githubHeaders(),
+      signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
+    });
+    recordRateHeaders(res);
+    if (!res.ok) {
+      const body =
+        res.status === 403 || res.status === 429 ? await res.text().catch(() => '') : '';
+      const rateLimited =
+        res.status === 429 ||
+        (res.status === 403 &&
+          (res.headers.get('x-ratelimit-remaining') === '0' ||
+            res.headers.get('retry-after') !== null ||
+            /rate limit/i.test(body)));
+      if (rateLimited) {
+        rate.stopped = true;
+        rate.blockedUntil = Math.max(rate.blockedUntil, rate.resetAt ?? Date.now() + 60_000);
+        const error = new Error(
+          `HTTP ${res.status} (rate limited; remaining=${res.headers.get('x-ratelimit-remaining') ?? '?'})`,
+        );
+        error.status = res.status;
+        error.rateLimited = true;
+        throw error;
+      }
+      const error = new Error(`HTTP ${res.status}`);
+      error.status = res.status;
+      throw error;
+    }
+    return res.json();
+  }
+
+  async function worker(repo) {
+    const previous = previousByKey.get(repo.full_name.toLowerCase());
+    const existingLive = previous?.live ?? null;
+    if (!enabled) {
+      return existingLive
+        ? { live: existingLive, source: 'cached' }
+        : { live: null, source: 'missing' };
+    }
+    if (blocked()) {
+      stats.skippedForBudget += 1;
+      return existingLive
+        ? { live: existingLive, source: 'cached' }
+        : { live: null, source: 'missing' };
+    }
+    const [owner, repoName] = repo.full_name.split('/');
+    const encoded = `${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}`;
+    stats.attempted += 1;
+    stats.repoRequests += 1;
+    try {
+      const repoData = await githubLiveGet(`/repos/${encoded}`);
+      let releaseData = null;
+      let releaseStatus = 'not_checked';
+      if (!blocked()) {
+        stats.releaseRequests += 1;
+        try {
+          releaseData = await githubLiveGet(`/repos/${encoded}/releases/latest`);
+          releaseStatus = releaseData && releaseData.tag_name ? 'ok' : 'none';
+        } catch (error) {
+          if (error.status === 404) {
+            stats.releaseNotFound += 1;
+            releaseStatus = 'none';
+          } else if (error.rateLimited) {
+            stats.rateLimited += 1;
+            releaseStatus = 'not_checked';
+          } else {
+            releaseStatus = 'not_checked';
+          }
+        }
+      }
+      const live = normalizeLiveMetadata(repoData, releaseData, {
+        fetchedAt: generatedAt,
+        releaseStatus,
+      });
+      stats.succeeded += 1;
+      return { live, source: 'fetched' };
+    } catch (error) {
+      stats.failed += 1;
+      if (error.rateLimited) stats.rateLimited += 1;
+      warn(
+        `Live GitHub fetch ${repo.full_name} failed: ${error.message}${existingLive ? ' (using cached live data)' : ''}`,
+      );
+      return existingLive
+        ? { live: existingLive, source: 'cached' }
+        : { live: null, source: 'missing' };
+    }
+  }
+
+  const results = await mapLimit(repos, LIVE_GITHUB_CONCURRENCY, worker);
+  results.forEach((result, index) => {
+    const repo = repos[index];
+    if (result.source === 'cached') stats.cached += 1;
+    else if (result.source === 'missing') stats.missing += 1;
+    repo.live = result.live;
+    if (repo.live) {
+      if (repo.live.pushedAt) repo.pushedAt = repo.live.pushedAt;
+      if (repo.live.createdAt) repo.createdAt = repo.live.createdAt;
+    }
+  });
+  stats.remaining = rate.remaining;
+  stats.resetAt = rate.resetAt ? new Date(rate.resetAt).toISOString() : null;
+  return stats;
 }
 
 function readJsonIfExists(filePath) {
@@ -535,6 +692,9 @@ async function main() {
       pushedAt: seed.pushedAt ?? null,
       addedAt: seed.addedAt ?? existing?.addedAt ?? null,
       metrics,
+      live: existing?.live ?? null,
+      forecast: null,
+      forecastReason: null,
     };
     const review = keepExistingReview(existing, baseRepo);
     return { ...baseRepo, ...review };
@@ -598,6 +758,19 @@ async function main() {
     `Catalog: catalogSeeds=${catalogSeeds.size}, total repos materialized=${repos.length}, radar selected=${selectedRadar.length}/${radarSeeds.size} candidates`,
   );
 
+  // 5b) Live GitHub metadata (rate-limit aware; cached fallback; skipped without token).
+  const liveStats = await fetchLiveForRepos(repos, previousByKey, generatedAt);
+  console.log(
+    `Live GitHub: ${liveStats.succeeded} fetched, ${liveStats.cached} cached, ${liveStats.missing} missing; requests=${liveStats.repoRequests + liveStats.releaseRequests}, failed=${liveStats.failed}, rateLimited=${liveStats.rateLimited}, remaining=${liveStats.remaining ?? '—'}`,
+  );
+
+  // 5c) Forecast next 6 months of OpenRank from each repo's stored monthly series.
+  for (const repo of repos) {
+    const { forecast, reason } = forecastOpenrank(repo.metrics);
+    repo.forecast = forecast;
+    repo.forecastReason = reason;
+  }
+
   // 6) Health model + risk flags + summaries.
   const { healthByKey, catalog: healthCatalog } = computeCatalogHealth(repos);
   for (const repo of repos) {
@@ -644,6 +817,19 @@ async function main() {
     ).length,
     withHealth: repos.filter((repo) => repo.health.score !== null).length,
     highConfidence: repos.filter((repo) => repo.health.confidence === 'high').length,
+    withLive: repos.filter((repo) => repo.live !== null).length,
+    liveArchived: repos.filter((repo) => repo.live?.archived).length,
+    liveInactive: repos.filter((repo) =>
+      (repo.live?.flags ?? []).some(
+        (flag) => flag.id === 'live-inactive' || flag.id === 'live-stale-push',
+      ),
+    ).length,
+    withForecast: repos.filter((repo) => repo.forecast !== null).length,
+    forecastDirections: {
+      rising: repos.filter((repo) => repo.forecast?.direction === 'rising').length,
+      stable: repos.filter((repo) => repo.forecast?.direction === 'stable').length,
+      falling: repos.filter((repo) => repo.forecast?.direction === 'falling').length,
+    },
     languages: new Set(repos.map((repo) => repo.language).filter(Boolean)).size,
     domains: healthCatalog.domainCounts,
     verdicts: healthCatalog.verdictCounts,
@@ -664,9 +850,32 @@ async function main() {
           ? 'partial'
           : 'failed';
 
+  const liveStatus = !liveStats.enabled
+    ? liveStats.cached > 0
+      ? 'cached'
+      : 'skipped'
+    : liveStats.rateLimited > 0 || liveStats.failed > 0 || liveStats.skippedForBudget > 0
+      ? liveStats.succeeded > 0
+        ? 'partial'
+        : liveStats.cached > 0
+          ? 'cached'
+          : 'failed'
+      : liveStats.succeeded > 0
+        ? 'ok'
+        : liveStats.cached > 0
+          ? 'cached'
+          : 'skipped';
+  const liveFetchTimes = repos
+    .map((repo) => repo.live?.fetchedAt)
+    .filter((value) => typeof value === 'string' && Number.isFinite(Date.parse(value)))
+    .sort();
+  const liveFetchedAt =
+    liveStats.succeeded > 0 ? generatedAt : liveFetchTimes[liveFetchTimes.length - 1] ?? null;
+
   const meta = {
     generatedAt,
     latestPeriod: healthCatalog.latestPeriod,
+    liveFetchedAt,
     counts,
     sources: {
       legacy: { file: 'scripts/legacy-repos.json', count: counts.legacy },
@@ -695,13 +904,38 @@ async function main() {
         notFound: fetchStats.notFound,
         failures: fetchStats.failures,
       },
-      partialFailure: searchPartial || manuallyFetched < validManualRepos.length,
+      live: {
+        status: liveStatus,
+        enabled: liveStats.enabled,
+        endpoints: ['repos/:owner/:repo', 'repos/:owner/:repo/releases/latest'],
+        considered: liveStats.considered,
+        attempted: liveStats.attempted,
+        succeeded: liveStats.succeeded,
+        cached: liveStats.cached,
+        failed: liveStats.failed,
+        missing: liveStats.missing,
+        rateLimited: liveStats.rateLimited,
+        skippedForBudget: liveStats.skippedForBudget,
+        releaseNotFound: liveStats.releaseNotFound,
+        repoRequests: liveStats.repoRequests,
+        releaseRequests: liveStats.releaseRequests,
+        requests: liveStats.repoRequests + liveStats.releaseRequests,
+        remaining: liveStats.remaining,
+        resetAt: liveStats.resetAt,
+      },
+      partialFailure:
+        searchPartial ||
+        manuallyFetched < validManualRepos.length ||
+        liveStatus === 'partial' ||
+        liveStats.failed > 0 ||
+        liveStats.rateLimited > 0,
     },
     healthModel: HEALTH_MODEL,
     insights: {
       rising: insights.rising.length,
       newEntrants: insights.newEntrants.length,
       warnings: insights.warnings.length,
+      forecasts: insights.forecasts.length,
     },
     warnings: warnings.slice(0, MAX_WARNINGS),
   };
@@ -710,6 +944,12 @@ async function main() {
     meta.warnings = [
       ...meta.warnings,
       `OpenDigger 有 ${fetchStats.failures} 次请求失败（非 404），已尽量复用上次成功数据。`,
+    ].slice(0, MAX_WARNINGS);
+  }
+  if (liveStats.rateLimited > 0 || liveStats.skippedForBudget > 0) {
+    meta.warnings = [
+      ...meta.warnings,
+      `GitHub 实时元数据抓取遇到限流/配额不足（rateLimited=${liveStats.rateLimited}, skipped=${liveStats.skippedForBudget}），已停止后续实时请求并复用上次缓存。`,
     ].slice(0, MAX_WARNINGS);
   }
 
@@ -732,6 +972,9 @@ async function main() {
   );
   console.log(
     `GitHub search ${searchSucceeded}/${searchQueries.length}, manual ${manuallyFetched}/${validManualRepos.length}; OpenDigger ${fetchStats.succeeded}/${fetchStats.requests} requests ok (404=${fetchStats.notFound}, failures=${fetchStats.failures})`,
+  );
+  console.log(
+    `Live GitHub ${liveStatus}: fetched=${liveStats.succeeded}, cached=${liveStats.cached}, missing=${liveStats.missing}, requests=${liveStats.repoRequests + liveStats.releaseRequests}; Forecast ${counts.withForecast}/${counts.total} (rising=${counts.forecastDirections.rising}, stable=${counts.forecastDirections.stable}, falling=${counts.forecastDirections.falling})`,
   );
   console.log(
     `Output: ${path.relative(ROOT, REPOS_PATH)} (${reposJson.length} bytes), ${path.relative(ROOT, INSIGHTS_PATH)}, ${path.relative(ROOT, META_PATH)}`,

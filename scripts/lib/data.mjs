@@ -12,6 +12,8 @@ import {
   scoreToVerdict,
   verdictLabel,
 } from './health.mjs';
+import { FORECAST_DIRECTIONS } from './forecast.mjs';
+import { validateLive } from './live.mjs';
 
 export const HIGH_SCORE_THRESHOLD = 300;
 export const ALLOWED_SEGMENTS = ['radar', 'legacy', 'established', 'high-score'];
@@ -267,6 +269,112 @@ function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+export const ALLOWED_FORECAST_CONFIDENCE = ['high', 'medium', 'low'];
+export const ALLOWED_FORECAST_REASONS = ['missing_series', 'too_few_points', 'model_error'];
+
+function validateForecast(repo, add) {
+  const forecast = repo.forecast;
+  const reason = repo.forecastReason;
+  if (forecast === null) {
+    if (typeof reason !== 'string' || !ALLOWED_FORECAST_REASONS.includes(reason)) {
+      add(`forecastReason must be one of ${ALLOWED_FORECAST_REASONS.join('/')} when forecast is null`);
+    }
+    return;
+  }
+  if (!isPlainObject(forecast)) {
+    add('forecast must be an object or null');
+    return;
+  }
+  if (reason !== null) add('forecastReason must be null when forecast is present');
+  if (
+    !Number.isInteger(forecast.horizonMonths) ||
+    forecast.horizonMonths < 1 ||
+    forecast.horizonMonths > 12
+  ) {
+    add('forecast.horizonMonths must be an integer in [1, 12]');
+  }
+  if (typeof forecast.method !== 'string' || !forecast.method.trim()) {
+    add('forecast.method must be a non-empty string');
+  }
+  if (typeof forecast.sourcePeriod !== 'string' || !/^\d{4}-\d{2}$/.test(forecast.sourcePeriod)) {
+    add('forecast.sourcePeriod must be YYYY-MM');
+  }
+  if (
+    typeof forecast.sourceValue !== 'number' ||
+    !Number.isFinite(forecast.sourceValue) ||
+    forecast.sourceValue < 0
+  ) {
+    add('forecast.sourceValue must be a non-negative finite number');
+  }
+  if (!Array.isArray(forecast.points)) {
+    add('forecast.points must be an array');
+  } else {
+    if (forecast.points.length !== forecast.horizonMonths) {
+      add('forecast.points length must equal forecast.horizonMonths');
+    }
+    let previousMonth = '';
+    forecast.points.forEach((point, index) => {
+      if (!isPlainObject(point)) {
+        add(`forecast.points[${index}] must be an object`);
+        return;
+      }
+      if (typeof point.month !== 'string' || !/^\d{4}-\d{2}$/.test(point.month)) {
+        add(`forecast.points[${index}].month must be YYYY-MM`);
+      } else if (point.month <= previousMonth) {
+        add(`forecast.points must be sorted ascending by month (at index ${index})`);
+      } else {
+        previousMonth = point.month;
+      }
+      if (
+        typeof point.openrank !== 'number' ||
+        !Number.isFinite(point.openrank) ||
+        point.openrank < 0
+      ) {
+        add(`forecast.points[${index}].openrank must be a non-negative finite number`);
+      }
+    });
+  }
+  if (!FORECAST_DIRECTIONS.includes(forecast.direction)) {
+    add(`forecast.direction must be one of ${FORECAST_DIRECTIONS.join('/')}`);
+  }
+  if (
+    forecast.changePct !== null &&
+    (typeof forecast.changePct !== 'number' || !Number.isFinite(forecast.changePct))
+  ) {
+    add('forecast.changePct must be a finite number or null');
+  }
+  if (!ALLOWED_FORECAST_CONFIDENCE.includes(forecast.confidence)) {
+    add(`forecast.confidence must be one of ${ALLOWED_FORECAST_CONFIDENCE.join('/')}`);
+  }
+  if (
+    forecast.backtestMape !== null &&
+    (typeof forecast.backtestMape !== 'number' ||
+      !Number.isFinite(forecast.backtestMape) ||
+      forecast.backtestMape < 0)
+  ) {
+    add('forecast.backtestMape must be a non-negative finite number or null');
+  }
+  if (!Number.isInteger(forecast.backtestPoints) || forecast.backtestPoints < 0) {
+    add('forecast.backtestPoints must be a non-negative integer');
+  }
+  if (
+    forecast.volatilityPct !== null &&
+    (typeof forecast.volatilityPct !== 'number' ||
+      !Number.isFinite(forecast.volatilityPct) ||
+      forecast.volatilityPct < 0)
+  ) {
+    add('forecast.volatilityPct must be a non-negative finite number or null');
+  }
+  if (
+    typeof forecast.bandPct !== 'number' ||
+    !Number.isFinite(forecast.bandPct) ||
+    forecast.bandPct <= 0 ||
+    forecast.bandPct > 100
+  ) {
+    add('forecast.bandPct must be a number in (0, 100]');
+  }
+}
+
 function validateHealth(health, add) {
   if (!isPlainObject(health)) {
     add('health must be an object');
@@ -354,6 +462,9 @@ export function validateDataset(dataset) {
     'metrics',
     'domain',
     'health',
+    'live',
+    'forecast',
+    'forecastReason',
     'review',
     'reviewSource',
     'source',
@@ -460,6 +571,8 @@ export function validateDataset(dataset) {
     }
 
     validateHealth(repo.health, add);
+    validateLive(repo.live, add);
+    validateForecast(repo, add);
 
     if (typeof repo.review !== 'string' || !repo.review.trim()) {
       add('review must be a non-empty string');
@@ -483,7 +596,7 @@ export function validateDataset(dataset) {
   return { ok: errors.length === 0, errors };
 }
 
-const INSIGHT_GROUPS = ['rising', 'newEntrants', 'warnings'];
+const INSIGHT_GROUPS = ['rising', 'newEntrants', 'warnings', 'forecasts'];
 
 export function validateInsights(insights, dataset = null) {
   const errors = [];

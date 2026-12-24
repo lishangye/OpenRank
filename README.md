@@ -1,12 +1,12 @@
 # OpenRank · 开源项目体检与选型雷达
 
-> 🏆 本项目获 **第二届开放原子大赛——OpenRank 开源数字生态分析与应用创新赛（OpenSODA）三等奖**（开放原子开源基金会主办，2024；[官方赛事页](https://www.openatom.org/journalism/detail/qNEFvZuQbln7)）
+> 🏆 本项目（团队「神秘的变色土豆」）获 **2025 “OpenRank杯”开源数字生态分析与应用创新赛（OpenSODA 2025）三等奖**（2025-10 ~ 2026-01，决赛 2026-01-23；[官方赛事页](https://competition.openatom.tech/competitionInfo?id=0a5e298718189f3e889e18507064323d) · [参赛团队仓库](https://atomgit.com/opensoda2025/00423bd8ce6a89996955a6fbd5d0d5f9)）
 
 ## 项目背景与获奖 / Background & Award
 
-第二届开放原子大赛——OpenRank 开源数字生态分析与应用创新赛（OpenSODA）由开放原子开源基金会主办，华东师范大学、清华大学、复旦大学、湖北大学等联合承办，围绕 OpenDigger、IoTDB、EasyGraph 等开源项目鼓励参赛者基于开源生态数据开展应用创新。赛事于 2024 年 12 月进行报名、初赛与复赛，并于 2025 年 1 月 11 日线下 Top 16 路演及颁奖；详见[官方赛事页](https://www.openatom.org/journalism/detail/qNEFvZuQbln7)。
+2025 “OpenRank杯”开源数字生态分析与应用创新赛（OpenSODA 2025）于 2025 年 10 月至 2026 年 1 月举办，决赛于 2026 年 1 月 23 日举行；详见[官方赛事页](https://competition.openatom.tech/competitionInfo?id=0a5e298718189f3e889e18507064323d)。
 
-本项目源于 OpenSODA 参赛作品，获得**三等奖**；此后演进为当前的纯前端开源项目体检与选型静态站点，使用 OpenDigger 多维度指标与 GitHub 元数据回答「这个项目健康吗 / 适合学习、使用还是依赖？」。
+本项目源于 OpenSODA 2025 参赛作品（团队：神秘的变色土豆，[团队仓库](https://atomgit.com/opensoda2025/00423bd8ce6a89996955a6fbd5d0d5f9)），获得**三等奖（Third Prize）**；此后演进为当前的纯前端开源项目体检与选型静态站点，使用 OpenDigger 多维度指标与 GitHub 元数据回答「这个项目健康吗 / 适合学习、使用还是依赖？」。
 
 ## 为什么做这个站点
 
@@ -20,31 +20,38 @@
 
 - **五维健康分**：活跃度、社区与响应、增长趋势、可持续性 / 风险、影响力，全部来自可解释的 OpenDigger 指标；
 - **数据化风险信号**：OpenRank 下滑、活跃度下降、Issue 积压/响应慢、新增贡献者减少等，每条都附真实数值证据；
-- **本周异动雷达**：上升最快 / 值得关注的新项目 / 风险预警三组卡片；
-- **项目对比**：`#/compare?repos=a/b,c/d` 并排对比五维与关键指标、高亮每行最优，并自动生成数据支撑的「怎么选」结论；
-- **体检报告**：五维柱状条 + 雷达图、风险证据、关键指标表、OpenRank / Activity / Stars 月度趋势、同类项目推荐、Markdown 报告复制/导出。
+- **实时 GitHub 信号**：每日同步用 1–2 次 REST 调用抓取最近推送、最新 Release、归档/禁用、未关闭 Issue、License、Topics 等，附实时风险标记，并与 OpenDigger 月度指标明确分开展示；
+- **趋势预测**：基于最近 ≤12 个月 OpenRank 的阻尼对数线性趋势，外推未来 6 个月并给出方向、预期变化、滚动回测 MAPE、置信度与不确定性区间（锚定最新采样月，非相对今天）；
+- **行动建议（Evidence → Prescription → Track）**：规则生成中英双语行动建议与「适合谁」提示，每条附证据、步骤和链接，可在详情页勾选追踪并保存到本机 localStorage，也会写入 Markdown 导出；
+- **本周异动雷达**：上升最快 / 值得关注的新项目 / 风险预警 / 预测上升四组卡片；
+- **项目对比**：`#/compare?repos=a/b,c/d` 并排对比五维与关键指标、预测方向与实时信号，高亮每行最优，并自动生成数据支撑的「怎么选」结论；
+- **体检报告**：五维柱状条 + 雷达图、风险证据、实时信号、关键指标表、OpenRank / Activity / Stars 月度趋势、预测图、行动建议、同类项目推荐、Markdown 报告复制/导出。
 
 整个站点 **100% 静态**：React 19 + Vite + TypeScript，hash 路由，无后端、无数据库、无登录；数据由 Node 22 脚本在构建/CI 阶段离线生成到 `public/data/`，可直接部署 GitHub Pages 或任意静态托管。
 
 ## 当前功能与路由
 
 - **首页 `#/`**
-  - 标题「OpenRank · 开源项目体检与选型雷达」、大搜索框、数据更新时间与覆盖率；
-  - 「本周异动雷达」：`上升最快` / `值得关注的新项目` / `风险预警` 三组卡片（来自 `insights.json`，每条附数据化理由）；
+  - 标题「OpenRank · 开源项目体检与选型雷达」、大搜索框、数据更新时间/实时抓取时间与覆盖率；
+  - 「本周异动雷达」：`上升最快` / `值得关注的新项目` / `风险预警` / `预测上升` 四组卡片（来自 `insights.json`，每条附数据化理由）；
   - 关注项目变化提示：自上次访问以来收藏项目健康分/结论/OpenRank 变化（保存于本机 localStorage）；
-  - 主列表：健康分徽章、结论、五维迷你进度条、风险/预警计数、领域/语言筛选、排序（健康分 / OpenRank / 活跃 / 增长）、加载更多；
+  - 主列表：健康分徽章、结论、五维迷你进度条、风险/预警计数、小号实时状态徽章（最近活跃/半年未更新/停更 >1 年/已归档）与预测方向徽章、领域/语言筛选、排序（健康分 / OpenRank / 活跃 / 增长）、加载更多；
   - 勾选最多 3 个项目加入对比篮，底部固定「对比」栏；求体检入口。
 - **仓库体检报告 `#/repo/<owner>/<name>`**
   - 结论 + 综合健康分 + 置信度/覆盖率 + 五维雷达图与维度条；
   - 规则生成的数据化摘要（如已存 LLM 点评也会显示）；
-  - 风险信号与提示（含 evidence）、关键指标与证据表（最新 / 近 3 月均值或合计 / 近 3 月环比）；
+  - 风险信号与提示（含 evidence）；
+  - **实时信号 / Live signals**：GitHub REST 抓取时间、最近推送/更新、最新 Release、未关闭 Issue、Forks、归档/禁用、License、默认分支、Homepage、Topics 与实时风险标记，明确标注与 OpenDigger 最新采样月的时间差异及「不参与健康分」；
+  - 关键指标与证据表（最新 / 近 3 月均值或合计 / 近 3 月环比）；
   - OpenRank / Activity / 月度 Stars 趋势图 + 可展开的最近 12 期完整月度表；
+  - **趋势预测 / Forecast**：历史实线 + 预测虚线 + 不确定性区间图表、一句话结论、方法/回测 MAPE/置信度与口径说明；短序列/缺失时显示不可用原因而不虚构数据；
+  - **行动建议 / Action plan**：中英切换、适合谁提示、按优先级排序的规则建议（依据/步骤/链接），可勾选完成并保存在本机 localStorage；
   - 同类项目推荐（同领域优先，其次同语言），可一键加入对比；
-  - 关注按钮、个人笔记、复制 Markdown 报告、下载 `.md` 报告、GitHub / OpenDigger 外链；
+  - 关注按钮、个人笔记、复制 Markdown 报告、下载 `.md` 报告（含实时信号、预测、行动建议与勾选状态）、GitHub / OpenDigger 外链；
   - 每个维度的指标构成、权重与数据口径说明。
 - **项目对比 `#/compare?repos=a/b,c/d[,e/f]`**
   - 支持 2–3 个仓库；缺失/非法仓库会提示并忽略，超过 3 个会截断提示；
-  - 侧边并排对比五维、综合健康分、OpenRank、Stars、Activity、参与者、Issue 7 天响应率、新增贡献者、数据覆盖、置信度、风险/预警数；
+  - 侧边并排对比五维、综合健康分、OpenRank、Stars、Activity、参与者、Issue 7 天响应率、新增贡献者、数据覆盖、置信度、风险/预警数、OpenRank 6 个月预测与实时信号；
   - 每行最优高亮；自动生成「怎么选」结论；可复制分享链接、移除项目。
 - **求体检 / 推荐仓库**：通过 [Issue 模板](.github/ISSUE_TEMPLATE/repo_request.md) 提交仓库地址、关注原因与使用场景；首页、详情页、页脚和本 README 均有入口。
 
@@ -56,6 +63,7 @@
 | `openrank:notes` | 个人笔记 |
 | `openrank:compare` | 对比篮（最多 3 个） |
 | `openrank:favorites-snapshot` | 关注项目上次快照，用于展示变化 |
+| `openrank:action-plan` | 详情页行动建议勾选进度（按仓库保存） |
 
 ## 数据来源与目录构成
 
@@ -63,19 +71,25 @@
 
 - **共 263 个项目**（目标 180–300）：经典基线 106 + 精选成熟项目 137（含手动收录 1）+ 新仓库雷达 20；
 - **263 个有 OpenDigger OpenRank**，**240 个具备完整月度指标覆盖**（≥6 个月且 ≥8/10 项指标有值），**247 个可给出健康分**（置信度 high 238 / medium 9），**16 个数据不足**；
+- **实时 GitHub 信号覆盖 262/263**（1 个仓库 GitHub 返回 404，保留为缺失/上次缓存；`sources.live.status=partial`）；**已归档 2 个、停更 ≥180 天 16 个**；
+- **趋势预测覆盖 259/263**：上升 107 / 平稳 48 / 下降 104；4 个仓库缺少 OpenDigger 月度序列，`forecast: null` 并记录 `forecastReason`；
 - 覆盖 **27 种语言**、**9 个领域**（AI/LLM 43、学习/资源 49、开发工具 39、前端 38、后端 27、DevOps/系统 24、数据库 19、移动端 19、其他 5）；
-- `repos.json` 约 0.95 MB：每个仓库保留最近 12 个月紧凑月度序列 + 预计算 health 对象。
+- `repos.json` 约 1.3 MB：每个仓库保留最近 12 个月紧凑月度序列、预计算 health / forecast / live 对象。
 
 数据来源：
 
 1. **GitHub 元数据**：`scripts/legacy-repos.json`（旧版 `rankopen.sql` 转换的 106 条基线）、`scripts/curated-repos.json`（跨领域精选成熟项目的元数据快照）、`scripts/sources.json` 中 3 条温和 GitHub Search 查询（2020–2024 年创建、仍在活跃的成长期项目，每页 20 条，优先可被 OpenDigger 覆盖的仓库）与 `manualRepos` 手动收录；可选 `GITHUB_TOKEN` 提高配额，未设置也可运行。
+   - **实时 GitHub 信号**：同步时为最终目录中的每个仓库最多发 1–2 次 REST 请求（`/repos/:owner/:repo` 与 `/repos/:owner/:repo/releases/latest`），并发 6；读取并遵守 `x-ratelimit-remaining` / `x-ratelimit-reset` / `retry-after`，在 403/429 限流或剩余配额过低时停止后续实时请求并复用上次 `live`（last-good），不会破坏已有数据；未设置 `GITHUB_TOKEN` 时跳过网络抓取并沿用已有缓存。
+   - 存储字段：`live.fetchedAt`、`pushedAt`、`updatedAt`、`createdAt`、`archived`、`disabled`、`forks`、`openIssues`、`defaultBranch`、`license`、`topics`（最多 8 个）、`homepage`、`releaseStatus`、`latestRelease { tag, publishedAt, url }` 与 `live.flags`。`meta.json` 记录顶层 `liveFetchedAt` 与 `sources.live` 统计（请求数、成功/缓存/失败、限流、剩余配额等）。
 2. **OpenDigger 公共数据**：`https://oss.x-lab.info/open_digger/github/<owner>/<repo>/<metric>.json`，每仓库抓取 10 个指标：
    - `openrank`、`stars`（当月新增 Stars）、`activity`、`attention`、`participants`、
    - `issue_response_time`（取其 `levels` 分桶计算响应率，见下）、`issues_new`、`issues_closed`、
    - `change_requests`、`new_contributors`。
    - 归一化为最近 12 个月的月度序列；404（如仓库关闭了 Issues）与网络失败不会崩溃，失败时优先复用上一次成功的 last-good 数据；
    - 未使用 `bus_factor`：其公开语义与数值口径未能可靠核对，因此不纳入模型（`meta.json` 的 `healthModel.metricNotes` 也有记录）。
-3. **可选 LLM 点评**：`npm run summarize` 仅在配置 `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` 时调用 OpenAI 兼容接口；未配置或失败回退为规则文案。健康摘要与所有指标均由离线规则生成，前端运行时不调用任何 LLM。
+3. **实时 GitHub 信号（离线规则）**：`scripts/lib/live.mjs` 对 GitHub 实时元数据做归一化并生成 `live.flags`（见下）。实时字段不进入健康分模型，健康分与旧快照保持同一口径、可直接比较。
+4. **趋势预测（离线规则）**：`scripts/lib/forecast.mjs` 基于存储的 OpenRank 月度序列计算 `forecast`（见下）。
+5. **可选 LLM 点评**：`npm run summarize` 仅在配置 `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` 时调用 OpenAI 兼容接口；未配置或失败回退为规则文案。健康摘要与所有指标均由离线规则生成，前端运行时不调用任何 LLM。
 
 > **关于 `issue_response_time` 的重要核查**：OpenDigger 的 `issue_response_time.json` 中 `avg` 字段量纲为「天」，但公开数据里大量出现负值（例如某仓库 2024-10 为 -5476.69，疑似上游 `issue_created_at` 时间戳异常），不能直接使用。因此本项目改用同一文件里稳定的 `levels` 分桶：`[≤3 天, ≤7 天, ≤15 天, >15 天]`（未响应计入 `>15 天`），计算 **7 天内响应率 = (levels[0]+levels[1]) / sum(levels)**，范围 0–1，越高越好。
 
@@ -147,11 +161,48 @@ score   = (avgRank - 1) / (n - 1) * 100   // 四舍五入保留两位，限制�
 
 ### 6. 异动雷达 `insights.json`
 
-`scripts/lib/insights.mjs` 基于存储的月度序列与 `health` 生成三组（每组最多 6 条），写入 `insights.json` 并在 `meta.json` 记录条数：
+`scripts/lib/insights.mjs` 基于存储的月度序列、`health` 与 `forecast` 生成四组（每组最多 6 条），写入 `insights.json` 并在 `meta.json` 记录条数：
 
 - **上升最快**：近 3 月 OpenRank 均值上升且 OpenRank ≥ 1；用平滑动量 `(recent - prior) / (|prior| + 5)` 排序，避免极小基数放大；理由含 OpenRank 均值/环比、Stars 增速、Activity 变化与健康分；
 - **值得关注的新项目**：2021 年及之后创建或来自新仓库雷达、健康分 ≥ 50 且无 risk 级风险信号的项目，按健康分排序；
-- **风险预警**：存在 risk/warn 信号或 OpenRank 近 3 月 ≤ -10% / Activity ≤ -25% 的项目，优先展示有真实风险信号者，理由附 evidence。
+- **风险预警**：存在 risk/warn 信号或 OpenRank 近 3 月 ≤ -10% / Activity ≤ -25% 的项目，优先展示有真实风险信号者，理由附 evidence；
+- **预测上升**：`forecast.direction === 'rising'`、预期变化 ≥ +5%、健康分可用且无 risk 级风险信号的项目，按预期变化 × 置信度权重排序，理由附预测窗口、置信度与回测 MAPE。
+
+### 7. 实时信号与实时风险标记（`live`）
+
+每日同步（带 `GITHUB_TOKEN`）为每个仓库最多请求 1 次仓库元数据 + 1 次 latest release，归一化存入 `repo.live`，并同步刷新顶层 `pushedAt` / `createdAt`。`live.flags` 与 OpenDigger `health.flags` 分开存储，**不参与健康分计算**：
+
+| 实时标记 ID | 级别 | 触发条件（数据化） |
+| --- | --- | --- |
+| `live-archived` | risk | `archived=true` |
+| `live-disabled` | risk | `disabled=true` |
+| `live-inactive` | risk | 最近推送距实时抓取 ≥ 365 天 |
+| `live-stale-push` | warn | 最近推送距实时抓取 ≥ 180 天且 < 365 天 |
+| `live-release-gap` | info | 已知最新 Release 发布时间距实时抓取 ≥ 365 天 |
+| `live-no-release` | info | Releases API 明确返回无已发布 Release（部分项目通过 tag/包分发，不代表停止维护） |
+
+详情页「实时信号 / Live signals」单独展示最近推送、最新 Release、未关闭 Issue、Forks、归档/禁用、License、默认分支、Topics、Homepage 与抓取时间，并与 OpenDigger 最新采样月并列标注时间口径；首页卡片显示小号状态徽章（最近活跃 / 半年未更新 / 停更 >1 年 / 已归档）。抓取失败、限流或无 token 时复用上次 `live`（last-good）；完全没有缓存时 `live: null`，页面正常降级。
+
+### 8. 趋势预测（`forecast`）
+
+`scripts/lib/forecast.mjs` 为纯模块（同步时计算并写入每个仓库的 `forecast`）：
+
+- **输入**：最近 ≤12 个有效 OpenDigger `openrank` 月度样本（按实际月份偏移对齐；无效/空值忽略）。有效样本少于 3 期或为空时不预测：`forecast: null`，并在 `forecastReason` 记录 `missing_series` / `too_few_points`，**绝不虚构数据**；
+- **方法**：对 `log(1 + openrank)` 做最小二乘线性回归，得到月斜率后以阻尼系数 `φ = 0.7` 向前外推 6 个月（`sum_{k=1..h} φ^k`），再经 `expm1` 映射回非负 OpenRank；`method` 记为 `damped-log-linear-trend`；
+- **方向与变化**：`changePct = (第 6 月预测值 - 最新实际值) / 最新实际值`；≥ +3% 为 `rising`，≤ -3% 为 `falling`，否则 `stable`；最新实际值为 0 时百分比记 `null`，不伪造比例；
+- **回测误差**：滚动 holdout（最多 8 个起点）：用前缀数据拟合并预测下一个实际采样月，计算实际值 > 0 月份的 MAPE，存为 `backtestMape` / `backtestPoints`；样本不足时为 `null`；
+- **不确定性**：`volatilityPct` 为拟合窗口内相对残差 RMS；`bandPct` 综合波动率与回测 MAPE 并随步长开方扩大（10%–80%），用于详情页预测图阴影带；
+- **置信度**：由数据长度（≥9 / ≥6 期）、回测 MAPE（≤15% / ≤30%）与波动率（≤10% / ≤25%）分项打分，映射为 `high` / `medium` / `low`；
+- **时间口径**：预测锚定**最新采样月**并输出其后 6 个自然月（如 `sourcePeriod=2024-10` → `2024-11`～`2025-04`），不是相对「今天」；OpenDigger 公共历史可能滞后到约 2024-10，页面与 README 均明确标注，避免误读为实时预测。
+
+### 9. 行动建议与本地追踪（Action plan）
+
+`src/lib/recommendations.ts` 为纯前端规则生成器（中英双语），只引用已存储的证据：
+
+- **映射来源**：OpenDigger 风险标记（`openrank-drop`、`activity-drop`、`issue-backlog`、`issue-response-slow`、`stale-data` 等）、实时标记（归档/禁用/长期未推送/Release 缺口）、弱维度（< 50 分，最多取最弱 2 个）、结论（优秀/良好/一般/需谨慎/数据不足）、预测方向（上升/下降）、License 缺失与实时未关闭 Issue 较多；
+- **结构**：每条含 `id`、`priority`（高/中/低）、`category`、中英标题与依据（`why_zh` / `why_en`）、中英步骤数组、可操作链接（GitHub Issues、good first issue、Releases、Pulse、OpenDigger 等），按高→中→低排序、按 id 去重；不编造事实、不做保证；
+- **适合谁**：`buildAudienceHints` 基于数据谨慎给出「生产使用 / 学习参考 / 参与贡献」提示（例如归档/停更不建议新生产依赖，Issue 积压/未关闭较多可协助分流）；
+- **追踪**：详情页可勾选完成，状态按仓库保存在 localStorage 键 `openrank:action-plan`（纯函数 `parseActionPlan` / `toggleActionPlanItem` / `loadActionPlan` / `saveActionPlan` 可测试，损坏数据安全降级）；复制/下载的 Markdown 报告包含实时信号、预测与行动建议（含当前勾选状态）。
 
 ## 本地开发与脚本
 
@@ -169,7 +220,7 @@ npm run typecheck  # TypeScript 类型检查（src + tests）
 npm test           # 前端纯逻辑（tsx）+ 脚本/健康模型/领域/洞察/数据校验（node --test）
 npm run build      # 构建静态站点到 dist/
 npm run preview    # 本地预览 dist/（默认 4173）
-npm run sync       # 真实网络同步：GitHub 元数据 + OpenDigger 多指标，生成 repos/meta/insights
+npm run sync       # 真实网络同步：GitHub 元数据/实时信号 + OpenDigger 多指标 + 预测，生成 repos/meta/insights
 npm run summarize -- --limit 10   # 可选：使用 LLM 生成/升级点评（无 Key 时规则回退）
 ```
 
@@ -178,14 +229,15 @@ npm run summarize -- --limit 10   # 可选：使用 LLM 生成/升级点评（�
 - 保留 106 条 legacy 基线，加入 `scripts/curated-repos.json` 精选目录与 `scripts/sources.json` 手动仓库；
 - 执行 3 条温和 GitHub Search 查询（每页 20 条，间隔 1.2s），只保留具备 OpenDigger OpenRank 且 ≥ 7 项指标字段的候选，最多 20 个进入 `radar` 分组；部分搜索失败时保留上次 radar（last-good）；
 - 为所有候选抓取 10 个 OpenDigger 指标（并发 14），404 单独统计，非 404 失败复用上次成功数据；任一指标成功即与旧序列合并，避免单点抖动丢失历史；
-- 计算领域（`scripts/lib/domain.mjs`，精选目录用显式领域，其余按关键词规则）、健康模型、风险信号与 insights；校验 `repos.json` / `insights.json` schema 通过后才原子写入三个文件，失败则保留旧文件并退出非零；
-- 完整同步约 1–1.5 分钟（约 2800 次 OpenDigger JSON 请求，可接受）。
+- 为最终目录仓库抓取实时 GitHub 元数据（最多 2 次 REST 请求/仓库，并发 6，遵守 403/429 与 rate-limit 响应头，配额不足提前停止并复用上次 `live`；无 `GITHUB_TOKEN` 时跳过网络抓取并沿用缓存）；
+- 计算领域（`scripts/lib/domain.mjs`，精选目录用显式领域，其余按关键词规则）、健康模型、风险信号、实时标记、6 个月 OpenRank 预测与四组 insights；校验 `repos.json` / `insights.json` schema（含 `live` / `forecast`）通过后才原子写入三个文件，失败则保留旧文件并退出非零；
+- 完整同步约 1.5–2.5 分钟（约 2800 次 OpenDigger JSON 请求 + 最多约 526 次 GitHub 实时请求，可接受）。
 
 环境变量：
 
 | 变量 | 默认 | 用途 |
 | --- | --- | --- |
-| `GITHUB_TOKEN` | 空 | 仅 `npm run sync` 使用；提高 GitHub API 配额（未设置也可运行，CI 使用内置 token） |
+| `GITHUB_TOKEN` | 空 | 仅 `npm run sync` 使用；提高 GitHub API 配额（搜索/手动仓库/实时元数据）；未设置时跳过实时抓取并复用已有 `live` 缓存（CI 使用内置 token） |
 | `LLM_BASE_URL` | 空 | 仅 `npm run summarize` 使用；OpenAI 兼容接口基地址 |
 | `LLM_API_KEY` | 空 | 仅 `npm run summarize` 使用；未设置时保留规则点评 |
 | `LLM_MODEL` | 空 | 仅 `npm run summarize` 使用；模型名 |
@@ -212,13 +264,14 @@ npm run summarize -- --limit 10   # 可选：使用 LLM 生成/升级点评（�
 
 ## 数据与功能限制
 
-- 这是构建时生成的静态快照，不是实时服务；展示时间为 `meta.json` 的 `generatedAt`，GitHub Pages 每日刷新一次。
-- OpenDigger 公共数据更新滞后（当前最新周期 2024-10）且覆盖有限；OpenDigger 的 `stars` 是月度新增 Stars，不是 GitHub 总 Stars；部分仓库缺少 Issues 指标（如仓库关闭 Issues 或数据源缺失）。
-- 百分位归一化使健康分依赖当前目录构成；新增/删除目录仓库会改变相对分数，不能跨不同版本快照直接比较绝对分。
+- 这是构建时生成的静态快照，不是实时服务；展示时间为 `meta.json` 的 `generatedAt`，GitHub Pages 每日刷新一次。实时 GitHub 信号为同步时抓取（`live.fetchedAt` / `meta.liveFetchedAt`），不是页面打开时的实时值。
+- OpenDigger 公共数据更新滞后（当前最新周期 2024-10）且覆盖有限；OpenDigger 的 `stars` 是月度新增 Stars，不是 GitHub 总 Stars；部分仓库缺少 Issues 指标（如仓库关闭 Issues 或数据源缺失）。趋势预测与 OpenDigger 指标一样锚定最新采样月而非今天，只因历史数据外推，不构成保证。
+- 百分位归一化使健康分依赖当前目录构成；新增/删除目录仓库会改变相对分数，不能跨不同版本快照直接比较绝对分。实时信号与实时风险标记不参与健康分，保持健康分与旧快照口径一致。
+- 实时信号最多每仓库 2 次 GitHub REST 请求；限流/失败/无 token 时复用上次 `live` 缓存，仍无缓存则 `live: null`，此时详情页降级为仅展示 OpenDigger 数据。Release 缺失/间隔长仅作 info（很多项目通过 tag 或包管理器分发），不代表停止维护。
 - 健康分基于关注度/活跃度/社区响应等代理指标，**不衡量代码质量、安全漏洞、许可证合规或文档质量**；选型前请结合代码审查、Issue 讨论与实际试用。
 - 历史基线是旧版 `rankopen.sql` 的既有快照（106 条），现已补充 OpenDigger 月度指标；旧快照分数字段保存在 `scripts/legacy-repos.json`，页面使用 OpenDigger 最新周期分数（无覆盖时回退基线快照分数）。
-- 精选目录 `scripts/curated-repos.json` 的 Stars/描述是生成元数据时的 GitHub 快照，不会每日逐仓库刷新。
-- 收藏、笔记、对比篮、关注快照仅保存在当前浏览器 localStorage，不跨设备同步；清除站点数据会丢失。
+- 精选目录 `scripts/curated-repos.json` 的 Stars/描述/语言仍作为目录元数据快照（供健康分计算，避免每日变化导致分数漂移）；`live` 中的推送、Release、归档、Issue、License 等字段每日刷新。
+- 行动建议与「适合谁」提示为规则生成，只使用存储的真实字段与证据，但内容较模板化、不构成保证；行动勾选、收藏、笔记、对比篮、关注快照仅保存在当前浏览器 localStorage，不跨设备同步；清除站点数据会丢失。
 - LLM 点评为可选离线能力，可能包含模型偏差；规则摘要与风险信号只使用存储的真实字段与数值，但内容较模板化。
 
 ## 旧版、安全提醒与 License

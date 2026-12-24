@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { DomainBadge, SegmentBadges, TrendBadge } from '../components/Badges';
+import {
+  DomainBadge,
+  ForecastBadge,
+  LiveStatusBadge,
+  SegmentBadges,
+  TrendBadge,
+} from '../components/Badges';
 import {
   DimensionMiniBars,
   HealthBadge,
@@ -58,7 +64,7 @@ const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
 ];
 
 const INSIGHT_GROUPS: Array<{
-  key: keyof Pick<Insights, 'rising' | 'newEntrants' | 'warnings'>;
+  key: keyof Pick<Insights, 'rising' | 'newEntrants' | 'warnings' | 'forecasts'>;
   title: string;
   subtitle: string;
   tone: string;
@@ -80,6 +86,12 @@ const INSIGHT_GROUPS: Array<{
     title: '风险预警',
     subtitle: 'OpenRank / 活跃度下滑或出现数据化风险信号',
     tone: 'warning',
+  },
+  {
+    key: 'forecasts',
+    title: '预测上升',
+    subtitle: '未来 6 个月 OpenRank 预测上升（锚定最新采样月，非相对今天）',
+    tone: 'forecast',
   },
 ];
 
@@ -189,7 +201,7 @@ export function HomeView({
           target="_blank"
           rel="noopener noreferrer"
         >
-          <span aria-hidden="true">🏆</span> 第二届开放原子大赛 · OpenRank 开源数字生态分析与应用创新赛（OpenSODA）三等奖
+          <span aria-hidden="true">🏆</span> 2025 “OpenRank杯”开源数字生态分析与应用创新赛（OpenSODA 2025）三等奖
         </a>
 
         <div className="hero-search">
@@ -221,6 +233,9 @@ export function HomeView({
           <span className="meta-chip">高置信度 {formatInteger(meta?.counts?.highConfidence ?? 0)}</span>
           <span className="meta-chip">领域 {domains.length}</span>
           <span className="meta-chip">OpenDigger 最新周期 {latestPeriod ?? '—'}</span>
+          {meta?.liveFetchedAt ? (
+            <span className="meta-chip">实时信号抓取 {formatDateTime(meta.liveFetchedAt)}</span>
+          ) : null}
           <a className="meta-chip meta-chip-link" href={REPO_REQUEST_URL} target="_blank" rel="noopener noreferrer">
             没找到想查的项目？求体检 ↗
           </a>
@@ -431,6 +446,10 @@ export function HomeView({
               响应分桶、Issue 增关、变更请求、新增贡献者），保留最近 12 个月。
             </p>
             <p>
+              每日同步还会通过 GitHub REST API 抓取实时元数据（最近推送、Release、归档、Issue、License
+              等）与基于最近月度序列的 6 个月 OpenRank 预测；实时信号单独展示、不参与健康分计算，预测锚定最新采样月而非今天。
+            </p>
+            <p>
               当前静态数据生成于 {formatDateTime(meta?.generatedAt)}；GitHub Actions
               每日定时同步并重新发布静态站点。OpenDigger 公共数据存在覆盖范围与更新滞后限制，页面会如实标注。
             </p>
@@ -589,6 +608,7 @@ function RepoCard({
         <div className="badge-row">
           <DomainBadge domain={repo.domain} />
           <SegmentBadges segments={repo.segments} limit={1} />
+          <LiveStatusBadge live={repo.live} />
           <RiskCountBadge health={repo.health} />
         </div>
         <div className="card-actions">
@@ -644,6 +664,7 @@ function RepoCard({
             <strong className="stat-openrank">{formatOpenrank(repo.openrank)}</strong>
             <TrendBadge trend={trend} />
           </span>
+          <ForecastBadge forecast={repo.forecast} />
         </div>
 
         <p className="card-summary">{repo.health.summary}</p>
