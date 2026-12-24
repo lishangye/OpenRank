@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 讨论与提问 / Discussions
+    url: https://github.com/lishangye/OpenRank/discussions
+    about: 交流使用问题、选型经验、体检结果与一般想法
+  - name: 私密报告安全问题 / Security Advisories
+    url: https://github.com/lishangye/OpenRank/security/advisories/new
+    about: 请勿公开披露漏洞利用细节、密钥或敏感数据；通过 GitHub 私密漏洞报告联系维护者
