@@ -1,0 +1,2458 @@
+[
+  {
+    "full_name": "BerriAI/litellm",
+    "owner": "BerriAI",
+    "repo": "litellm",
+    "description": "The fastest, litest AI Gateway. Rust core with Python SDK. Call 100+ LLM APIs in OpenAI (or native) format with cost tracking, guardrails, load balancing, and logging [Bedrock, Azure, OpenAI, Anthropic, OpenAI, VertexAI, vLLM, Nvidia NIM]",
+    "language": "Python",
+    "stars": 65695,
+    "tags": [
+      "ai-gateway",
+      "anthropic",
+      "azure-openai",
+      "bedrock",
+      "gateway",
+      "langchain"
+    ],
+    "domain": "ai",
+    "createdAt": "2023-07-27T00:09:52Z",
+    "pushedAt": "2026-12-24T14:08:31Z"
+  },
+  {
+    "full_name": "chroma-core/chroma",
+    "owner": "chroma-core",
+    "repo": "chroma",
+    "description": "Search infrastructure for AI",
+    "language": "Rust",
+    "stars": 29937,
+    "tags": [
+      "agents",
+      "ai",
+      "ai-agents",
+      "database",
+      "rust",
+      "rust-lang"
+    ],
+    "domain": "ai",
+    "createdAt": "2022-10-05T17:58:44Z",
+    "pushedAt": "2026-12-18T21:07:57Z"
+  },
+  {
+    "full_name": "ggerganov/llama.cpp",
+    "owner": "ggerganov",
+    "repo": "llama.cpp",
+    "description": "LLM inference in C/C++",
+    "language": "C++",
+    "stars": 140498,
+    "tags": [
+      "ggml"
+    ],
+    "domain": "ai",
+    "createdAt": "2023-03-10T18:58:00Z",
+    "pushedAt": "2026-12-24T13:01:05Z"
+  },
+  {
+    "full_name": "huggingface/diffusers",
+    "owner": "huggingface",
+    "repo": "diffusers",
+    "description": "🤗 Diffusers: State-of-the-art diffusion models for image, video, and audio generation in PyTorch.",
+    "language": "Python",
+    "stars": 35185,
+    "tags": [
+      "deep-learning",
+      "diffusion",
+      "flux",
+      "image-generation",
+      "image2image",
+      "image2video"
+    ],
+    "domain": "ai",
+    "createdAt": "2022-05-30T16:04:02Z",
+    "pushedAt": "2026-12-24T03:38:40Z"
+  },
+  {
+    "full_name": "huggingface/peft",
+    "owner": "huggingface",
+    "repo": "peft",
+    "description": "🤗 PEFT: State-of-the-art Parameter-Efficient Fine-Tuning.",
+    "language": "Python",
+    "stars": 22056,
+    "tags": [
+      "adapter",
+      "diffusion",
+      "fine-tuning",
+      "llm",
+      "lora",
+      "parameter-efficient-learning"
+    ],
+    "domain": "ai",
+    "createdAt": "2022-11-25T03:51:09Z",
+    "pushedAt": "2026-12-23T11:48:36Z"
+  },
+  {
+    "full_name": "langchain-ai/langgraph",
+    "owner": "langchain-ai",
+    "repo": "langgraph",
+    "description": "Build resilient agents.",
+    "language": "Python",
+    "stars": 46737,
+    "tags": [
+      "agents",
+      "ai",
+      "ai-agents",
+      "chatgpt",
+      "deepagents",
+      "enterprise"
+    ],
+    "domain": "ai",
+    "createdAt": "2023-08-09T18:33:12Z",
+    "pushedAt": "2026-12-22T18:54:43Z"
+  },
+  {
+    "full_name": "langfuse/langfuse",
+    "owner": "langfuse",
+    "repo": "langfuse",
+    "description": "🪢 Open source AI engineering platform: AI Gateway, agent observability, evals, and prompt/skill management, built on OpenTelemetry. One open platform for every AI call and every agent. Self-host or use Langfuse Cloud.",
+    "language": "TypeScript",
+    "stars": 39010,
+    "tags": [
+      "ai-gateway",
+      "analytics",
+      "evaluation",
+      "gateway",
+      "langchain",
+      "large-language-models"
+    ],
+    "domain": "ai",
+    "createdAt": "2023-05-18T17:47:09Z",
+    "pushedAt": "2026-12-24T13:28:16Z"
+  },
+  {
+    "full_name": "lobehub/lobe-chat",
+    "owner": "lobehub",
+    "repo": "lobe-chat",
+    "description": "🤯 LobeHub - Super-Agents on Your Team. Add super-agents to the chats your team already uses.They take on work by themselves and get better every week.",
+    "language": "TypeScript",
+    "stars": 86893,
+    "tags": [
+      "agent",
+      "agent-collaboration",
+      "agent-harness",
+      "loop-engineering",
+      "mcp",
+      "personal-assistant"
+    ],
+    "domain": "ai",
+    "createdAt": "2023-05-21T07:19:12Z",
+    "pushedAt": "2026-12-24T13:43:32Z"
+  },
+  {
+    "full_name": "microsoft/autogen",
+    "owner": "microsoft",
+    "repo": "autogen",
+    "description": "A programming framework for agentic AI",
+    "language": "Python",
+    "stars": 62037,
+    "tags": [
+      "agentic",
+      "agentic-agi",
+      "agents",
+      "ai",
+      "autogen",
+      "autogen-ecosystem"
+    ],
+    "domain": "ai",
+    "createdAt": "2023-08-18T11:43:45Z",
+    "pushedAt": "2026-11-12T10:19:36Z"
+  },
+  {
+    "full_name": "milvus-io/milvus",
+    "owner": "milvus-io",
+    "repo": "milvus",
+    "description": "Milvus is a high-performance, cloud-native vector database built for scalable vector ANN search",
+    "language": "Go",
+    "stars": 46949,
+    "tags": [
+      "anns",
+      "cloud-native",
+      "diskann",
+      "distributed",
+      "embedding-database",
+      "embedding-similarity"
+    ],
+    "domain": "ai",
+    "createdAt": "2019-09-16T06:43:43Z",
+    "pushedAt": "2026-12-24T13:40:26Z"
+  },
+  {
+    "full_name": "mlflow/mlflow",
+    "owner": "mlflow",
+    "repo": "mlflow",
+    "description": "The open source AI engineering platform for agents, LLMs, and ML models. MLflow enables teams of all sizes to debug, evaluate, monitor, and optimize production-quality AI applications while controlling costs and managing access to models and data.",
+    "language": "Python",
+    "stars": 30051,
+    "tags": [
+      "agentops",
+      "agents",
+      "ai",
+      "ai-governance",
+      "apache-spark",
+      "evaluation"
+    ],
+    "domain": "ai",
+    "createdAt": "2018-06-05T16:05:58Z",
+    "pushedAt": "2026-12-24T14:10:42Z"
+  },
+  {
+    "full_name": "openai/openai-python",
+    "owner": "openai",
+    "repo": "openai-python",
+    "description": "The official Python library for the OpenAI API",
+    "language": "Python",
+    "stars": 32442,
+    "tags": [
+      "openai",
+      "python"
+    ],
+    "domain": "ai",
+    "createdAt": "2020-10-25T23:23:54Z",
+    "pushedAt": "2026-12-23T11:09:44Z"
+  },
+  {
+    "full_name": "pgvector/pgvector",
+    "owner": "pgvector",
+    "repo": "pgvector",
+    "description": "Open-source vector similarity search for Postgres",
+    "language": "C",
+    "stars": 24106,
+    "tags": [
+      "approximate-nearest-neighbor-search",
+      "nearest-neighbor-search"
+    ],
+    "domain": "ai",
+    "createdAt": "2021-04-20T21:13:52Z",
+    "pushedAt": "2026-12-23T05:27:08Z"
+  },
+  {
+    "full_name": "qdrant/qdrant",
+    "owner": "qdrant",
+    "repo": "qdrant",
+    "description": "Qdrant - High-performance, massive-scale Vector Database and Vector Search Engine for the next generation of AI. Also available in the cloud https://cloud.qdrant.io/",
+    "language": "Rust",
+    "stars": 36174,
+    "tags": [
+      "ai-search",
+      "ai-search-engine",
+      "embeddings-similarity",
+      "hnsw",
+      "hybrid-search",
+      "image-search"
+    ],
+    "domain": "ai",
+    "createdAt": "2020-05-30T21:37:01Z",
+    "pushedAt": "2026-12-24T13:57:28Z"
+  },
+  {
+    "full_name": "ray-project/ray",
+    "owner": "ray-project",
+    "repo": "ray",
+    "description": "Ray is an AI compute engine. Ray consists of a core distributed runtime and a set of AI Libraries for accelerating ML workloads.",
+    "language": "Python",
+    "stars": 44634,
+    "tags": [
+      "data-science",
+      "deep-learning",
+      "deployment",
+      "distributed",
+      "hyperparameter-optimization",
+      "hyperparameter-search"
+    ],
+    "domain": "ai",
+    "createdAt": "2016-10-25T19:38:30Z",
+    "pushedAt": "2026-12-24T12:14:23Z"
+  },
+  {
+    "full_name": "run-llama/llama_index",
+    "owner": "run-llama",
+    "repo": "llama_index",
+    "description": "LlamaIndex is the document processing platform for AI",
+    "language": "Python",
+    "stars": 53376,
+    "tags": [
+      "agents",
+      "application",
+      "data",
+      "fine-tuning",
+      "framework",
+      "llamaindex"
+    ],
+    "domain": "ai",
+    "createdAt": "2022-11-02T04:24:54Z",
+    "pushedAt": "2026-12-22T22:04:05Z"
+  },
+  {
+    "full_name": "scikit-learn/scikit-learn",
+    "owner": "scikit-learn",
+    "repo": "scikit-learn",
+    "description": "scikit-learn: machine learning in Python",
+    "language": "Python",
+    "stars": 68680,
+    "tags": [
+      "data-analysis",
+      "data-science",
+      "machine-learning",
+      "python",
+      "statistics"
+    ],
+    "domain": "ai",
+    "createdAt": "2010-08-17T09:43:38Z",
+    "pushedAt": "2026-12-24T03:45:37Z"
+  },
+  {
+    "full_name": "ultralytics/ultralytics",
+    "owner": "ultralytics",
+    "repo": "ultralytics",
+    "description": "Ultralytics YOLO27, YOLO26, YOLO11, YOLOv8 — object detection, instance segmentation, semantic segmentation, image classification, pose estimation, object tracking",
+    "language": "Python",
+    "stars": 64519,
+    "tags": [
+      "computer-vision",
+      "deep-learning",
+      "image-classification",
+      "instance-segmentation",
+      "machine-learning",
+      "object-detection"
+    ],
+    "domain": "ai",
+    "createdAt": "2022-09-11T16:39:45Z",
+    "pushedAt": "2026-12-24T13:59:59Z"
+  },
+  {
+    "full_name": "unslothai/unsloth",
+    "owner": "unslothai",
+    "repo": "unsloth",
+    "description": "Run and train LLMs and diffusion models locally. Supports GGUF, MLX, Qwen4, DeepSeek-V4.1, Gemma 4, FLUX and more.",
+    "language": "Python",
+    "stars": 85100,
+    "tags": [
+      "agent",
+      "ai",
+      "chatgpt",
+      "deepseek",
+      "fine-tuning",
+      "gemma"
+    ],
+    "domain": "ai",
+    "createdAt": "2023-11-29T16:50:09Z",
+    "pushedAt": "2026-12-24T14:10:24Z"
+  },
+  {
+    "full_name": "vllm-project/vllm",
+    "owner": "vllm-project",
+    "repo": "vllm",
+    "description": "A high-throughput and memory-efficient inference and serving engine for LLMs",
+    "language": "Python",
+    "stars": 99518,
+    "tags": [
+      "amd",
+      "blackwell",
+      "cuda",
+      "deepseek",
+      "deepseek-v3",
+      "gpt"
+    ],
+    "domain": "ai",
+    "createdAt": "2023-02-09T11:23:20Z",
+    "pushedAt": "2026-12-24T13:54:02Z"
+  },
+  {
+    "full_name": "django/django",
+    "owner": "django",
+    "repo": "django",
+    "description": "The Web framework for perfectionists with deadlines.",
+    "language": "Python",
+    "stars": 90227,
+    "tags": [
+      "apps",
+      "django",
+      "framework",
+      "models",
+      "orm",
+      "python"
+    ],
+    "domain": "backend",
+    "createdAt": "2012-04-28T02:47:18Z",
+    "pushedAt": "2026-12-22T17:43:38Z"
+  },
+  {
+    "full_name": "encode/uvicorn",
+    "owner": "encode",
+    "repo": "uvicorn",
+    "description": "An ASGI web server, for Python. 🦄",
+    "language": "Python",
+    "stars": 11232,
+    "tags": [
+      "asgi",
+      "asyncio",
+      "http",
+      "http-server",
+      "python"
+    ],
+    "domain": "backend",
+    "createdAt": "2017-05-31T13:13:43Z",
+    "pushedAt": "2026-12-23T10:40:34Z"
+  },
+  {
+    "full_name": "envoyproxy/envoy",
+    "owner": "envoyproxy",
+    "repo": "envoy",
+    "description": "Cloud-native high-performance edge/middle/service proxy",
+    "language": "C++",
+    "stars": 29453,
+    "tags": [
+      "cars",
+      "cats",
+      "cats-over-dogs",
+      "cncf",
+      "corgis",
+      "more-cats"
+    ],
+    "domain": "backend",
+    "createdAt": "2016-08-08T15:07:24Z",
+    "pushedAt": "2026-12-24T09:39:49Z"
+  },
+  {
+    "full_name": "expressjs/express",
+    "owner": "expressjs",
+    "repo": "express",
+    "description": "Fast, unopinionated, minimalist web framework for node.",
+    "language": "JavaScript",
+    "stars": 69818,
+    "tags": [
+      "express",
+      "javascript",
+      "nodejs",
+      "server"
+    ],
+    "domain": "backend",
+    "createdAt": "2009-06-26T18:56:01Z",
+    "pushedAt": "2026-12-01T10:19:48Z"
+  },
+  {
+    "full_name": "fastify/fastify",
+    "owner": "fastify",
+    "repo": "fastify",
+    "description": "Fast and low overhead web framework, for Node.js",
+    "language": "JavaScript",
+    "stars": 37562,
+    "tags": [
+      "fastify",
+      "fastify-core",
+      "hacktoberfest",
+      "nodejs",
+      "performance",
+      "speed"
+    ],
+    "domain": "backend",
+    "createdAt": "2016-09-28T19:10:14Z",
+    "pushedAt": "2026-12-23T12:56:46Z"
+  },
+  {
+    "full_name": "gin-gonic/gin",
+    "owner": "gin-gonic",
+    "repo": "gin",
+    "description": "Gin is a high-performance HTTP web framework written in Go. It provides a Martini-like API but with significantly better performance—up to 40 times faster—thanks to httprouter. Gin is designed for building REST APIs, web applications, and microservices.",
+    "language": "Go",
+    "stars": 89835,
+    "tags": [
+      "framework",
+      "gin",
+      "go",
+      "middleware",
+      "performance",
+      "router"
+    ],
+    "domain": "backend",
+    "createdAt": "2014-06-16T23:57:25Z",
+    "pushedAt": "2026-12-24T10:40:42Z"
+  },
+  {
+    "full_name": "gofiber/fiber",
+    "owner": "gofiber",
+    "repo": "fiber",
+    "description": "⚡️ Express inspired web framework written in Go",
+    "language": "Go",
+    "stars": 41188,
+    "tags": [
+      "express",
+      "expressjs",
+      "fast",
+      "fiber",
+      "flexible",
+      "framework"
+    ],
+    "domain": "backend",
+    "createdAt": "2020-01-16T03:59:20Z",
+    "pushedAt": "2026-12-24T12:51:50Z"
+  },
+  {
+    "full_name": "grpc/grpc",
+    "owner": "grpc",
+    "repo": "grpc",
+    "description": "C++ based gRPC (C++, Python, Ruby, Objective-C, PHP, C#)",
+    "language": "C++",
+    "stars": 45552,
+    "tags": [],
+    "domain": "backend",
+    "createdAt": "2014-12-08T18:58:53Z",
+    "pushedAt": "2026-12-24T13:07:36Z"
+  },
+  {
+    "full_name": "honojs/hono",
+    "owner": "honojs",
+    "repo": "hono",
+    "description": "Web framework built on Web Standards",
+    "language": "TypeScript",
+    "stars": 33610,
+    "tags": [
+      "aws-lambda",
+      "bun",
+      "cloudflare",
+      "cloudflare-workers",
+      "deno",
+      "npm"
+    ],
+    "domain": "backend",
+    "createdAt": "2021-12-14T20:05:30Z",
+    "pushedAt": "2026-12-24T13:04:30Z"
+  },
+  {
+    "full_name": "laravel/laravel",
+    "owner": "laravel",
+    "repo": "laravel",
+    "description": "Laravel is a web application framework with expressive, elegant syntax. We’ve already laid the foundation for your next big idea — freeing you to create without sweating the small things.",
+    "language": "Blade",
+    "stars": 85630,
+    "tags": [
+      "framework",
+      "laravel",
+      "php"
+    ],
+    "domain": "backend",
+    "createdAt": "2011-06-08T03:06:08Z",
+    "pushedAt": "2026-12-22T12:43:33Z"
+  },
+  {
+    "full_name": "nestjs/nest",
+    "owner": "nestjs",
+    "repo": "nest",
+    "description": "A progressive TypeScript framework for Node.js backends: from a small API in one file to efficient, scalable, enterprise-grade systems 🚀",
+    "language": "TypeScript",
+    "stars": 77409,
+    "tags": [
+      "framework",
+      "hacktoberfest",
+      "javascript",
+      "javascript-framework",
+      "microservices",
+      "nest"
+    ],
+    "domain": "backend",
+    "createdAt": "2017-02-04T20:12:52Z",
+    "pushedAt": "2026-12-24T08:47:38Z"
+  },
+  {
+    "full_name": "pallets/flask",
+    "owner": "pallets",
+    "repo": "flask",
+    "description": "The Python micro framework for building web applications.",
+    "language": "Python",
+    "stars": 73645,
+    "tags": [
+      "flask",
+      "jinja",
+      "pallets",
+      "python",
+      "web-framework",
+      "werkzeug"
+    ],
+    "domain": "backend",
+    "createdAt": "2010-04-06T11:11:59Z",
+    "pushedAt": "2026-10-30T15:05:22Z"
+  },
+  {
+    "full_name": "psf/requests",
+    "owner": "psf",
+    "repo": "requests",
+    "description": "A simple, yet elegant, HTTP library.",
+    "language": "Python",
+    "stars": 54981,
+    "tags": [
+      "client",
+      "cookies",
+      "forhumans",
+      "http",
+      "humans",
+      "python"
+    ],
+    "domain": "backend",
+    "createdAt": "2011-02-13T18:38:17Z",
+    "pushedAt": "2026-12-07T16:54:11Z"
+  },
+  {
+    "full_name": "quarkusio/quarkus",
+    "owner": "quarkusio",
+    "repo": "quarkus",
+    "description": "Quarkus: Supersonic Subatomic Java. ",
+    "language": "Java",
+    "stars": 16059,
+    "tags": [
+      "cloud-native",
+      "hacktoberfest",
+      "java",
+      "kubernetes",
+      "reactive"
+    ],
+    "domain": "backend",
+    "createdAt": "2018-07-06T00:44:20Z",
+    "pushedAt": "2026-12-24T09:26:58Z"
+  },
+  {
+    "full_name": "rails/rails",
+    "owner": "rails",
+    "repo": "rails",
+    "description": "Ruby on Rails",
+    "language": "Ruby",
+    "stars": 59190,
+    "tags": [
+      "activejob",
+      "activerecord",
+      "framework",
+      "html",
+      "mvc",
+      "rails"
+    ],
+    "domain": "backend",
+    "createdAt": "2008-04-11T02:19:47Z",
+    "pushedAt": "2026-12-24T11:56:43Z"
+  },
+  {
+    "full_name": "spring-projects/spring-boot",
+    "owner": "spring-projects",
+    "repo": "spring-boot",
+    "description": "Spring Boot helps you to create Spring-powered, production-grade applications and services with absolute minimum fuss.",
+    "language": "Java",
+    "stars": 82066,
+    "tags": [
+      "framework",
+      "java",
+      "spring",
+      "spring-boot"
+    ],
+    "domain": "backend",
+    "createdAt": "2012-10-19T15:02:57Z",
+    "pushedAt": "2026-12-22T19:52:15Z"
+  },
+  {
+    "full_name": "symfony/symfony",
+    "owner": "symfony",
+    "repo": "symfony",
+    "description": "The Symfony PHP framework",
+    "language": "PHP",
+    "stars": 31510,
+    "tags": [
+      "bundle",
+      "framework",
+      "hacktoberfest",
+      "php",
+      "php-framework",
+      "symfony"
+    ],
+    "domain": "backend",
+    "createdAt": "2010-01-04T14:21:21Z",
+    "pushedAt": "2026-12-24T13:44:53Z"
+  },
+  {
+    "full_name": "tokio-rs/tokio",
+    "owner": "tokio-rs",
+    "repo": "tokio",
+    "description": "A runtime for writing reliable asynchronous applications with Rust. Provides I/O, networking, scheduling, timers, ...",
+    "language": "Rust",
+    "stars": 34208,
+    "tags": [
+      "asynchronous",
+      "networking",
+      "rust"
+    ],
+    "domain": "backend",
+    "createdAt": "2016-09-09T22:31:36Z",
+    "pushedAt": "2026-12-24T12:26:55Z"
+  },
+  {
+    "full_name": "apache/doris",
+    "owner": "apache",
+    "repo": "doris",
+    "description": "Apache Doris is a real-time analytics and hybrid search database for AI agents.",
+    "language": "Java",
+    "stars": 16346,
+    "tags": [
+      "agent",
+      "ai",
+      "bigquery",
+      "database",
+      "delta-lake",
+      "hudi"
+    ],
+    "domain": "database",
+    "createdAt": "2017-08-10T12:13:30Z",
+    "pushedAt": "2026-12-24T13:47:43Z"
+  },
+  {
+    "full_name": "ClickHouse/ClickHouse",
+    "owner": "ClickHouse",
+    "repo": "ClickHouse",
+    "description": "ClickHouse® is a real-time analytics database management system",
+    "language": "C++",
+    "stars": 51760,
+    "tags": [
+      "ai",
+      "analytics",
+      "big-data",
+      "clickhouse",
+      "cloud-native",
+      "cpp"
+    ],
+    "domain": "database",
+    "createdAt": "2016-06-02T08:28:18Z",
+    "pushedAt": "2026-12-24T14:06:53Z"
+  },
+  {
+    "full_name": "cockroachdb/cockroach",
+    "owner": "cockroachdb",
+    "repo": "cockroach",
+    "description": "CockroachDB — the cloud native, distributed SQL database designed for high availability, effortless scale, and control over data placement.",
+    "language": "Go",
+    "stars": 32745,
+    "tags": [
+      "cockroachdb",
+      "database",
+      "distributed-database",
+      "go",
+      "hacktoberfest",
+      "sql"
+    ],
+    "domain": "database",
+    "createdAt": "2014-02-06T00:18:47Z",
+    "pushedAt": "2026-12-17T19:10:53Z"
+  },
+  {
+    "full_name": "dragonflydb/dragonfly",
+    "owner": "dragonflydb",
+    "repo": "dragonfly",
+    "description": "A modern replacement for Redis and Memcached",
+    "language": "C++",
+    "stars": 32095,
+    "tags": [
+      "cache",
+      "cpp",
+      "database",
+      "fibers",
+      "in-memory",
+      "in-memory-database"
+    ],
+    "domain": "database",
+    "createdAt": "2021-12-11T10:00:42Z",
+    "pushedAt": "2026-12-24T13:06:58Z"
+  },
+  {
+    "full_name": "duckdb/duckdb",
+    "owner": "duckdb",
+    "repo": "duckdb",
+    "description": "DuckDB is a high-performance analytical database system",
+    "language": "C++",
+    "stars": 44374,
+    "tags": [
+      "analytics",
+      "database",
+      "embedded-database",
+      "olap",
+      "sql"
+    ],
+    "domain": "database",
+    "createdAt": "2018-06-26T15:04:45Z",
+    "pushedAt": "2026-12-24T14:10:21Z"
+  },
+  {
+    "full_name": "elastic/elasticsearch",
+    "owner": "elastic",
+    "repo": "elasticsearch",
+    "description": "Free and Open Source, Distributed, RESTful Search Engine",
+    "language": "Java",
+    "stars": 79567,
+    "tags": [
+      "elasticsearch",
+      "java",
+      "search-engine"
+    ],
+    "domain": "database",
+    "createdAt": "2010-02-08T13:20:56Z",
+    "pushedAt": "2026-12-24T14:10:13Z"
+  },
+  {
+    "full_name": "etcd-io/etcd",
+    "owner": "etcd-io",
+    "repo": "etcd",
+    "description": "Distributed reliable key-value store for the most critical data of a distributed system",
+    "language": "Go",
+    "stars": 52848,
+    "tags": [
+      "cncf",
+      "consensus",
+      "database",
+      "distributed-database",
+      "distributed-systems",
+      "etcd"
+    ],
+    "domain": "database",
+    "createdAt": "2013-07-06T21:57:21Z",
+    "pushedAt": "2026-12-22T17:14:56Z"
+  },
+  {
+    "full_name": "influxdata/influxdb",
+    "owner": "influxdata",
+    "repo": "influxdb",
+    "description": "Scalable datastore for metrics, events, and real-time analytics",
+    "language": "Rust",
+    "stars": 31905,
+    "tags": [
+      "database",
+      "go",
+      "influxdb",
+      "metrics",
+      "monitoring",
+      "react"
+    ],
+    "domain": "database",
+    "createdAt": "2013-09-26T14:31:10Z",
+    "pushedAt": "2026-12-23T05:27:50Z"
+  },
+  {
+    "full_name": "meilisearch/meilisearch",
+    "owner": "meilisearch",
+    "repo": "meilisearch",
+    "description": "A lightning-fast search engine API bringing AI-powered hybrid search to your sites and applications.",
+    "language": "Rust",
+    "stars": 60310,
+    "tags": [
+      "ai",
+      "api",
+      "app-search",
+      "database",
+      "enterprise-search",
+      "faceting"
+    ],
+    "domain": "database",
+    "createdAt": "2018-04-23T11:45:28Z",
+    "pushedAt": "2026-12-23T15:54:22Z"
+  },
+  {
+    "full_name": "minio/minio",
+    "owner": "minio",
+    "repo": "minio",
+    "description": "MinIO is a high-performance, S3 compatible object store, open sourced under GNU AGPLv3 license.",
+    "language": "Go",
+    "stars": 61269,
+    "tags": [
+      "amazon-s3",
+      "cloud",
+      "cloudnative",
+      "cloudstorage",
+      "go",
+      "k8s"
+    ],
+    "domain": "database",
+    "createdAt": "2015-01-14T19:23:58Z",
+    "pushedAt": "2026-04-24T17:54:39Z"
+  },
+  {
+    "full_name": "neo4j/neo4j",
+    "owner": "neo4j",
+    "repo": "neo4j",
+    "description": "Graphs for Everyone",
+    "language": "Java",
+    "stars": 17621,
+    "tags": [
+      "cypher",
+      "database",
+      "graph",
+      "graph-database",
+      "graphdb",
+      "neo4j"
+    ],
+    "domain": "database",
+    "createdAt": "2012-11-12T08:46:15Z",
+    "pushedAt": "2026-12-10T11:50:24Z"
+  },
+  {
+    "full_name": "pingcap/tidb",
+    "owner": "pingcap",
+    "repo": "tidb",
+    "description": "TiDB is built for agentic workloads that grow unpredictably, with ACID guarantees and native support for transactions, analytics, and vector search. No data silos. No noisy neighbors. No infrastructure ceiling.",
+    "language": "Go",
+    "stars": 40889,
+    "tags": [
+      "agent",
+      "agent-context",
+      "agent-memory",
+      "agentic",
+      "ai",
+      "cloud-native"
+    ],
+    "domain": "database",
+    "createdAt": "2015-09-06T04:01:52Z",
+    "pushedAt": "2026-12-24T13:37:44Z"
+  },
+  {
+    "full_name": "redis/redis",
+    "owner": "redis",
+    "repo": "redis",
+    "description": "For developers, who are building real-time data-driven applications, Redis is the preferred, fastest, and most feature-rich cache, data structure server, and document and vector query engine.",
+    "language": "C",
+    "stars": 78030,
+    "tags": [
+      "cache",
+      "caching",
+      "database",
+      "distributed-systems",
+      "in-memory",
+      "in-memory-database"
+    ],
+    "domain": "database",
+    "createdAt": "2009-03-21T22:32:25Z",
+    "pushedAt": "2026-12-24T10:56:45Z"
+  },
+  {
+    "full_name": "StarRocks/starrocks",
+    "owner": "StarRocks",
+    "repo": "starrocks",
+    "description": "The world's fastest open query engine for sub-second analytics both on and off the data lakehouse. With the flexibility to support nearly any scenario, StarRocks provides best-in-class performance for multi-dimensional analytics, real-time analytics, and ad-hoc queries. A Linux Foundation project.",
+    "language": "Java",
+    "stars": 12374,
+    "tags": [
+      "analytics",
+      "big-data",
+      "cloudnative",
+      "database",
+      "datalake",
+      "delta-lake"
+    ],
+    "domain": "database",
+    "createdAt": "2021-09-04T02:29:35Z",
+    "pushedAt": "2026-12-24T14:11:44Z"
+  },
+  {
+    "full_name": "timescale/timescaledb",
+    "owner": "timescale",
+    "repo": "timescaledb",
+    "description": "A time-series database for high-performance real-time analytics packaged as a Postgres extension",
+    "language": "C",
+    "stars": 24005,
+    "tags": [
+      "analytics",
+      "database",
+      "financial-analysis",
+      "historian",
+      "iot",
+      "postgres"
+    ],
+    "domain": "database",
+    "createdAt": "2017-03-07T20:03:41Z",
+    "pushedAt": "2026-12-23T22:44:23Z"
+  },
+  {
+    "full_name": "typesense/typesense",
+    "owner": "typesense",
+    "repo": "typesense",
+    "description": "Open Source alternative to Algolia + Pinecone and an Easier-to-Use alternative to ElasticSearch ⚡ 🔍 ✨ Fast, typo tolerant, in-memory fuzzy Search Engine for building delightful search experiences",
+    "language": "C++",
+    "stars": 27287,
+    "tags": [
+      "algolia",
+      "datastore",
+      "elasticsearch",
+      "enterprise-search",
+      "faceting",
+      "full-text-search"
+    ],
+    "domain": "database",
+    "createdAt": "2017-01-18T08:01:47Z",
+    "pushedAt": "2026-12-14T14:01:39Z"
+  },
+  {
+    "full_name": "vitessio/vitess",
+    "owner": "vitessio",
+    "repo": "vitess",
+    "description": "Vitess is a database clustering system for horizontal scaling of MySQL.",
+    "language": "Go",
+    "stars": 21461,
+    "tags": [
+      "cncf",
+      "database-cluster",
+      "kubernetes",
+      "mysql",
+      "shard",
+      "vitess"
+    ],
+    "domain": "database",
+    "createdAt": "2013-06-27T21:20:28Z",
+    "pushedAt": "2026-12-24T12:02:53Z"
+  },
+  {
+    "full_name": "ansible/ansible",
+    "owner": "ansible",
+    "repo": "ansible",
+    "description": "Ansible is a radically simple IT automation platform that makes your applications and systems easier to deploy and maintain. Automate everything from code deployment to network configuration to cloud management, in a language that approaches plain English, using SSH, with no agents to install on remote systems. https://docs.ansible.com.",
+    "language": "Python",
+    "stars": 72000,
+    "tags": [
+      "ansible",
+      "python"
+    ],
+    "domain": "devops",
+    "createdAt": "2012-03-06T14:58:02Z",
+    "pushedAt": "2026-12-23T16:45:55Z"
+  },
+  {
+    "full_name": "aquasecurity/trivy",
+    "owner": "aquasecurity",
+    "repo": "trivy",
+    "description": "Find vulnerabilities, misconfigurations, secrets, SBOM in containers, Kubernetes, code repositories, clouds and more",
+    "language": "Go",
+    "stars": 41351,
+    "tags": [
+      "containers",
+      "devsecops",
+      "docker",
+      "go",
+      "golang",
+      "hacktoberfest"
+    ],
+    "domain": "devops",
+    "createdAt": "2019-04-11T01:01:07Z",
+    "pushedAt": "2026-12-24T10:55:11Z"
+  },
+  {
+    "full_name": "argoproj/argo-cd",
+    "owner": "argoproj",
+    "repo": "argo-cd",
+    "description": "Declarative Continuous Deployment for Kubernetes",
+    "language": "Go",
+    "stars": 24916,
+    "tags": [
+      "argo",
+      "argo-cd",
+      "cd",
+      "ci-cd",
+      "cicd",
+      "continuous-delivery"
+    ],
+    "domain": "devops",
+    "createdAt": "2018-02-09T11:12:01Z",
+    "pushedAt": "2026-12-24T13:10:52Z"
+  },
+  {
+    "full_name": "caddyserver/caddy",
+    "owner": "caddyserver",
+    "repo": "caddy",
+    "description": "Fast and extensible multi-platform HTTP/1-2-3 web server with automatic HTTPS",
+    "language": "Go",
+    "stars": 80432,
+    "tags": [
+      "acme",
+      "automatic-https",
+      "caddy",
+      "caddyfile",
+      "go",
+      "golang"
+    ],
+    "domain": "devops",
+    "createdAt": "2015-01-13T19:45:03Z",
+    "pushedAt": "2026-12-24T13:40:14Z"
+  },
+  {
+    "full_name": "containerd/containerd",
+    "owner": "containerd",
+    "repo": "containerd",
+    "description": "An open and reliable container runtime",
+    "language": "Go",
+    "stars": 21656,
+    "tags": [
+      "cncf",
+      "containerd",
+      "containers",
+      "cri",
+      "docker",
+      "hacktoberfest"
+    ],
+    "domain": "devops",
+    "createdAt": "2015-11-13T00:27:43Z",
+    "pushedAt": "2026-12-24T03:06:38Z"
+  },
+  {
+    "full_name": "docker/compose",
+    "owner": "docker",
+    "repo": "compose",
+    "description": "Define and run multi-container applications with Docker",
+    "language": "Go",
+    "stars": 39406,
+    "tags": [
+      "docker",
+      "docker-compose",
+      "go",
+      "golang",
+      "orchestration"
+    ],
+    "domain": "devops",
+    "createdAt": "2013-12-09T11:40:58Z",
+    "pushedAt": "2026-12-24T09:07:37Z"
+  },
+  {
+    "full_name": "grafana/grafana",
+    "owner": "grafana",
+    "repo": "grafana",
+    "description": "The open and composable observability and data visualization platform. Visualize metrics, logs, and traces from multiple sources like Prometheus, Loki, Elasticsearch, InfluxDB, Postgres and many more. ",
+    "language": "Go",
+    "stars": 78559,
+    "tags": [
+      "alerting",
+      "analytics",
+      "business-intelligence",
+      "dashboard",
+      "data-visualization",
+      "elasticsearch"
+    ],
+    "domain": "devops",
+    "createdAt": "2013-12-11T15:59:56Z",
+    "pushedAt": "2026-12-24T13:44:04Z"
+  },
+  {
+    "full_name": "hashicorp/terraform",
+    "owner": "hashicorp",
+    "repo": "terraform",
+    "description": "Terraform enables you to safely and predictably create, change, and improve infrastructure. It is a source-available tool that codifies APIs into declarative configuration files that can be shared amongst team members, treated as code, edited, reviewed, and versioned.",
+    "language": "Go",
+    "stars": 50601,
+    "tags": [
+      "cloud",
+      "cloud-management",
+      "graph",
+      "infrastructure-as-code",
+      "terraform"
+    ],
+    "domain": "devops",
+    "createdAt": "2014-03-13T22:25:48Z",
+    "pushedAt": "2026-12-23T18:10:09Z"
+  },
+  {
+    "full_name": "hashicorp/vault",
+    "owner": "hashicorp",
+    "repo": "vault",
+    "description": "A tool for secrets management, encryption as a service, and privileged access management",
+    "language": "Go",
+    "stars": 36711,
+    "tags": [
+      "go",
+      "secrets",
+      "vault"
+    ],
+    "domain": "devops",
+    "createdAt": "2015-02-25T00:15:59Z",
+    "pushedAt": "2026-12-21T21:05:55Z"
+  },
+  {
+    "full_name": "helm/helm",
+    "owner": "helm",
+    "repo": "helm",
+    "description": "The Kubernetes Package Manager",
+    "language": "Go",
+    "stars": 30829,
+    "tags": [
+      "chart",
+      "charts",
+      "cncf",
+      "helm",
+      "kubernetes"
+    ],
+    "domain": "devops",
+    "createdAt": "2015-10-06T01:07:32Z",
+    "pushedAt": "2026-12-23T21:34:02Z"
+  },
+  {
+    "full_name": "istio/istio",
+    "owner": "istio",
+    "repo": "istio",
+    "description": "Connect, secure, control, and observe services.",
+    "language": "Go",
+    "stars": 38636,
+    "tags": [
+      "api-management",
+      "circuit-breaker",
+      "consul",
+      "enforce-policies",
+      "envoy",
+      "fault-injection"
+    ],
+    "domain": "devops",
+    "createdAt": "2016-11-18T23:57:21Z",
+    "pushedAt": "2026-12-24T11:53:32Z"
+  },
+  {
+    "full_name": "k3s-io/k3s",
+    "owner": "k3s-io",
+    "repo": "k3s",
+    "description": "Lightweight Kubernetes",
+    "language": "Go",
+    "stars": 34801,
+    "tags": [
+      "k8s",
+      "kubernetes"
+    ],
+    "domain": "devops",
+    "createdAt": "2018-05-31T01:37:46Z",
+    "pushedAt": "2026-12-23T20:17:00Z"
+  },
+  {
+    "full_name": "moby/moby",
+    "owner": "moby",
+    "repo": "moby",
+    "description": "The Moby Project - a collaborative project for the container ecosystem to assemble container-based systems",
+    "language": "Go",
+    "stars": 72475,
+    "tags": [
+      "containers",
+      "docker",
+      "go",
+      "golang"
+    ],
+    "domain": "devops",
+    "createdAt": "2013-01-18T18:10:57Z",
+    "pushedAt": "2026-12-24T13:13:19Z"
+  },
+  {
+    "full_name": "NixOS/nix",
+    "owner": "NixOS",
+    "repo": "nix",
+    "description": "Nix, the purely functional package manager",
+    "language": "C++",
+    "stars": 18231,
+    "tags": [
+      "c-plus-plus",
+      "declarative-language",
+      "functional-programming",
+      "nix",
+      "package-manager"
+    ],
+    "domain": "devops",
+    "createdAt": "2012-02-08T10:17:59Z",
+    "pushedAt": "2026-12-23T14:36:07Z"
+  },
+  {
+    "full_name": "open-telemetry/opentelemetry-collector",
+    "owner": "open-telemetry",
+    "repo": "opentelemetry-collector",
+    "description": "OpenTelemetry Collector",
+    "language": "Go",
+    "stars": 7924,
+    "tags": [
+      "metrics",
+      "monitoring",
+      "observability",
+      "open-telemetry",
+      "opentelemetry",
+      "telemetry"
+    ],
+    "domain": "devops",
+    "createdAt": "2019-05-09T19:42:55Z",
+    "pushedAt": "2026-12-23T23:43:38Z"
+  },
+  {
+    "full_name": "prometheus/prometheus",
+    "owner": "prometheus",
+    "repo": "prometheus",
+    "description": "The Prometheus monitoring system and time series database.",
+    "language": "Go",
+    "stars": 68421,
+    "tags": [
+      "alerting",
+      "graphing",
+      "hacktoberfest",
+      "metrics",
+      "monitoring",
+      "prometheus"
+    ],
+    "domain": "devops",
+    "createdAt": "2012-11-24T11:14:12Z",
+    "pushedAt": "2026-12-24T13:51:14Z"
+  },
+  {
+    "full_name": "systemd/systemd",
+    "owner": "systemd",
+    "repo": "systemd",
+    "description": "The systemd System and Service Manager ",
+    "language": "C",
+    "stars": 17170,
+    "tags": [
+      "c",
+      "init",
+      "linux",
+      "services",
+      "system",
+      "systemd"
+    ],
+    "domain": "devops",
+    "createdAt": "2015-03-25T15:27:27Z",
+    "pushedAt": "2026-12-24T14:11:23Z"
+  },
+  {
+    "full_name": "traefik/traefik",
+    "owner": "traefik",
+    "repo": "traefik",
+    "description": "The Cloud Native Application Proxy",
+    "language": "Go",
+    "stars": 66164,
+    "tags": [
+      "consul",
+      "docker",
+      "gateway",
+      "gatewayapi",
+      "go",
+      "golang"
+    ],
+    "domain": "devops",
+    "createdAt": "2015-09-13T19:04:02Z",
+    "pushedAt": "2026-12-24T13:58:05Z"
+  },
+  {
+    "full_name": "element-plus/element-plus",
+    "owner": "element-plus",
+    "repo": "element-plus",
+    "description": "🎉 A Vue.js 3 UI Library made by Element team",
+    "language": "TypeScript",
+    "stars": 27910,
+    "tags": [
+      "component-library",
+      "element-plus",
+      "element-ui",
+      "vue",
+      "vue-components",
+      "vuejs"
+    ],
+    "domain": "frontend",
+    "createdAt": "2020-07-21T06:51:19Z",
+    "pushedAt": "2026-12-24T14:10:28Z"
+  },
+  {
+    "full_name": "emotion-js/emotion",
+    "owner": "emotion-js",
+    "repo": "emotion",
+    "description": "👩‍🎤 CSS-in-JS library designed for high performance style composition",
+    "language": "JavaScript",
+    "stars": 18062,
+    "tags": [
+      "babel-plugin",
+      "css",
+      "css-in-js",
+      "emotion",
+      "react",
+      "reactjs"
+    ],
+    "domain": "frontend",
+    "createdAt": "2017-05-27T04:23:45Z",
+    "pushedAt": "2026-10-23T11:24:31Z"
+  },
+  {
+    "full_name": "facebook/docusaurus",
+    "owner": "facebook",
+    "repo": "docusaurus",
+    "description": "Easy to maintain open source documentation websites.",
+    "language": "TypeScript",
+    "stars": 66998,
+    "tags": [
+      "documentation",
+      "hacktoberfest",
+      "javascript",
+      "open-source",
+      "react",
+      "website"
+    ],
+    "domain": "frontend",
+    "createdAt": "2017-06-20T16:13:53Z",
+    "pushedAt": "2026-12-23T20:31:07Z"
+  },
+  {
+    "full_name": "framer/motion",
+    "owner": "framer",
+    "repo": "motion",
+    "description": "A modern animation library for React and JavaScript",
+    "language": "TypeScript",
+    "stars": 37331,
+    "tags": [
+      "animation",
+      "animation-js",
+      "motion",
+      "react",
+      "reactanimations",
+      "spring"
+    ],
+    "domain": "frontend",
+    "createdAt": "2018-11-16T09:48:38Z",
+    "pushedAt": "2026-12-24T00:40:47Z"
+  },
+  {
+    "full_name": "nuxt/nuxt",
+    "owner": "nuxt",
+    "repo": "nuxt",
+    "description": "The full-stack Vue framework.",
+    "language": "TypeScript",
+    "stars": 61175,
+    "tags": [
+      "csr",
+      "framework",
+      "full-stack",
+      "hacktoberfest",
+      "hybrid",
+      "node"
+    ],
+    "domain": "frontend",
+    "createdAt": "2016-10-26T11:18:47Z",
+    "pushedAt": "2026-12-23T23:37:54Z"
+  },
+  {
+    "full_name": "preactjs/preact",
+    "owner": "preactjs",
+    "repo": "preact",
+    "description": "⚛️ Fast 3kB React alternative with the same modern API. Components & Virtual DOM.",
+    "language": "JavaScript",
+    "stars": 39083,
+    "tags": [
+      "components",
+      "dom",
+      "jsx",
+      "preact",
+      "react",
+      "vdom"
+    ],
+    "domain": "frontend",
+    "createdAt": "2015-09-11T02:40:18Z",
+    "pushedAt": "2026-12-24T10:56:52Z"
+  },
+  {
+    "full_name": "reduxjs/redux-toolkit",
+    "owner": "reduxjs",
+    "repo": "redux-toolkit",
+    "description": "The official, opinionated, batteries-included toolset for efficient Redux development",
+    "language": "TypeScript",
+    "stars": 11246,
+    "tags": [],
+    "domain": "frontend",
+    "createdAt": "2018-03-03T21:21:53Z",
+    "pushedAt": "2026-12-23T02:53:17Z"
+  },
+  {
+    "full_name": "remix-run/react-router",
+    "owner": "remix-run",
+    "repo": "react-router",
+    "description": "Declarative routing for React",
+    "language": "TypeScript",
+    "stars": 56675,
+    "tags": [],
+    "domain": "frontend",
+    "createdAt": "2014-05-16T22:22:51Z",
+    "pushedAt": "2026-12-22T21:49:43Z"
+  },
+  {
+    "full_name": "solidjs/solid",
+    "owner": "solidjs",
+    "repo": "solid",
+    "description": "A declarative, efficient, and flexible JavaScript library for building user interfaces.",
+    "language": "TypeScript",
+    "stars": 37275,
+    "tags": [
+      "declarative",
+      "fine-grained",
+      "javascript",
+      "jsx",
+      "performance",
+      "proxies"
+    ],
+    "domain": "frontend",
+    "createdAt": "2018-04-24T16:36:27Z",
+    "pushedAt": "2026-12-24T11:07:34Z"
+  },
+  {
+    "full_name": "storybookjs/storybook",
+    "owner": "storybookjs",
+    "repo": "storybook",
+    "description": "Storybook is the industry standard workshop for building, documenting, and testing UI components in isolation",
+    "language": "TypeScript",
+    "stars": 92089,
+    "tags": [
+      "angular",
+      "components",
+      "design-systems",
+      "documentation",
+      "html",
+      "javascript"
+    ],
+    "domain": "frontend",
+    "createdAt": "2016-03-18T04:23:44Z",
+    "pushedAt": "2026-12-24T12:15:10Z"
+  },
+  {
+    "full_name": "sveltejs/svelte",
+    "owner": "sveltejs",
+    "repo": "svelte",
+    "description": "web development for the rest of us",
+    "language": "JavaScript",
+    "stars": 90329,
+    "tags": [
+      "compiler",
+      "template",
+      "ui"
+    ],
+    "domain": "frontend",
+    "createdAt": "2016-11-20T18:13:05Z",
+    "pushedAt": "2026-12-23T23:49:07Z"
+  },
+  {
+    "full_name": "tailwindlabs/tailwindcss",
+    "owner": "tailwindlabs",
+    "repo": "tailwindcss",
+    "description": "A utility-first CSS framework for rapid UI development.",
+    "language": "TypeScript",
+    "stars": 99188,
+    "tags": [
+      "css",
+      "css-framework",
+      "functional-css",
+      "postcss",
+      "responsive",
+      "tailwindcss"
+    ],
+    "domain": "frontend",
+    "createdAt": "2017-10-06T14:59:14Z",
+    "pushedAt": "2026-12-09T17:44:28Z"
+  },
+  {
+    "full_name": "TanStack/query",
+    "owner": "TanStack",
+    "repo": "query",
+    "description": "🤖 Powerful asynchronous state management, server-state utilities and data fetching for the web. TS/JS, React Query, Solid Query, Svelte Query and Vue Query.",
+    "language": "TypeScript",
+    "stars": 50838,
+    "tags": [
+      "async",
+      "cache",
+      "data",
+      "fetch",
+      "graphql",
+      "hooks"
+    ],
+    "domain": "frontend",
+    "createdAt": "2019-09-10T19:23:58Z",
+    "pushedAt": "2026-12-23T15:11:38Z"
+  },
+  {
+    "full_name": "unocss/unocss",
+    "owner": "unocss",
+    "repo": "unocss",
+    "description": "The instant on-demand atomic CSS engine.",
+    "language": "TypeScript",
+    "stars": 18991,
+    "tags": [
+      "atomic-css",
+      "engine",
+      "unocss",
+      "vite-plugin",
+      "windicss"
+    ],
+    "domain": "frontend",
+    "createdAt": "2021-09-30T17:06:46Z",
+    "pushedAt": "2026-12-24T06:16:20Z"
+  },
+  {
+    "full_name": "vitejs/vite",
+    "owner": "vitejs",
+    "repo": "vite",
+    "description": "Next generation frontend tooling. It's fast!",
+    "language": "TypeScript",
+    "stars": 85004,
+    "tags": [
+      "build-tool",
+      "dev-server",
+      "frontend",
+      "hmr",
+      "vite"
+    ],
+    "domain": "frontend",
+    "createdAt": "2020-04-21T05:03:57Z",
+    "pushedAt": "2026-12-24T11:07:08Z"
+  },
+  {
+    "full_name": "vuejs/core",
+    "owner": "vuejs",
+    "repo": "core",
+    "description": "🖖 Vue.js is a progressive, incrementally-adoptable JavaScript framework for building UI on the web.",
+    "language": "TypeScript",
+    "stars": 55408,
+    "tags": [],
+    "domain": "frontend",
+    "createdAt": "2018-06-12T13:49:36Z",
+    "pushedAt": "2026-12-24T14:01:44Z"
+  },
+  {
+    "full_name": "vuejs/pinia",
+    "owner": "vuejs",
+    "repo": "pinia",
+    "description": "🍍 Intuitive, type safe, light and flexible Store for Vue using the composition api with DevTools support",
+    "language": "TypeScript",
+    "stars": 14793,
+    "tags": [
+      "composition-api",
+      "ssr",
+      "store",
+      "vue",
+      "vuex"
+    ],
+    "domain": "frontend",
+    "createdAt": "2019-11-18T21:05:01Z",
+    "pushedAt": "2026-12-18T14:52:07Z"
+  },
+  {
+    "full_name": "withastro/astro",
+    "owner": "withastro",
+    "repo": "astro",
+    "description": "The web framework for content-driven websites.",
+    "language": "TypeScript",
+    "stars": 64860,
+    "tags": [
+      "astro",
+      "blog",
+      "browser",
+      "components",
+      "hybrid",
+      "islands"
+    ],
+    "domain": "frontend",
+    "createdAt": "2021-03-15T17:19:47Z",
+    "pushedAt": "2026-12-24T13:07:17Z"
+  },
+  {
+    "full_name": "azl397985856/leetcode",
+    "owner": "azl397985856",
+    "repo": "leetcode",
+    "description": "LeetCode Solutions: A Record of My Problem Solving Journey.( leetcode题解，记录自己的leetcode解题之路。)",
+    "language": "JavaScript",
+    "stars": 55693,
+    "tags": [
+      "algo",
+      "algorithm",
+      "algorithms",
+      "algorithms-datastructures",
+      "computer-science",
+      "cpp"
+    ],
+    "domain": "learning",
+    "createdAt": "2018-03-30T09:13:51Z",
+    "pushedAt": "2026-12-13T04:03:44Z"
+  },
+  {
+    "full_name": "dair-ai/Prompt-Engineering-Guide",
+    "owner": "dair-ai",
+    "repo": "Prompt-Engineering-Guide",
+    "description": "🐙 Guides, papers, lessons, notebooks and resources for prompt engineering, context engineering, RAG, and AI Agents.",
+    "language": "MDX",
+    "stars": 80997,
+    "tags": [
+      "agent",
+      "agents",
+      "ai-agents",
+      "chatgpt",
+      "deep-learning",
+      "generative-ai"
+    ],
+    "domain": "learning",
+    "createdAt": "2022-12-16T16:04:50Z",
+    "pushedAt": "2026-03-11T20:09:13Z"
+  },
+  {
+    "full_name": "DataTalksClub/data-engineering-zoomcamp",
+    "owner": "DataTalksClub",
+    "repo": "data-engineering-zoomcamp",
+    "description": "Data Engineering Zoomcamp is a free 12-week course on building production-ready data pipelines. Join the course here 👇🏼",
+    "language": "Jupyter Notebook",
+    "stars": 47588,
+    "tags": [
+      "course",
+      "data-engineering",
+      "dbt",
+      "docker",
+      "free",
+      "kafka"
+    ],
+    "domain": "learning",
+    "createdAt": "2021-10-21T09:32:50Z",
+    "pushedAt": "2026-12-17T20:27:01Z"
+  },
+  {
+    "full_name": "DataTalksClub/mlops-zoomcamp",
+    "owner": "DataTalksClub",
+    "repo": "mlops-zoomcamp",
+    "description": "Free MLOps course from DataTalks.Club. Register here 👇🏼 to get notified about the next cohort",
+    "language": "Jupyter Notebook",
+    "stars": 15686,
+    "tags": [
+      "machine-learning",
+      "mlops",
+      "model-deployment",
+      "model-monitoring",
+      "workflow-orchestration"
+    ],
+    "domain": "learning",
+    "createdAt": "2021-10-21T09:35:28Z",
+    "pushedAt": "2026-12-09T23:44:56Z"
+  },
+  {
+    "full_name": "halfrost/LeetCode-Go",
+    "owner": "halfrost",
+    "repo": "LeetCode-Go",
+    "description": "✅ Solutions to LeetCode by Go, 100% test coverage, runtime beats 100% | LeetCode 题解",
+    "language": "Go",
+    "stars": 33789,
+    "tags": [
+      "acm-icpc",
+      "algorithm",
+      "algorithm-competitions",
+      "algorithms",
+      "algorithms-and-data-structures",
+      "coding-interviews"
+    ],
+    "domain": "learning",
+    "createdAt": "2017-07-18T00:06:14Z",
+    "pushedAt": "2026-10-12T15:45:11Z"
+  },
+  {
+    "full_name": "karpathy/nanoGPT",
+    "owner": "karpathy",
+    "repo": "nanoGPT",
+    "description": "The simplest, fastest repository for training/finetuning medium-sized GPTs.",
+    "language": "Python",
+    "stars": 65878,
+    "tags": [],
+    "domain": "learning",
+    "createdAt": "2022-12-28T00:51:12Z",
+    "pushedAt": "2025-11-12T19:52:34Z"
+  },
+  {
+    "full_name": "microsoft/AI-For-Beginners",
+    "owner": "microsoft",
+    "repo": "AI-For-Beginners",
+    "description": "12 Weeks, 24 Lessons, AI for All!",
+    "language": "Jupyter Notebook",
+    "stars": 72184,
+    "tags": [
+      "ai",
+      "artificial-intelligence",
+      "cnn",
+      "computer-vision",
+      "deep-learning",
+      "gan"
+    ],
+    "domain": "learning",
+    "createdAt": "2021-03-03T16:27:36Z",
+    "pushedAt": "2026-12-23T20:18:22Z"
+  },
+  {
+    "full_name": "microsoft/ML-For-Beginners",
+    "owner": "microsoft",
+    "repo": "ML-For-Beginners",
+    "description": "12 weeks, 26 lessons, 52 quizzes, classic Machine Learning for all",
+    "language": "Jupyter Notebook",
+    "stars": 92983,
+    "tags": [
+      "data-science",
+      "education",
+      "machine-learning",
+      "machine-learning-algorithms",
+      "machinelearning",
+      "machinelearning-python"
+    ],
+    "domain": "learning",
+    "createdAt": "2021-03-03T01:34:05Z",
+    "pushedAt": "2026-12-23T02:36:30Z"
+  },
+  {
+    "full_name": "rasbt/LLMs-from-scratch",
+    "owner": "rasbt",
+    "repo": "LLMs-from-scratch",
+    "description": "Implement a ChatGPT-like LLM in PyTorch from scratch, step by step",
+    "language": "Jupyter Notebook",
+    "stars": 110457,
+    "tags": [
+      "ai",
+      "artificial-intelligence",
+      "attention-mechanism",
+      "deep-learning",
+      "finetuning",
+      "from-scratch"
+    ],
+    "domain": "learning",
+    "createdAt": "2023-07-23T18:15:57Z",
+    "pushedAt": "2026-12-17T03:22:48Z"
+  },
+  {
+    "full_name": "ruanyf/weekly",
+    "owner": "ruanyf",
+    "repo": "weekly",
+    "description": "科技爱好者周刊，每周五发布",
+    "language": null,
+    "stars": 111168,
+    "tags": [],
+    "domain": "learning",
+    "createdAt": "2018-10-13T12:36:07Z",
+    "pushedAt": "2026-12-21T09:29:08Z"
+  },
+  {
+    "full_name": "TheAlgorithms/C-Plus-Plus",
+    "owner": "TheAlgorithms",
+    "repo": "C-Plus-Plus",
+    "description": "Collection of various algorithms in mathematics, machine learning, computer science and physics implemented in C++ for educational purposes.",
+    "language": "C++",
+    "stars": 34993,
+    "tags": [
+      "algorithm",
+      "algorithm-competitions",
+      "algorithms-implemented",
+      "artificial-intelligence-algorithms",
+      "computer-science",
+      "cpp"
+    ],
+    "domain": "learning",
+    "createdAt": "2016-07-16T10:19:45Z",
+    "pushedAt": "2026-12-19T14:01:37Z"
+  },
+  {
+    "full_name": "TheAlgorithms/Go",
+    "owner": "TheAlgorithms",
+    "repo": "Go",
+    "description": "Algorithms and Data Structures implemented in Go for beginners, following best practices.",
+    "language": "Go",
+    "stars": 18306,
+    "tags": [
+      "algorithms",
+      "algorithms-implemented",
+      "community-driven",
+      "data-structures",
+      "datastructures",
+      "hacktoberfest"
+    ],
+    "domain": "learning",
+    "createdAt": "2016-08-20T16:32:12Z",
+    "pushedAt": "2026-12-08T22:06:56Z"
+  },
+  {
+    "full_name": "TheAlgorithms/Java",
+    "owner": "TheAlgorithms",
+    "repo": "Java",
+    "description": "All Algorithms implemented in Java",
+    "language": "Java",
+    "stars": 67645,
+    "tags": [
+      "algorithm",
+      "algorithm-challenges",
+      "algorithms",
+      "algorithms-datastructures",
+      "data-structures",
+      "hacktoberfest"
+    ],
+    "domain": "learning",
+    "createdAt": "2016-07-16T10:21:02Z",
+    "pushedAt": "2026-12-23T20:32:04Z"
+  },
+  {
+    "full_name": "airbnb/lottie-android",
+    "owner": "airbnb",
+    "repo": "lottie-android",
+    "description": "Render After Effects animations natively on Android and iOS, Web, and React Native",
+    "language": "Java",
+    "stars": 35814,
+    "tags": [
+      "after-effects",
+      "airbnb",
+      "android",
+      "animation",
+      "lottie"
+    ],
+    "domain": "mobile",
+    "createdAt": "2016-10-06T22:42:42Z",
+    "pushedAt": "2026-02-15T22:03:57Z"
+  },
+  {
+    "full_name": "Alamofire/Alamofire",
+    "owner": "Alamofire",
+    "repo": "Alamofire",
+    "description": "Elegant HTTP Networking in Swift",
+    "language": "Swift",
+    "stars": 42394,
+    "tags": [
+      "alamofire",
+      "carthage",
+      "certificate-pinning",
+      "cocoapods",
+      "httpurlresponse",
+      "networking"
+    ],
+    "domain": "mobile",
+    "createdAt": "2014-07-31T05:56:19Z",
+    "pushedAt": "2026-12-06T08:06:17Z"
+  },
+  {
+    "full_name": "android/nowinandroid",
+    "owner": "android",
+    "repo": "nowinandroid",
+    "description": "A fully functional Android app built entirely with Kotlin and Jetpack Compose",
+    "language": "Kotlin",
+    "stars": 22233,
+    "tags": [
+      "android",
+      "jetpack-compose",
+      "kotlin",
+      "sample"
+    ],
+    "domain": "mobile",
+    "createdAt": "2022-04-19T20:40:24Z",
+    "pushedAt": "2026-12-24T10:56:05Z"
+  },
+  {
+    "full_name": "expo/expo",
+    "owner": "expo",
+    "repo": "expo",
+    "description": "An open-source framework for making universal native apps with React. Expo runs on Android, iOS, and the web.",
+    "language": "TypeScript",
+    "stars": 54280,
+    "tags": [
+      "android",
+      "app-framework",
+      "expo",
+      "framework",
+      "frontend",
+      "ios"
+    ],
+    "domain": "mobile",
+    "createdAt": "2016-08-15T17:14:25Z",
+    "pushedAt": "2026-12-24T10:15:08Z"
+  },
+  {
+    "full_name": "facebook/hermes",
+    "owner": "facebook",
+    "repo": "hermes",
+    "description": "A JavaScript engine optimized for running React Native.",
+    "language": "C++",
+    "stars": 11497,
+    "tags": [],
+    "domain": "mobile",
+    "createdAt": "2018-10-22T19:13:00Z",
+    "pushedAt": "2026-12-24T09:23:37Z"
+  },
+  {
+    "full_name": "ionic-team/capacitor",
+    "owner": "ionic-team",
+    "repo": "capacitor",
+    "description": "Build cross-platform Native Progressive Web Apps for iOS, Android, and the Web ⚡️",
+    "language": "TypeScript",
+    "stars": 17347,
+    "tags": [
+      "android",
+      "capacitor",
+      "cordova",
+      "cross-platform",
+      "css",
+      "html"
+    ],
+    "domain": "mobile",
+    "createdAt": "2017-11-18T21:38:09Z",
+    "pushedAt": "2026-12-23T11:15:33Z"
+  },
+  {
+    "full_name": "ionic-team/ionic-framework",
+    "owner": "ionic-team",
+    "repo": "ionic-framework",
+    "description": "A powerful cross-platform UI toolkit for building native-quality iOS, Android, and Progressive Web Apps with HTML, CSS, and JavaScript.",
+    "language": "TypeScript",
+    "stars": 52876,
+    "tags": [
+      "angular",
+      "capacitor",
+      "framework",
+      "frontend",
+      "ionic",
+      "ios"
+    ],
+    "domain": "mobile",
+    "createdAt": "2013-08-20T23:06:02Z",
+    "pushedAt": "2026-12-24T00:39:05Z"
+  },
+  {
+    "full_name": "JetBrains/compose-multiplatform",
+    "owner": "JetBrains",
+    "repo": "compose-multiplatform",
+    "description": "Compose Multiplatform, a modern UI framework for Kotlin that makes building performant and beautiful user interfaces easy and enjoyable.",
+    "language": "Kotlin",
+    "stars": 19548,
+    "tags": [
+      "android",
+      "awt",
+      "compose",
+      "declarative-ui",
+      "desktop",
+      "gui"
+    ],
+    "domain": "mobile",
+    "createdAt": "2020-09-07T10:40:49Z",
+    "pushedAt": "2026-12-18T19:18:15Z"
+  },
+  {
+    "full_name": "kivy/kivy",
+    "owner": "kivy",
+    "repo": "kivy",
+    "description": "Open source UI framework written in Python, running on Windows, Linux, macOS, Android and iOS",
+    "language": "Python",
+    "stars": 19029,
+    "tags": [
+      "android",
+      "app",
+      "framework",
+      "games-development",
+      "ios",
+      "kivy"
+    ],
+    "domain": "mobile",
+    "createdAt": "2010-11-03T20:27:32Z",
+    "pushedAt": "2026-12-24T08:09:33Z"
+  },
+  {
+    "full_name": "ReactiveX/RxJava",
+    "owner": "ReactiveX",
+    "repo": "RxJava",
+    "description": "RxJava – Reactive Extensions for the JVM – a library for composing asynchronous and event-based programs using observable sequences for the Java VM.",
+    "language": "Java",
+    "stars": 48126,
+    "tags": [
+      "flow",
+      "java",
+      "reactive-streams",
+      "rxjava"
+    ],
+    "domain": "mobile",
+    "createdAt": "2013-01-08T20:11:48Z",
+    "pushedAt": "2026-12-24T07:26:36Z"
+  },
+  {
+    "full_name": "ReactiveX/RxSwift",
+    "owner": "ReactiveX",
+    "repo": "RxSwift",
+    "description": "Reactive Programming in Swift",
+    "language": "Swift",
+    "stars": 24628,
+    "tags": [
+      "functional",
+      "ios",
+      "observer",
+      "reactive",
+      "reactivex",
+      "rxswift"
+    ],
+    "domain": "mobile",
+    "createdAt": "2015-04-07T21:25:17Z",
+    "pushedAt": "2026-12-03T15:20:43Z"
+  },
+  {
+    "full_name": "square/okhttp",
+    "owner": "square",
+    "repo": "okhttp",
+    "description": "A meticulous HTTP client for the JVM, Android, and GraalVM.",
+    "language": "Kotlin",
+    "stars": 47145,
+    "tags": [
+      "android",
+      "graalvm",
+      "java",
+      "kotlin"
+    ],
+    "domain": "mobile",
+    "createdAt": "2012-07-23T13:42:55Z",
+    "pushedAt": "2026-12-24T12:26:39Z"
+  },
+  {
+    "full_name": "square/retrofit",
+    "owner": "square",
+    "repo": "retrofit",
+    "description": "A type-safe HTTP client for Android and the JVM",
+    "language": "Java",
+    "stars": 43935,
+    "tags": [
+      "android",
+      "java"
+    ],
+    "domain": "mobile",
+    "createdAt": "2010-09-06T21:39:43Z",
+    "pushedAt": "2026-12-21T22:12:56Z"
+  },
+  {
+    "full_name": "Tencent/ncnn",
+    "owner": "Tencent",
+    "repo": "ncnn",
+    "description": "ncnn is a high-performance neural network inference framework optimized for the mobile platform",
+    "language": "C++",
+    "stars": 24236,
+    "tags": [
+      "android",
+      "arm-neon",
+      "artificial-intelligence",
+      "caffe",
+      "darknet",
+      "deep-learning"
+    ],
+    "domain": "mobile",
+    "createdAt": "2017-06-30T10:55:37Z",
+    "pushedAt": "2026-12-23T08:02:42Z"
+  },
+  {
+    "full_name": "astral-sh/ruff",
+    "owner": "astral-sh",
+    "repo": "ruff",
+    "description": "An extremely fast Python linter and code formatter, written in Rust.",
+    "language": "Rust",
+    "stars": 52103,
+    "tags": [
+      "linter",
+      "pep8",
+      "python",
+      "python3",
+      "ruff",
+      "rust"
+    ],
+    "domain": "tools",
+    "createdAt": "2022-08-09T17:17:44Z",
+    "pushedAt": "2026-12-24T11:51:02Z"
+  },
+  {
+    "full_name": "astral-sh/uv",
+    "owner": "astral-sh",
+    "repo": "uv",
+    "description": "An extremely fast Python package and project manager, written in Rust.",
+    "language": "Rust",
+    "stars": 93759,
+    "tags": [
+      "packaging",
+      "python",
+      "resolver",
+      "uv"
+    ],
+    "domain": "tools",
+    "createdAt": "2023-10-02T20:24:11Z",
+    "pushedAt": "2026-12-24T04:26:49Z"
+  },
+  {
+    "full_name": "biomejs/biome",
+    "owner": "biomejs",
+    "repo": "biome",
+    "description": "A toolchain for web projects, aimed to provide functionalities to maintain them. Biome offers formatter and linter, usable via CLI and LSP.",
+    "language": "Rust",
+    "stars": 26529,
+    "tags": [
+      "css",
+      "formatter",
+      "javascript",
+      "json",
+      "jsx",
+      "linter"
+    ],
+    "domain": "tools",
+    "createdAt": "2023-07-27T20:30:22Z",
+    "pushedAt": "2026-12-24T14:01:49Z"
+  },
+  {
+    "full_name": "BurntSushi/ripgrep",
+    "owner": "BurntSushi",
+    "repo": "ripgrep",
+    "description": "ripgrep recursively searches directories for a regex pattern while respecting your gitignore",
+    "language": "Rust",
+    "stars": 71215,
+    "tags": [
+      "cli",
+      "command-line",
+      "command-line-tool",
+      "gitignore",
+      "grep",
+      "recursively-search"
+    ],
+    "domain": "tools",
+    "createdAt": "2016-03-11T02:02:33Z",
+    "pushedAt": "2026-12-23T18:01:37Z"
+  },
+  {
+    "full_name": "cli/cli",
+    "owner": "cli",
+    "repo": "cli",
+    "description": "GitHub’s official command line tool",
+    "language": "Go",
+    "stars": 47773,
+    "tags": [
+      "cli",
+      "git",
+      "github-api-v4",
+      "golang"
+    ],
+    "domain": "tools",
+    "createdAt": "2019-10-03T15:24:53Z",
+    "pushedAt": "2026-12-24T14:02:30Z"
+  },
+  {
+    "full_name": "eslint/eslint",
+    "owner": "eslint",
+    "repo": "eslint",
+    "description": "Find and fix problems in your JavaScript code.",
+    "language": "JavaScript",
+    "stars": 27814,
+    "tags": [
+      "ecmascript",
+      "eslint",
+      "javascript",
+      "linter",
+      "static-code-analysis"
+    ],
+    "domain": "tools",
+    "createdAt": "2013-06-29T23:59:48Z",
+    "pushedAt": "2026-12-24T07:00:07Z"
+  },
+  {
+    "full_name": "git/git",
+    "owner": "git",
+    "repo": "git",
+    "description": "Git Source Code Mirror - This is a publish-only repository but pull requests can be turned into patches to the mailing list via GitGitGadget (https://gitgitgadget.github.io/). Please follow Documentation/SubmittingPatches procedure for any of your improvements.",
+    "language": "C",
+    "stars": 64903,
+    "tags": [
+      "c",
+      "hacktoberfest",
+      "shell"
+    ],
+    "domain": "tools",
+    "createdAt": "2008-07-23T14:21:26Z",
+    "pushedAt": "2026-12-23T22:39:10Z"
+  },
+  {
+    "full_name": "jesseduffield/lazygit",
+    "owner": "jesseduffield",
+    "repo": "lazygit",
+    "description": "simple terminal UI for git commands",
+    "language": "Go",
+    "stars": 84669,
+    "tags": [
+      "cli",
+      "git",
+      "terminal"
+    ],
+    "domain": "tools",
+    "createdAt": "2018-05-19T00:53:06Z",
+    "pushedAt": "2026-12-24T13:53:16Z"
+  },
+  {
+    "full_name": "junegunn/fzf",
+    "owner": "junegunn",
+    "repo": "fzf",
+    "description": ":cherry_blossom: A command-line fuzzy finder",
+    "language": "Go",
+    "stars": 84979,
+    "tags": [
+      "bash",
+      "cli",
+      "fish",
+      "fzf",
+      "go",
+      "neovim"
+    ],
+    "domain": "tools",
+    "createdAt": "2013-10-23T16:04:23Z",
+    "pushedAt": "2026-12-21T13:41:56Z"
+  },
+  {
+    "full_name": "microsoft/playwright",
+    "owner": "microsoft",
+    "repo": "playwright",
+    "description": "Playwright is a framework for Web Testing and Automation. It allows testing Chromium, Firefox and WebKit with a single API. ",
+    "language": "TypeScript",
+    "stars": 103326,
+    "tags": [
+      "automation",
+      "chrome",
+      "chromium",
+      "e2e-testing",
+      "electron",
+      "end-to-end-testing"
+    ],
+    "domain": "tools",
+    "createdAt": "2019-11-15T18:32:42Z",
+    "pushedAt": "2026-12-24T10:14:43Z"
+  },
+  {
+    "full_name": "oven-sh/bun",
+    "owner": "oven-sh",
+    "repo": "bun",
+    "description": "Incredibly fast JavaScript runtime, bundler, test runner, and package manager – all in one",
+    "language": "Rust",
+    "stars": 97503,
+    "tags": [
+      "bun",
+      "bundler",
+      "javascript",
+      "javascriptcore",
+      "jsx",
+      "nodejs"
+    ],
+    "domain": "tools",
+    "createdAt": "2021-04-14T00:48:17Z",
+    "pushedAt": "2026-12-24T13:57:42Z"
+  },
+  {
+    "full_name": "oxc-project/oxc",
+    "owner": "oxc-project",
+    "repo": "oxc",
+    "description": "⚓ A collection of high-performance JavaScript tools.",
+    "language": "Rust",
+    "stars": 24014,
+    "tags": [
+      "compiler",
+      "javascript",
+      "linter",
+      "minifier",
+      "parser",
+      "transpiler"
+    ],
+    "domain": "tools",
+    "createdAt": "2023-02-09T05:46:51Z",
+    "pushedAt": "2026-12-24T14:10:50Z"
+  },
+  {
+    "full_name": "pnpm/pnpm",
+    "owner": "pnpm",
+    "repo": "pnpm",
+    "description": "Fast, disk space efficient package manager",
+    "language": "Rust",
+    "stars": 37356,
+    "tags": [
+      "dependency-manager",
+      "install",
+      "javascript",
+      "modules",
+      "node",
+      "nodejs"
+    ],
+    "domain": "tools",
+    "createdAt": "2016-01-28T07:40:43Z",
+    "pushedAt": "2026-12-24T14:06:21Z"
+  },
+  {
+    "full_name": "prettier/prettier",
+    "owner": "prettier",
+    "repo": "prettier",
+    "description": "Prettier is an opinionated code formatter.",
+    "language": "JavaScript",
+    "stars": 52852,
+    "tags": [
+      "angular",
+      "ast",
+      "css",
+      "flow",
+      "formatter",
+      "graphql"
+    ],
+    "domain": "tools",
+    "createdAt": "2016-11-29T17:13:37Z",
+    "pushedAt": "2026-12-24T11:17:26Z"
+  },
+  {
+    "full_name": "sharkdp/bat",
+    "owner": "sharkdp",
+    "repo": "bat",
+    "description": "A cat(1) clone with wings.",
+    "language": "Rust",
+    "stars": 61865,
+    "tags": [
+      "cli",
+      "command-line",
+      "git",
+      "hacktoberfest",
+      "rust",
+      "syntax-highlighting"
+    ],
+    "domain": "tools",
+    "createdAt": "2018-04-21T10:52:23Z",
+    "pushedAt": "2026-12-23T09:17:46Z"
+  },
+  {
+    "full_name": "sharkdp/fd",
+    "owner": "sharkdp",
+    "repo": "fd",
+    "description": "A simple, fast and user-friendly alternative to 'find'",
+    "language": "Rust",
+    "stars": 45572,
+    "tags": [
+      "cli",
+      "command-line",
+      "filesystem",
+      "hacktoberfest",
+      "regex",
+      "rust"
+    ],
+    "domain": "tools",
+    "createdAt": "2017-05-09T21:27:10Z",
+    "pushedAt": "2026-12-21T17:42:07Z"
+  },
+  {
+    "full_name": "starship/starship",
+    "owner": "starship",
+    "repo": "starship",
+    "description": "☄🌌️  The minimal, blazing-fast, and infinitely customizable prompt for any shell!",
+    "language": "Rust",
+    "stars": 61374,
+    "tags": [
+      "bash",
+      "fish",
+      "fish-prompt",
+      "fish-theme",
+      "oh-my-zsh",
+      "powershell"
+    ],
+    "domain": "tools",
+    "createdAt": "2019-04-02T03:23:12Z",
+    "pushedAt": "2026-12-24T09:54:15Z"
+  },
+  {
+    "full_name": "vitest-dev/vitest",
+    "owner": "vitest-dev",
+    "repo": "vitest",
+    "description": "Next generation testing framework powered by Vite.",
+    "language": "TypeScript",
+    "stars": 17677,
+    "tags": [
+      "test",
+      "testing-tools",
+      "vite"
+    ],
+    "domain": "tools",
+    "createdAt": "2021-12-03T19:19:49Z",
+    "pushedAt": "2026-12-24T10:01:41Z"
+  }
+]

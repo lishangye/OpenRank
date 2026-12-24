@@ -3,7 +3,7 @@
   "version": "3.0.0",
   "private": true,
   "type": "module",
-  "description": "OpenRank 发现站：纯前端静态站点，用 OpenRank 与 GitHub 元数据发现新开源仓库",
+  "description": "OpenRank 开源项目体检与选型雷达：纯前端静态站点，用 OpenDigger 多维指标与 GitHub 元数据评估项目健康度、风险信号与选型对比",
   "license": "MIT",
   "engines": {
     "node": ">=22"

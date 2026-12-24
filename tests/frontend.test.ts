@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  buildCompareConclusion,
+  findBestIndices,
+  resolveCompareRepos,
+  toggleCompareList,
+} from '../src/lib/compare';
+import {
   formatCompact,
   formatDateOnly,
   formatDateTime,
@@ -9,15 +15,65 @@ import {
   formatSigned,
 } from '../src/lib/format';
 import {
+  buildEvidenceRows,
+  buildMarkdownReport,
+  dimensionBars,
+  findSimilarRepos,
+  formatScore,
+  formatSharePercent,
+  formatSignedPercent,
+  notableRiskCount,
+  windowStats,
+} from '../src/lib/health';
+import {
+  deriveDomains,
   deriveLanguages,
   deriveSegmentCounts,
   filterAndSortRepos,
   filterRepos,
   sortRepos,
 } from '../src/lib/repos';
-import { parseHashRoute, repoHash } from '../src/lib/routes';
+import { compareHash, parseCompareRepos, parseHashRoute, repoHash } from '../src/lib/routes';
 import { computeTrend } from '../src/lib/trend';
-import type { Repo } from '../src/types';
+import { buildWatchSnapshot, computeWatchlistChanges } from '../src/lib/watchlist';
+import type { HealthInfo, Repo, RepoMetric } from '../src/types';
+
+function metric(overrides: Partial<RepoMetric> = {}): RepoMetric {
+  return {
+    period: '2026-02',
+    openrank: null,
+    stars: null,
+    activity: null,
+    attention: null,
+    participants: null,
+    issueResponse7d: null,
+    issuesNew: null,
+    issuesClosed: null,
+    changeRequests: null,
+    newContributors: null,
+    ...overrides,
+  };
+}
+
+function health(overrides: Partial<HealthInfo> = {}): HealthInfo {
+  return {
+    score: 70,
+    verdict: 'good',
+    verdictLabel: '良好',
+    confidence: 'high',
+    dataCoverage: 1,
+    dimensions: {
+      activity: 70,
+      community: 65,
+      growth: 60,
+      sustainability: 68,
+      influence: 75,
+    },
+    flags: [],
+    summary: '综合健康分 70.0（良好，置信度高）。',
+    ...overrides,
+  };
+}
 
 function makeRepo(overrides: Partial<Repo> & Pick<Repo, 'full_name'>): Repo {
   const [owner, repo] = overrides.full_name.split('/');
@@ -31,11 +87,13 @@ function makeRepo(overrides: Partial<Repo> & Pick<Repo, 'full_name'>): Repo {
     period: null,
     tags: [],
     segments: ['radar'],
+    domain: 'ai',
     source: 'github',
     createdAt: null,
     pushedAt: null,
     addedAt: null,
     metrics: [],
+    health: health(),
     review: '点评',
     reviewSource: 'rule',
     ...overrides,
@@ -47,6 +105,7 @@ const repos: Repo[] = [
     full_name: 'alpha/agent-kit',
     description: '智能体 Agent framework for TypeScript',
     language: 'TypeScript',
+    domain: 'ai',
     stars: 5000,
     openrank: 1200,
     period: '2026-02',
@@ -55,27 +114,60 @@ const repos: Repo[] = [
     pushedAt: '2026-12-20T08:00:00Z',
     addedAt: '2026-12-01T10:00:00Z',
     metrics: [
-      { period: '2026-01', openrank: 1000, stars: null },
-      { period: '2026-02', openrank: 1200, stars: null },
+      metric({ period: '2026-01', openrank: 1000, activity: 80 }),
+      metric({ period: '2026-02', openrank: 1200, activity: 120 }),
     ],
+    health: health({
+      score: 82.5,
+      verdict: 'excellent',
+      verdictLabel: '优秀',
+      dimensions: { activity: 85, community: 70, growth: 88, sustainability: 78, influence: 90 },
+      flags: [],
+    }),
     review: '主要语言 TypeScript，智能体方向新仓库。',
   }),
   makeRepo({
     full_name: 'beta/python-cli',
-    description: 'Command line helper',
+    description: 'Command line helper for database',
     language: 'Python',
+    domain: 'database',
     stars: 800,
     openrank: null,
     tags: ['cli', 'tool'],
     segments: ['radar'],
     pushedAt: '2026-11-01T00:00:00Z',
     addedAt: '2026-12-10T10:00:00Z',
+    health: health({
+      score: null,
+      verdict: 'insufficient',
+      verdictLabel: '数据不足',
+      confidence: 'insufficient',
+      dataCoverage: 0,
+      dimensions: {
+        activity: null,
+        community: null,
+        growth: null,
+        sustainability: null,
+        influence: null,
+      },
+      flags: [
+        {
+          id: 'missing-metrics',
+          severity: 'warn',
+          label_zh: '数据不足',
+          label_en: 'Insufficient metrics',
+          evidence: 'OpenDigger 暂无可用指标。',
+        },
+      ],
+      summary: 'OpenDigger 暂无可用月度指标，无法计算健康分。',
+    }),
     review: 'Python 命令行小工具。',
   }),
   makeRepo({
     full_name: 'gamma/legacy-editor',
     description: 'Visual Studio Code',
     language: 'TypeScript',
+    domain: 'tools',
     stars: 180546,
     openrank: 779.68,
     period: '2026-01',
@@ -83,12 +175,36 @@ const repos: Repo[] = [
     segments: ['legacy'],
     source: 'legacy',
     addedAt: '2026-01-12T00:00:00Z',
+    metrics: [metric({ period: '2026-01', openrank: 779.68, activity: 300 })],
+    health: health({
+      score: 76,
+      verdict: 'good',
+      verdictLabel: '良好',
+      dimensions: { activity: 80, community: 72, growth: 64, sustainability: 74, influence: 92 },
+      flags: [
+        {
+          id: 'stale-data',
+          severity: 'warn',
+          label_zh: '数据滞后',
+          label_en: 'Stale data',
+          evidence: '最新周期落后 4 个月。',
+        },
+        {
+          id: 'missing-metrics',
+          severity: 'info',
+          label_zh: '指标覆盖不完整',
+          label_en: 'Partial coverage',
+          evidence: '可用指标 7/10。',
+        },
+      ],
+    }),
     review: '主要语言 TypeScript，OpenRank 779.68（2026-01），180,546 Stars。',
   }),
   makeRepo({
     full_name: 'delta/legacy-service',
     description: 'Go service toolkit',
     language: 'Go',
+    domain: 'backend',
     stars: 20000,
     openrank: 1500,
     period: '2026-01',
@@ -96,12 +212,39 @@ const repos: Repo[] = [
     segments: ['legacy', 'high-score'],
     source: 'legacy',
     addedAt: '2026-01-11T00:00:00Z',
+    metrics: [
+      metric({ period: '2026-01', openrank: 1500, activity: 400 }),
+      metric({ period: '2026-02', openrank: 1400, activity: 250 }),
+    ],
+    health: health({
+      score: 58,
+      verdict: 'fair',
+      verdictLabel: '一般',
+      dimensions: { activity: 55, community: 60, growth: 40, sustainability: 62, influence: 70 },
+      flags: [
+        {
+          id: 'openrank-drop',
+          severity: 'risk',
+          label_zh: 'OpenRank 下滑',
+          label_en: 'OpenRank drop',
+          evidence: '下降 25%。',
+        },
+        {
+          id: 'activity-drop',
+          severity: 'warn',
+          label_zh: '活跃度下降',
+          label_en: 'Activity drop',
+          evidence: '下降 30%。',
+        },
+      ],
+    }),
     review: 'Go 基础设施服务。',
   }),
   makeRepo({
     full_name: 'epsilon/rust-tool',
     description: 'Rust utility',
     language: 'Rust',
+    domain: 'tools',
     stars: 3000,
     openrank: 50,
     period: '2026-02',
@@ -110,143 +253,18 @@ const repos: Repo[] = [
     pushedAt: '2026-12-22T00:00:00Z',
     addedAt: '2026-12-02T10:00:00Z',
     metrics: [
-      { period: '2026-01', openrank: 50, stars: null },
-      { period: '2026-02', openrank: 50, stars: null },
+      metric({ period: '2026-01', openrank: 50, activity: 20 }),
+      metric({ period: '2026-02', openrank: 50, activity: 20 }),
     ],
+    health: health({
+      score: 62.4,
+      verdict: 'fair',
+      verdictLabel: '一般',
+      dimensions: { activity: 60, community: 58, growth: 45, sustainability: 64, influence: 66 },
+    }),
     review: 'Rust 工具，走势持平。',
   }),
 ];
-
-test('filterRepos searches full_name, description, review, tags and language case-insensitively', () => {
-  const names = (query: string) => filterRepos(repos, { query }).map((r) => r.full_name);
-  assert.deepEqual(names('AGENT'), ['alpha/agent-kit']);
-  assert.deepEqual(names('visual studio'), ['gamma/legacy-editor']);
-  assert.deepEqual(names('RUST'), ['epsilon/rust-tool']);
-  assert.deepEqual(names('基础设施'), ['delta/legacy-service']);
-  assert.deepEqual(names('cli'), ['beta/python-cli', 'epsilon/rust-tool']);
-  assert.deepEqual(names('does-not-exist'), []);
-});
-
-test('filterRepos filters by segment, language and local favorites', () => {
-  const names = (filters: Parameters<typeof filterRepos>[1]) =>
-    filterRepos(repos, filters).map((r) => r.full_name);
-  assert.deepEqual(names({ segment: 'radar' }), ['alpha/agent-kit', 'beta/python-cli', 'epsilon/rust-tool']);
-  assert.deepEqual(names({ segment: 'legacy' }), ['gamma/legacy-editor', 'delta/legacy-service']);
-  assert.deepEqual(names({ segment: 'high-score' }), ['alpha/agent-kit', 'delta/legacy-service']);
-  assert.deepEqual(names({ language: 'typescript' }), ['alpha/agent-kit', 'gamma/legacy-editor']);
-  assert.deepEqual(names({ language: 'TYPESCRIPT' }), ['alpha/agent-kit', 'gamma/legacy-editor']);
-  assert.deepEqual(names({ language: 'Kotlin' }), []);
-  assert.deepEqual(
-    names({ favoritesOnly: true, favorites: new Set(['beta/python-cli', 'delta/legacy-service']) }),
-    ['beta/python-cli', 'delta/legacy-service'],
-  );
-  assert.deepEqual(
-    names({
-      segment: 'radar',
-      favoritesOnly: true,
-      favorites: new Set(['beta/python-cli', 'delta/legacy-service']),
-    }),
-    ['beta/python-cli'],
-  );
-  assert.deepEqual(names({ favoritesOnly: true }), []);
-});
-
-test('sortRepos handles openrank, stars, activity and added dates with nulls last', () => {
-  assert.deepEqual(sortRepos(repos, 'openrank').map((r) => r.full_name), [
-    'delta/legacy-service',
-    'alpha/agent-kit',
-    'gamma/legacy-editor',
-    'epsilon/rust-tool',
-    'beta/python-cli',
-  ]);
-  assert.deepEqual(sortRepos(repos, 'stars').map((r) => r.full_name), [
-    'gamma/legacy-editor',
-    'delta/legacy-service',
-    'alpha/agent-kit',
-    'epsilon/rust-tool',
-    'beta/python-cli',
-  ]);
-  assert.deepEqual(sortRepos(repos, 'active').map((r) => r.full_name), [
-    'epsilon/rust-tool',
-    'alpha/agent-kit',
-    'beta/python-cli',
-    'gamma/legacy-editor',
-    'delta/legacy-service',
-  ]);
-  assert.deepEqual(sortRepos(repos, 'added').map((r) => r.full_name), [
-    'beta/python-cli',
-    'epsilon/rust-tool',
-    'alpha/agent-kit',
-    'gamma/legacy-editor',
-    'delta/legacy-service',
-  ]);
-});
-
-test('filterAndSortRepos combines search, segment and sort', () => {
-  const result = filterAndSortRepos(repos, {
-    segment: 'radar',
-    sort: 'stars',
-  });
-  assert.deepEqual(result.map((r) => r.full_name), [
-    'alpha/agent-kit',
-    'epsilon/rust-tool',
-    'beta/python-cli',
-  ]);
-  const combined = filterAndSortRepos(repos, {
-    query: 'cli',
-    segment: 'radar',
-    sort: 'stars',
-  });
-  assert.deepEqual(combined.map((r) => r.full_name), ['epsilon/rust-tool', 'beta/python-cli']);
-  const legacy = filterAndSortRepos(repos, { segment: 'legacy', sort: 'openrank' });
-  assert.deepEqual(legacy.map((r) => r.full_name), ['delta/legacy-service', 'gamma/legacy-editor']);
-});
-
-test('deriveLanguages and deriveSegmentCounts provide stable options', () => {
-  assert.deepEqual(deriveLanguages(repos), [
-    { language: 'TypeScript', count: 2 },
-    { language: 'Go', count: 1 },
-    { language: 'Python', count: 1 },
-    { language: 'Rust', count: 1 },
-  ]);
-  assert.deepEqual(deriveSegmentCounts(repos), { radar: 3, legacy: 2, 'high-score': 2 });
-});
-
-test('computeTrend handles up/down/flat, unordered series, nulls and insufficient points', () => {
-  assert.deepEqual(
-    computeTrend([
-      { period: '2026-02', openrank: 1200.5, stars: null },
-      { period: '2026-01', openrank: 1000.25, stars: null },
-    ]),
-    {
-      latest: 1200.5,
-      previous: 1000.25,
-      delta: 200.25,
-      direction: 'up',
-      period: '2026-02',
-      previousPeriod: '2026-01',
-    },
-  );
-  assert.equal(computeTrend([
-    { period: '2026-01', openrank: 100, stars: null },
-    { period: '2026-02', openrank: 90.5, stars: null },
-  ])?.direction, 'down');
-  assert.equal(computeTrend([
-    { period: '2026-01', openrank: 50, stars: null },
-    { period: '2026-02', openrank: 50, stars: null },
-  ])?.direction, 'flat');
-  assert.equal(computeTrend([{ period: '2026-01', openrank: 50, stars: null }]), null);
-  assert.equal(computeTrend([]), null);
-  assert.equal(computeTrend(null), null);
-  const withNulls = computeTrend([
-    { period: '2026-01', openrank: 10, stars: null },
-    { period: '2026-02', openrank: null, stars: null },
-    { period: '2026-03', openrank: 12.345, stars: null },
-  ]);
-  assert.equal(withNulls?.period, '2026-03');
-  assert.equal(withNulls?.previousPeriod, '2026-01');
-  assert.equal(withNulls?.delta, 2.35);
-});
 
 test('format helpers format numbers, dates and signed deltas deterministically', () => {
   assert.equal(formatInteger(180546), '180,546');
@@ -268,7 +286,157 @@ test('format helpers format numbers, dates and signed deltas deterministically',
   assert.equal(formatSigned(0), '0.00');
 });
 
-test('hash routing parses repo routes and round-trips names', () => {
+test('filterRepos searches name, description, review, summary, domain label and tags', () => {
+  const names = (query: string) => filterRepos(repos, { query }).map((r) => r.full_name);
+  assert.deepEqual(names('AGENT'), ['alpha/agent-kit']);
+  assert.deepEqual(names('visual studio'), ['gamma/legacy-editor']);
+  assert.deepEqual(names('RUST'), ['epsilon/rust-tool']);
+  assert.deepEqual(names('基础设施'), ['delta/legacy-service']);
+  assert.deepEqual(names('cli'), ['beta/python-cli', 'epsilon/rust-tool']);
+  assert.deepEqual(names('数据库'), ['beta/python-cli']);
+  assert.deepEqual(names('无法计算健康分'), ['beta/python-cli']);
+  assert.deepEqual(names('does-not-exist'), []);
+});
+
+test('filterRepos filters by domain, language, segment and local favorites', () => {
+  const names = (filters: Parameters<typeof filterRepos>[1]) =>
+    filterRepos(repos, filters).map((r) => r.full_name);
+  assert.deepEqual(names({ segment: 'radar' }), ['alpha/agent-kit', 'beta/python-cli', 'epsilon/rust-tool']);
+  assert.deepEqual(names({ segment: 'legacy' }), ['gamma/legacy-editor', 'delta/legacy-service']);
+  assert.deepEqual(names({ segment: 'high-score' }), ['alpha/agent-kit', 'delta/legacy-service']);
+  assert.deepEqual(names({ domain: 'ai' }), ['alpha/agent-kit']);
+  assert.deepEqual(names({ domain: 'tools' }), ['gamma/legacy-editor', 'epsilon/rust-tool']);
+  assert.deepEqual(names({ language: 'typescript' }), ['alpha/agent-kit', 'gamma/legacy-editor']);
+  assert.deepEqual(names({ language: 'Kotlin' }), []);
+  assert.deepEqual(
+    names({ favoritesOnly: true, favorites: new Set(['beta/python-cli', 'delta/legacy-service']) }),
+    ['beta/python-cli', 'delta/legacy-service'],
+  );
+  assert.deepEqual(
+    names({
+      domain: 'database',
+      favoritesOnly: true,
+      favorites: new Set(['beta/python-cli', 'delta/legacy-service']),
+    }),
+    ['beta/python-cli'],
+  );
+  assert.deepEqual(names({ favoritesOnly: true }), []);
+});
+
+test('sortRepos handles health, openrank, activity and growth with nulls last', () => {
+  assert.deepEqual(sortRepos(repos, 'health').map((r) => r.full_name), [
+    'alpha/agent-kit',
+    'gamma/legacy-editor',
+    'epsilon/rust-tool',
+    'delta/legacy-service',
+    'beta/python-cli',
+  ]);
+  assert.deepEqual(sortRepos(repos, 'openrank').map((r) => r.full_name), [
+    'delta/legacy-service',
+    'alpha/agent-kit',
+    'gamma/legacy-editor',
+    'epsilon/rust-tool',
+    'beta/python-cli',
+  ]);
+  assert.deepEqual(sortRepos(repos, 'activity').map((r) => r.full_name), [
+    'gamma/legacy-editor',
+    'delta/legacy-service',
+    'alpha/agent-kit',
+    'epsilon/rust-tool',
+    'beta/python-cli',
+  ]);
+  assert.deepEqual(sortRepos(repos, 'growth').map((r) => r.full_name), [
+    'alpha/agent-kit',
+    'gamma/legacy-editor',
+    'epsilon/rust-tool',
+    'delta/legacy-service',
+    'beta/python-cli',
+  ]);
+});
+
+test('filterAndSortRepos combines query, domain, language and sort', () => {
+  const result = filterAndSortRepos(repos, {
+    domain: 'tools',
+    sort: 'health',
+  });
+  assert.deepEqual(result.map((r) => r.full_name), ['gamma/legacy-editor', 'epsilon/rust-tool']);
+  const combined = filterAndSortRepos(repos, {
+    query: 'tool',
+    sort: 'openrank',
+  });
+  assert.deepEqual(combined.map((r) => r.full_name), [
+    'delta/legacy-service',
+    'epsilon/rust-tool',
+    'beta/python-cli',
+  ]);
+  const legacy = filterAndSortRepos(repos, { segment: 'legacy', sort: 'openrank' });
+  assert.deepEqual(legacy.map((r) => r.full_name), ['delta/legacy-service', 'gamma/legacy-editor']);
+});
+
+test('deriveLanguages, deriveDomains and deriveSegmentCounts provide stable options', () => {
+  assert.deepEqual(deriveLanguages(repos), [
+    { language: 'TypeScript', count: 2 },
+    { language: 'Go', count: 1 },
+    { language: 'Python', count: 1 },
+    { language: 'Rust', count: 1 },
+  ]);
+  assert.deepEqual(deriveDomains(repos).map((item) => `${item.domain}:${item.count}`), [
+    'ai:1',
+    'backend:1',
+    'database:1',
+    'tools:2',
+  ]);
+  assert.deepEqual(deriveSegmentCounts(repos), {
+    radar: 3,
+    legacy: 2,
+    established: 0,
+    'high-score': 2,
+  });
+});
+
+test('computeTrend handles up/down/flat, unordered series, nulls and insufficient points', () => {
+  assert.deepEqual(
+    computeTrend([
+      metric({ period: '2026-02', openrank: 1200.5 }),
+      metric({ period: '2026-01', openrank: 1000.25 }),
+    ]),
+    {
+      latest: 1200.5,
+      previous: 1000.25,
+      delta: 200.25,
+      direction: 'up',
+      period: '2026-02',
+      previousPeriod: '2026-01',
+    },
+  );
+  assert.equal(
+    computeTrend([
+      metric({ period: '2026-01', openrank: 100 }),
+      metric({ period: '2026-02', openrank: 90.5 }),
+    ])?.direction,
+    'down',
+  );
+  assert.equal(
+    computeTrend([
+      metric({ period: '2026-01', openrank: 50 }),
+      metric({ period: '2026-02', openrank: 50 }),
+    ])?.direction,
+    'flat',
+  );
+  assert.equal(computeTrend([metric({ period: '2026-01', openrank: 50 })]), null);
+  assert.equal(computeTrend([]), null);
+  assert.equal(computeTrend(null), null);
+  const withNulls = computeTrend([
+    metric({ period: '2026-01', openrank: 10 }),
+    metric({ period: '2026-02', openrank: null }),
+    metric({ period: '2026-03', openrank: 12.345 }),
+  ]);
+  assert.equal(withNulls?.period, '2026-03');
+  assert.equal(withNulls?.previousPeriod, '2026-01');
+  assert.equal(withNulls?.delta, 2.35);
+});
+
+test('hash routing parses home, repo and compare routes and round-trips names', () => {
   assert.deepEqual(parseHashRoute(''), { name: 'home' });
   assert.deepEqual(parseHashRoute('#/'), { name: 'home' });
   assert.deepEqual(parseHashRoute('#/about'), { name: 'home' });
@@ -289,4 +457,164 @@ test('hash routing parses repo routes and round-trips names', () => {
     owner: 'freeCodeCamp',
     repo: 'freeCodeCamp',
   });
+
+  assert.deepEqual(parseHashRoute('#/compare?repos=a/b,c/d'), {
+    name: 'compare',
+    repos: ['a/b', 'c/d'],
+  });
+  assert.deepEqual(parseHashRoute('#/compare?repos=a/b,bad,,a/b,c/d'), {
+    name: 'compare',
+    repos: ['a/b', 'c/d'],
+  });
+  assert.deepEqual(parseHashRoute('#/compare'), { name: 'compare', repos: [] });
+  assert.deepEqual(parseCompareRepos('alpha/agent-kit,%20beta/tool'), [
+    'alpha/agent-kit',
+    'beta/tool',
+  ]);
+  assert.equal(compareHash(['a/b', 'c/d']), '#/compare?repos=a/b,c/d');
+  assert.deepEqual(parseHashRoute(compareHash(['a/b', 'c/d'])), {
+    name: 'compare',
+    repos: ['a/b', 'c/d'],
+  });
+});
+
+test('health frontend helpers compute windows, evidence rows, similarity and Markdown reports', () => {
+  const stats = windowStats(
+    [
+      metric({ period: '2026-01', openrank: 100 }),
+      metric({ period: '2026-02', openrank: 110 }),
+      metric({ period: '2026-03', openrank: 120 }),
+      metric({ period: '2026-04', openrank: 130 }),
+      metric({ period: '2026-05', openrank: 140 }),
+      metric({ period: '2026-06', openrank: 150 }),
+    ],
+    'openrank',
+  );
+  assert.equal(stats?.recentAvg, 140);
+  assert.equal(stats?.priorAvg, 110);
+  assert.equal(stats?.changePct, 27.3);
+  assert.equal(formatScore(72.54), '72.5');
+  assert.equal(formatScore(null), '—');
+  assert.equal(formatSignedPercent(27.3), '+27.3%');
+  assert.equal(formatSignedPercent(-12.34), '-12.3%');
+  assert.equal(formatSignedPercent(150), '+150%');
+  assert.equal(formatSharePercent(0.876), '88%');
+  assert.equal(formatSharePercent(null), '—');
+
+  const alpha = repos[0];
+  const rows = buildEvidenceRows(alpha);
+  assert.ok(rows.some((row) => row.key === 'openrank' && row.latest === '1,200.00'));
+  assert.equal(rows.length, 10);
+  assert.equal(dimensionBars(alpha.health).length, 5);
+  assert.equal(notableRiskCount(alpha.health), 0);
+  assert.equal(notableRiskCount(repos[3].health), 2);
+
+  const similar = findSimilarRepos(alpha, repos, 2);
+  assert.equal(similar.length, 1);
+  assert.equal(similar[0].full_name, 'gamma/legacy-editor');
+});
+
+test('findSimilarRepos prefers same domain then same language and sorts by health', () => {
+  const target = makeRepo({
+    full_name: 'x/target',
+    domain: 'frontend',
+    language: 'TypeScript',
+    tags: ['react'],
+  });
+  const catalog = [
+    target,
+    makeRepo({ full_name: 'a/same-domain', domain: 'frontend', language: 'Go', health: health({ score: 60 }) }),
+    makeRepo({ full_name: 'b/same-lang', domain: 'backend', language: 'TypeScript', health: health({ score: 90 }) }),
+    makeRepo({ full_name: 'c/both', domain: 'frontend', language: 'TypeScript', health: health({ score: 50 }) }),
+    makeRepo({ full_name: 'd/unrelated', domain: 'mobile', language: 'Dart', health: health({ score: 99 }) }),
+  ];
+  const similar = findSimilarRepos(target, catalog, 3);
+  assert.deepEqual(similar.map((repo) => repo.full_name), [
+    'c/both',
+    'a/same-domain',
+    'b/same-lang',
+  ]);
+});
+
+test('buildMarkdownReport includes score, dimensions, risk evidence and links', () => {
+  const markdown = buildMarkdownReport(repos[3], [repos[0]]);
+  assert.match(markdown, /# delta\/legacy-service · 开源项目体检报告/);
+  assert.match(markdown, /综合健康分：58\.0 \/ 100/);
+  assert.match(markdown, /活跃度 \| 55\.0 \| 25%/);
+  assert.match(markdown, /OpenRank 下滑：下降 25%/);
+  assert.match(markdown, /alpha\/agent-kit/);
+  assert.match(markdown, /https:\/\/github\.com\/delta\/legacy-service/);
+  assert.match(markdown, /OpenRank 不等于代码质量/);
+});
+
+test('compare helpers enforce 3-item limit, resolve invalid repos and highlight best cells', () => {
+  const first = toggleCompareList([], 'alpha/agent-kit');
+  assert.deepEqual(first, { list: ['alpha/agent-kit'], added: true, limitReached: false });
+  const second = toggleCompareList(first.list, 'beta/python-cli');
+  const third = toggleCompareList(second.list, 'gamma/legacy-editor');
+  assert.equal(third.list.length, 3);
+  const fourth = toggleCompareList(third.list, 'delta/legacy-service');
+  assert.deepEqual(fourth, { list: third.list, added: false, limitReached: true });
+  const removed = toggleCompareList(third.list, 'beta/python-cli');
+  assert.deepEqual(removed, { list: ['alpha/agent-kit', 'gamma/legacy-editor'], added: false, limitReached: false });
+
+  const resolved = resolveCompareRepos(repos, [
+    'alpha/agent-kit',
+    'missing/repo',
+    'beta/python-cli',
+    'gamma/legacy-editor',
+    'delta/legacy-service',
+  ]);
+  assert.deepEqual(resolved.found.map((r) => r.full_name), [
+    'alpha/agent-kit',
+    'beta/python-cli',
+    'gamma/legacy-editor',
+  ]);
+  assert.deepEqual(resolved.missing, ['missing/repo']);
+  assert.deepEqual(resolved.overflow, ['delta/legacy-service']);
+
+  assert.deepEqual([...findBestIndices([10, 20, 20, null])], [1, 2]);
+  assert.deepEqual([...findBestIndices([5, 0, 3], { lowerIsBetter: true })], [1]);
+  assert.deepEqual([...findBestIndices([null, null])], []);
+
+  const conclusion = buildCompareConclusion([repos[0], repos[1], repos[3]]);
+  assert.match(conclusion.headline, /alpha\/agent-kit/);
+  assert.match(conclusion.headline, /82\.5/);
+  assert.ok(conclusion.points.length >= 3);
+  const joined = conclusion.points.join('\n');
+  assert.match(joined, /综合健康度/);
+  assert.match(joined, /分维度领先/);
+  assert.match(joined, /怎么选/);
+  assert.match(joined, /beta\/python-cli 的 OpenDigger 指标不足/);
+  assert.match(joined, /delta\/legacy-service/);
+
+  const insufficient = buildCompareConclusion([repos[1], makeRepo({ full_name: 'z/none', health: health({ score: null, verdict: 'insufficient', verdictLabel: '数据不足', dimensions: { activity: null, community: null, growth: null, sustainability: null, influence: null } }) })]);
+  assert.match(insufficient.headline, /缺少足够/);
+  assert.match(insufficient.points[0], /数据覆盖不足/);
+  assert.match(buildCompareConclusion([repos[0]]).headline, /至少选择 2 个/);
+});
+
+test('watchlist snapshot computes score/verdict/openrank changes for favorites', () => {
+  const snapshot = buildWatchSnapshot(
+    [repos[0], repos[3]],
+    ['alpha/agent-kit', 'delta/legacy-service'],
+    '2026-12-01T00:00:00Z',
+  );
+  assert.equal(snapshot['alpha/agent-kit'].score, 82.5);
+  assert.equal(snapshot['delta/legacy-service'].verdict, 'fair');
+
+  const previous = {
+    'alpha/agent-kit': { score: 80, verdict: 'good' as const, openrank: 1200, savedAt: '2026-12-01T00:00:00Z' },
+    'delta/legacy-service': { score: 58, verdict: 'fair' as const, openrank: 1500, savedAt: '2026-12-01T00:00:00Z' },
+  };
+  const changes = computeWatchlistChanges(previous, repos, ['alpha/agent-kit', 'delta/legacy-service']);
+  assert.equal(changes.length, 1);
+  assert.equal(changes[0].full_name, 'alpha/agent-kit');
+  assert.equal(changes[0].scoreDelta, 2.5);
+  assert.equal(changes[0].previousVerdict, 'good');
+  assert.equal(changes[0].currentVerdict, 'excellent');
+
+  const current = buildWatchSnapshot(repos, ['alpha/agent-kit'], '2026-12-24T00:00:00Z');
+  assert.deepEqual(computeWatchlistChanges(current, repos, ['alpha/agent-kit']), []);
+  assert.deepEqual(computeWatchlistChanges(null, repos, ['alpha/agent-kit']), []);
 });

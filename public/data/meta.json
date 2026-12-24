@@ -1,17 +1,46 @@
 {
-  "generatedAt": "2026-12-24T11:20:31.423Z",
+  "generatedAt": "2026-12-24T14:50:38.687Z",
+  "latestPeriod": "2024-10",
   "counts": {
-    "total": 171,
+    "total": 263,
     "legacy": 106,
-    "radar": 65,
-    "highScore": 5,
-    "withOpenrank": 124,
-    "withMetrics": 18,
-    "languages": 24,
+    "established": 137,
+    "radar": 20,
+    "highScore": 18,
+    "withOpenrank": 263,
+    "withMetrics": 259,
+    "withCompleteMetrics": 240,
+    "withHealth": 247,
+    "highConfidence": 238,
+    "languages": 27,
+    "domains": {
+      "tools": 39,
+      "ai": 43,
+      "frontend": 38,
+      "backend": 27,
+      "database": 19,
+      "learning": 49,
+      "other": 5,
+      "devops": 24,
+      "mobile": 19
+    },
+    "verdicts": {
+      "excellent": 1,
+      "good": 32,
+      "fair": 100,
+      "caution": 114,
+      "insufficient": 16
+    },
+    "confidence": {
+      "high": 238,
+      "medium": 9,
+      "low": 0,
+      "insufficient": 16
+    },
     "reviews": {
-      "total": 171,
+      "total": 263,
       "llm": 0,
-      "rule": 171
+      "rule": 263
     }
   },
   "sources": {
@@ -19,22 +48,192 @@
       "file": "scripts/legacy-repos.json",
       "count": 106
     },
+    "curated": {
+      "file": "scripts/curated-repos.json",
+      "count": 136
+    },
     "github": {
       "status": "ok",
-      "queries": 4,
-      "succeeded": 4,
-      "freshCandidates": 65,
+      "queries": 3,
+      "succeeded": 3,
+      "freshCandidates": 30,
       "manualConfigured": 1,
       "manualSucceeded": 1
     },
     "opendigger": {
-      "status": "partial",
-      "reposAttempted": 65,
-      "openrankSucceeded": 18,
-      "openrankFailed": 47,
-      "starsSucceeded": 18
+      "status": "ok",
+      "endpoints": [
+        "openrank",
+        "stars",
+        "activity",
+        "attention",
+        "participants",
+        "issue_response_time",
+        "issues_new",
+        "issues_closed",
+        "change_requests",
+        "new_contributors"
+      ],
+      "reposAttempted": 285,
+      "requests": 2850,
+      "succeeded": 2657,
+      "notFound": 193,
+      "failures": 0
     },
     "partialFailure": false
+  },
+  "healthModel": {
+    "version": "1.0",
+    "overallWeights": {
+      "activity": 0.25,
+      "community": 0.25,
+      "growth": 0.2,
+      "sustainability": 0.15,
+      "influence": 0.15
+    },
+    "dimensions": {
+      "activity": {
+        "labelZh": "活跃度",
+        "labelEn": "Activity",
+        "weight": 0.25,
+        "descriptionZh": "近 3 个月 OpenDigger 活跃度水平，以及活跃度与 OpenRank 的环比变化。",
+        "components": [
+          {
+            "key": "activityLevel",
+            "labelZh": "近期活跃度",
+            "weight": 0.35
+          },
+          {
+            "key": "activityChange",
+            "labelZh": "活跃度环比",
+            "weight": 0.3
+          },
+          {
+            "key": "openrankChange",
+            "labelZh": "OpenRank 环比",
+            "weight": 0.35
+          }
+        ]
+      },
+      "community": {
+        "labelZh": "社区与响应",
+        "labelEn": "Community & Responsiveness",
+        "weight": 0.25,
+        "descriptionZh": "参与者规模、Issue 7 天内响应率与 Issue 关闭率，反映社区互动与维护响应。",
+        "components": [
+          {
+            "key": "participantsLevel",
+            "labelZh": "参与者规模",
+            "weight": 0.35
+          },
+          {
+            "key": "issueResponse7d",
+            "labelZh": "Issue 7 天响应率",
+            "weight": 0.35
+          },
+          {
+            "key": "issueCloseRatio",
+            "labelZh": "Issue 关闭率",
+            "weight": 0.3
+          }
+        ]
+      },
+      "growth": {
+        "labelZh": "增长趋势",
+        "labelEn": "Growth",
+        "weight": 0.2,
+        "descriptionZh": "OpenRank 与 Stars 月度增速，以及新增贡献者规模与变化。",
+        "components": [
+          {
+            "key": "openrankGrowth",
+            "labelZh": "OpenRank 增速",
+            "weight": 0.3
+          },
+          {
+            "key": "starGrowth",
+            "labelZh": "Stars 月度增速",
+            "weight": 0.25
+          },
+          {
+            "key": "newContributorsLevel",
+            "labelZh": "新增贡献者规模",
+            "weight": 0.25
+          },
+          {
+            "key": "newContributorsGrowth",
+            "labelZh": "新增贡献者环比",
+            "weight": 0.2
+          }
+        ]
+      },
+      "sustainability": {
+        "labelZh": "可持续性 / 风险",
+        "labelEn": "Sustainability & Risk",
+        "weight": 0.15,
+        "descriptionZh": "参与者变化、新增贡献者占比与 Issue 积压改善情况，反映项目维护是否可持续。",
+        "components": [
+          {
+            "key": "participantsChange",
+            "labelZh": "参与者环比",
+            "weight": 0.35
+          },
+          {
+            "key": "newContributorRatio",
+            "labelZh": "新增贡献者占比",
+            "weight": 0.35
+          },
+          {
+            "key": "backlogImprovement",
+            "labelZh": "Issue 积压改善",
+            "weight": 0.3
+          }
+        ]
+      },
+      "influence": {
+        "labelZh": "影响力",
+        "labelEn": "Influence",
+        "weight": 0.15,
+        "descriptionZh": "OpenRank 与 Attention 近 3 个月水平，以及 GitHub 总 Stars 规模。",
+        "components": [
+          {
+            "key": "openrankLevel",
+            "labelZh": "OpenRank 水平",
+            "weight": 0.4
+          },
+          {
+            "key": "githubStars",
+            "labelZh": "GitHub Stars",
+            "weight": 0.3
+          },
+          {
+            "key": "attentionLevel",
+            "labelZh": "Attention 水平",
+            "weight": 0.3
+          }
+        ]
+      }
+    },
+    "normalization": "percentile within catalog (average rank for ties; 0-100)",
+    "windowMonths": 3,
+    "dimensionMinConfidence": 0.5,
+    "minOverallCoverage": 0.65,
+    "verdictThresholds": {
+      "excellent": 80,
+      "good": 65,
+      "fair": 50,
+      "caution": 0,
+      "insufficient": null
+    },
+    "metricNotes": {
+      "issueResponse7d": "OpenDigger issue_response_time 的 avg 字段经核查为负值且量纲不可靠（上游 issue_created_at 时间戳异常），因此改用 levels 分桶（<=3d / <=7d / <=15d / >15d）计算 7 天内响应率；数值越高越好。",
+      "busFactor": "bus_factor 的公开语义与数值粒度未能可靠核对，故未纳入模型；用 participants 与 new_contributors 反映贡献者结构。",
+      "changeRequests": "OpenDigger change_requests 已采集并在详情页展示，但不计入健康分，仅作辅助证据。"
+    }
+  },
+  "insights": {
+    "rising": 6,
+    "newEntrants": 6,
+    "warnings": 6
   },
   "warnings": []
 }

@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useFavorites, useNotes } from './hooks/useLocalUserData';
+import { CompareBar } from './components/CompareBar';
+import { useCompare, useFavorites, useNotes } from './hooks/useLocalUserData';
 import { loadDataset } from './lib/data';
+import { OPEN_SODA_AWARD_URL, REPO_REQUEST_URL } from './lib/links';
+import { compareHash } from './lib/routes';
 import { parseHashRoute, type Route } from './lib/routes';
-import type { DatasetMeta, Repo } from './types';
+import type { DatasetMeta, Insights, Repo } from './types';
+import { CompareView } from './views/CompareView';
 import { DetailView } from './views/DetailView';
 import { HomeView } from './views/HomeView';
 
@@ -10,12 +14,14 @@ export function App() {
   const [route, setRoute] = useState<Route>(() => parseHashRoute(window.location.hash));
   const [repos, setRepos] = useState<Repo[] | null>(null);
   const [meta, setMeta] = useState<DatasetMeta | null>(null);
+  const [insights, setInsights] = useState<Insights | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   const { favorites, toggleFavorite } = useFavorites();
   const { notes, setNote } = useNotes();
+  const { compare, toggleCompare, clearCompare, removeCompare } = useCompare();
 
   useEffect(() => {
     function onHashChange() {
@@ -34,6 +40,7 @@ export function App() {
       .then((dataset) => {
         setRepos(dataset.repos);
         setMeta(dataset.meta);
+        setInsights(dataset.insights);
         setLoading(false);
       })
       .catch((err: unknown) => {
@@ -53,14 +60,18 @@ export function App() {
 
   useEffect(() => {
     if (route.name === 'repo') {
-      document.title = `${route.owner}/${route.repo} · OpenRank`;
+      document.title = `${route.owner}/${route.repo} · 体检报告 · OpenRank`;
+    } else if (route.name === 'compare') {
+      document.title = '项目对比 · OpenRank 体检雷达';
     } else {
-      document.title = 'OpenRank · 新仓库雷达';
+      document.title = 'OpenRank · 开源项目体检与选型雷达';
     }
   }, [route]);
 
   const selectedRepo =
     route.name === 'repo' ? repoMap.get(`${route.owner}/${route.repo}`.toLowerCase()) : undefined;
+
+  const compareSet = useMemo(() => new Set(compare), [compare]);
 
   return (
     <div className="app">
@@ -68,11 +79,18 @@ export function App() {
         <div className="site-header-inner">
           <a className="brand" href="#/">
             <span className="brand-mark" aria-hidden="true">
-              ★
+              ✚
             </span>
-            <span>OpenRank</span>
+            <span>OpenRank 体检雷达</span>
           </a>
-          <span className="header-note">用 OpenRank 发现新仓库 · 静态站点</span>
+          <nav className="site-nav" aria-label="主导航">
+            <a href="#/">首页</a>
+            <a href={compare.length >= 2 ? compareHash(compare) : '#/compare'}>对比</a>
+            <a href={REPO_REQUEST_URL} target="_blank" rel="noopener noreferrer">
+              求体检
+            </a>
+          </nav>
+          <span className="header-note">开源项目体检 · 选型对比 · 异动雷达</span>
         </div>
       </header>
 
@@ -92,9 +110,20 @@ export function App() {
           <HomeView
             repos={repos ?? []}
             meta={meta}
+            insights={insights}
             favorites={favoriteSet}
             onToggleFavorite={toggleFavorite}
             notes={notes}
+            compare={compareSet}
+            onToggleCompare={toggleCompare}
+          />
+        ) : route.name === 'compare' ? (
+          <CompareView
+            names={route.repos}
+            repos={repos ?? []}
+            compare={compareSet}
+            onRemoveCompare={removeCompare}
+            onClearCompare={clearCompare}
           />
         ) : (
           <DetailView
@@ -102,28 +131,36 @@ export function App() {
             owner={route.owner}
             name={route.repo}
             repo={selectedRepo}
+            allRepos={repos ?? []}
             favorites={favoriteSet}
             onToggleFavorite={toggleFavorite}
             notes={notes}
             onNoteChange={setNote}
+            compare={compareSet}
+            onToggleCompare={toggleCompare}
           />
         )}
       </main>
+
+      {route.name !== 'compare' ? (
+        <CompareBar compare={compare} onRemove={removeCompare} onClear={clearCompare} />
+      ) : null}
 
       <footer className="site-footer">
         <div className="site-footer-inner">
           <span className="site-footer-award">
             🏆 第二届开放原子大赛 · OpenRank 开源数字生态分析与应用创新赛（OpenSODA）三等奖 ·{' '}
-            <a
-              href="https://www.openatom.org/journalism/detail/qNEFvZuQbln7"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
+            <a href={OPEN_SODA_AWARD_URL} target="_blank" rel="noopener noreferrer">
               官方赛事页 ↗
             </a>
           </span>
-          <span>数据来源：GitHub API · OpenDigger · 旧版 rankopen.sql 基线</span>
-          <span>点评由 AI/规则离线生成 · 收藏与笔记仅存本机浏览器</span>
+          <span>
+            数据来源：GitHub API · OpenDigger · 旧版 rankopen.sql 基线 ·{' '}
+            <a href={REPO_REQUEST_URL} target="_blank" rel="noopener noreferrer">
+              求体检 / 推荐仓库
+            </a>
+          </span>
+          <span>健康分仅供参考 · 收藏、对比与笔记仅存本机浏览器</span>
         </div>
       </footer>
     </div>

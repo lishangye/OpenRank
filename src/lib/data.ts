@@ -1,8 +1,9 @@
-import type { DatasetMeta, Repo } from '../types';
+import type { DatasetMeta, Insights, Repo } from '../types';
 
 export interface LoadedDataset {
   repos: Repo[];
   meta: DatasetMeta | null;
+  insights: Insights | null;
 }
 
 function dataUrl(file: string): string {
@@ -15,10 +16,22 @@ async function fetchJson(url: string, signal?: AbortSignal): Promise<unknown> {
   return res.json();
 }
 
+function isInsights(value: unknown): value is Insights {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const candidate = value as Partial<Insights>;
+  return (
+    typeof candidate.generatedAt === 'string' &&
+    Array.isArray(candidate.rising) &&
+    Array.isArray(candidate.newEntrants) &&
+    Array.isArray(candidate.warnings)
+  );
+}
+
 export async function loadDataset(signal?: AbortSignal): Promise<LoadedDataset> {
-  const [reposResult, metaResult] = await Promise.allSettled([
+  const [reposResult, metaResult, insightsResult] = await Promise.allSettled([
     fetchJson(dataUrl('repos.json'), signal),
     fetchJson(dataUrl('meta.json'), signal),
+    fetchJson(dataUrl('insights.json'), signal),
   ]);
 
   if (reposResult.status === 'rejected') {
@@ -32,5 +45,9 @@ export async function loadDataset(signal?: AbortSignal): Promise<LoadedDataset> 
   }
 
   const meta = metaResult.status === 'fulfilled' ? (metaResult.value as DatasetMeta) : null;
-  return { repos: reposResult.value as Repo[], meta };
+  const insights =
+    insightsResult.status === 'fulfilled' && isInsights(insightsResult.value)
+      ? insightsResult.value
+      : null;
+  return { repos: reposResult.value as Repo[], meta, insights };
 }

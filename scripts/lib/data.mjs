@@ -2,13 +2,41 @@
  * Pure data helpers shared by the static data pipeline and tests.
  * No Node/network dependencies — safe to import anywhere.
  */
+import { ALLOWED_DOMAINS } from './domain.mjs';
+import {
+  DIMENSION_KEYS,
+  HEALTH_MODEL,
+  METRIC_FIELDS,
+  VERDICT_META,
+  confidenceFor,
+  scoreToVerdict,
+  verdictLabel,
+} from './health.mjs';
 
-export const HIGH_SCORE_THRESHOLD = 1000;
-export const ALLOWED_SEGMENTS = ['radar', 'legacy', 'high-score'];
-export const ALLOWED_SOURCES = ['legacy', 'github', 'manual'];
+export const HIGH_SCORE_THRESHOLD = 300;
+export const ALLOWED_SEGMENTS = ['radar', 'legacy', 'established', 'high-score'];
+export const ALLOWED_SOURCES = ['legacy', 'github', 'manual', 'curated'];
 export const ALLOWED_REVIEW_SOURCES = ['llm', 'rule'];
-export const DEFAULT_SERIES_MONTHS = 24;
+export const ALLOWED_CONFIDENCE = ['high', 'medium', 'low', 'insufficient'];
+export const ALLOWED_SEVERITIES = ['info', 'warn', 'risk'];
+export const ALLOWED_VERDICTS = Object.keys(VERDICT_META);
+export const DEFAULT_SERIES_MONTHS = 12;
 export const MAX_REVIEW_LENGTH = 320;
+export const MAX_SERIES_MONTHS = 24;
+export const MAX_HEALTH_SUMMARY_LENGTH = 600;
+
+export const OPENDIGGER_ENDPOINTS = {
+  openrank: 'openrank',
+  stars: 'stars',
+  activity: 'activity',
+  attention: 'attention',
+  participants: 'participants',
+  issueResponse7d: 'issue_response_time',
+  issuesNew: 'issues_new',
+  issuesClosed: 'issues_closed',
+  changeRequests: 'change_requests',
+  newContributors: 'new_contributors',
+};
 
 function toFiniteNumber(value) {
   if (typeof value === 'number' && Number.isFinite(value)) return value;
@@ -36,6 +64,41 @@ export function normalizeMonthlySeries(raw, { limit = DEFAULT_SERIES_MONTHS } = 
   const pairs = extractMonthlyPairs(raw);
   const sliced = Number.isFinite(limit) && limit > 0 ? pairs.slice(-limit) : pairs;
   return sliced.map(([period, value]) => ({ period, value }));
+}
+
+/**
+ * Normalize OpenDigger `issue_response_time.json`.
+ * Upstream `avg` is in days per OpenDigger source but the public files contain
+ * corrupted negative values in practice; `levels` is a stable 4-bucket count
+ * ([<=3d, <=7d, <=15d, >15d], with unresponded issues counted in >15d).
+ * We derive the share of issues responded to within 7 days (0..1, higher is better).
+ */
+export function normalizeResponseTimeLevels(raw) {
+  const levels = raw && typeof raw === 'object' ? raw.levels : null;
+  if (!levels || typeof levels !== 'object' || Array.isArray(levels)) return {};
+  const result = {};
+  const periods = Object.keys(levels)
+    .filter((key) => /^\d{4}-\d{2}$/.test(key))
+    .sort();
+  for (const period of periods) {
+    const buckets = levels[period];
+    if (!Array.isArray(buckets) || buckets.length < 4) continue;
+    const numbers = buckets.slice(0, 4).map((value) => toFiniteNumber(value));
+    if (numbers.some((value) => value === null)) continue;
+    const total = numbers.reduce((sum, value) => sum + value, 0);
+    if (total <= 0) continue;
+    const within7d = (numbers[0] + numbers[1]) / total;
+    result[period] = roundTo(Math.min(1, Math.max(0, within7d)), 4);
+  }
+  return result;
+}
+
+/** Extract a period->value map from an OpenDigger JSON payload for a field. */
+export function extractMetricMap(field, raw) {
+  if (field === 'issueResponse7d') return normalizeResponseTimeLevels(raw);
+  const map = {};
+  for (const [period, value] of extractMonthlyPairs(raw)) map[period] = value;
+  return map;
 }
 
 /** Extract a non-null metric field from an existing series as an OpenDigger-style period map. */
@@ -67,6 +130,39 @@ export function buildMetricSeries(openrankRaw, starsRaw, { limit = DEFAULT_SERIE
     openrank: openrank.has(period) ? openrank.get(period) : null,
     stars: stars.has(period) ? stars.get(period) : null,
   }));
+}
+
+/**
+ * Build the compact multi-metric monthly series.
+ * `maps` is { [field]: { [period]: value } } for any subset of METRIC_FIELDS.
+ */
+export function buildMultiMetricSeries(maps, { limit = DEFAULT_SERIES_MONTHS } = {}) {
+  const safeMaps = maps && typeof maps === 'object' ? maps : {};
+  const normalized = {};
+  const periodSet = new Set();
+  for (const field of METRIC_FIELDS) {
+    const source = safeMaps[field];
+    const map = new Map();
+    if (source && typeof source === 'object' && !Array.isArray(source)) {
+      for (const [period, value] of Object.entries(source)) {
+        if (!/^\d{4}-\d{2}$/.test(period)) continue;
+        const num = toFiniteNumber(value);
+        if (num === null) continue;
+        map.set(period, num);
+        periodSet.add(period);
+      }
+    }
+    normalized[field] = map;
+  }
+  const periods = [...periodSet].sort();
+  const sliced = Number.isFinite(limit) && limit > 0 ? periods.slice(-limit) : periods;
+  return sliced.map((period) => {
+    const point = { period };
+    for (const field of METRIC_FIELDS) {
+      point[field] = normalized[field].has(period) ? normalized[field].get(period) : null;
+    }
+    return point;
+  });
 }
 
 export function roundTo(value, digits = 2) {
@@ -125,7 +221,7 @@ export function formatDateOnly(value) {
 
 /**
  * Deterministic, honest Chinese commentary built only from real repo fields.
- * Never mentions facts or dates that are not present in those fields.
+ * Kept as the fallback `review` text; health summaries are stored in repo.health.summary.
  */
 export function buildRuleReview(repo) {
   const safe = repo && typeof repo === 'object' ? repo : {};
@@ -171,6 +267,71 @@ function isPlainObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+function validateHealth(health, add) {
+  if (!isPlainObject(health)) {
+    add('health must be an object');
+    return;
+  }
+  if (health.score !== null && (typeof health.score !== 'number' || !Number.isFinite(health.score) || health.score < 0 || health.score > 100)) {
+    add('health.score must be a number in [0, 100] or null');
+  }
+  if (!ALLOWED_VERDICTS.includes(health.verdict)) {
+    add(`health.verdict must be one of ${ALLOWED_VERDICTS.join('/')}`);
+  }
+  if (typeof health.verdictLabel !== 'string' || !health.verdictLabel.trim()) {
+    add('health.verdictLabel must be a non-empty string');
+  }
+  if (!ALLOWED_CONFIDENCE.includes(health.confidence)) {
+    add(`health.confidence must be one of ${ALLOWED_CONFIDENCE.join('/')}`);
+  }
+  if (
+    typeof health.dataCoverage !== 'number' ||
+    !Number.isFinite(health.dataCoverage) ||
+    health.dataCoverage < 0 ||
+    health.dataCoverage > 1
+  ) {
+    add('health.dataCoverage must be a number in [0, 1]');
+  }
+  if (!isPlainObject(health.dimensions)) {
+    add('health.dimensions must be an object');
+  } else {
+    for (const key of DIMENSION_KEYS) {
+      if (!(key in health.dimensions)) {
+        add(`health.dimensions.${key} is required`);
+        continue;
+      }
+      const value = health.dimensions[key];
+      if (value !== null && (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100)) {
+        add(`health.dimensions.${key} must be a number in [0, 100] or null`);
+      }
+    }
+  }
+  if (!Array.isArray(health.flags)) {
+    add('health.flags must be an array');
+  } else {
+    health.flags.forEach((flag, index) => {
+      if (!isPlainObject(flag)) {
+        add(`health.flags[${index}] must be an object`);
+        return;
+      }
+      if (typeof flag.id !== 'string' || !flag.id.trim()) add(`health.flags[${index}].id must be a non-empty string`);
+      if (!ALLOWED_SEVERITIES.includes(flag.severity)) {
+        add(`health.flags[${index}].severity must be one of ${ALLOWED_SEVERITIES.join('/')}`);
+      }
+      for (const key of ['label_zh', 'label_en', 'evidence']) {
+        if (typeof flag[key] !== 'string' || !flag[key].trim()) {
+          add(`health.flags[${index}].${key} must be a non-empty string`);
+        }
+      }
+    });
+  }
+  if (typeof health.summary !== 'string' || !health.summary.trim()) {
+    add('health.summary must be a non-empty string');
+  } else if (health.summary.length > MAX_HEALTH_SUMMARY_LENGTH) {
+    add(`health.summary must be at most ${MAX_HEALTH_SUMMARY_LENGTH} characters`);
+  }
+}
+
 /**
  * Validate the generated static dataset. Returns { ok, errors }.
  */
@@ -191,6 +352,8 @@ export function validateDataset(dataset) {
     'tags',
     'segments',
     'metrics',
+    'domain',
+    'health',
     'review',
     'reviewSource',
     'source',
@@ -254,6 +417,9 @@ export function validateDataset(dataset) {
     if (!Array.isArray(repo.tags) || repo.tags.some((tag) => typeof tag !== 'string')) {
       add('tags must be an array of strings');
     }
+    if (!ALLOWED_DOMAINS.includes(repo.domain)) {
+      add(`domain must be one of ${ALLOWED_DOMAINS.join('/')}`);
+    }
     if (
       !Array.isArray(repo.segments) ||
       repo.segments.length === 0 ||
@@ -264,6 +430,9 @@ export function validateDataset(dataset) {
     if (!Array.isArray(repo.metrics)) {
       add('metrics must be an array');
     } else {
+      if (repo.metrics.length > MAX_SERIES_MONTHS) {
+        add(`metrics must contain at most ${MAX_SERIES_MONTHS} months`);
+      }
       let previousPeriod = '';
       repo.metrics.forEach((metric, metricIndex) => {
         if (!isPlainObject(metric)) {
@@ -277,14 +446,20 @@ export function validateDataset(dataset) {
         } else {
           previousPeriod = metric.period;
         }
-        if (metric.openrank !== null && (typeof metric.openrank !== 'number' || !Number.isFinite(metric.openrank))) {
-          add(`metrics[${metricIndex}].openrank must be a finite number or null`);
-        }
-        if (metric.stars !== null && (typeof metric.stars !== 'number' || !Number.isFinite(metric.stars))) {
-          add(`metrics[${metricIndex}].stars must be a finite number or null`);
+        for (const field of METRIC_FIELDS) {
+          if (!(field in metric)) {
+            add(`metrics[${metricIndex}].${field} is required (number or null)`);
+            continue;
+          }
+          const value = metric[field];
+          if (value !== null && (typeof value !== 'number' || !Number.isFinite(value))) {
+            add(`metrics[${metricIndex}].${field} must be a finite number or null`);
+          }
         }
       });
     }
+
+    validateHealth(repo.health, add);
 
     if (typeof repo.review !== 'string' || !repo.review.trim()) {
       add('review must be a non-empty string');
@@ -307,3 +482,66 @@ export function validateDataset(dataset) {
 
   return { ok: errors.length === 0, errors };
 }
+
+const INSIGHT_GROUPS = ['rising', 'newEntrants', 'warnings'];
+
+export function validateInsights(insights, dataset = null) {
+  const errors = [];
+  const add = (message) => errors.push(message);
+  if (!isPlainObject(insights)) return { ok: false, errors: ['insights must be an object'] };
+  if (typeof insights.generatedAt !== 'string' || !Number.isFinite(Date.parse(insights.generatedAt))) {
+    add('insights.generatedAt must be a parseable timestamp');
+  }
+  if (!Number.isInteger(insights.windowMonths) || insights.windowMonths <= 0) {
+    add('insights.windowMonths must be a positive integer');
+  }
+  const knownNames = Array.isArray(dataset)
+    ? new Set(dataset.map((repo) => (typeof repo?.full_name === 'string' ? repo.full_name.toLowerCase() : '')))
+    : null;
+
+  for (const group of INSIGHT_GROUPS) {
+    if (!Array.isArray(insights[group])) {
+      add(`insights.${group} must be an array`);
+      continue;
+    }
+    const seen = new Set();
+    insights[group].forEach((item, index) => {
+      const label = `insights.${group}[${index}]`;
+      if (!isPlainObject(item)) {
+        add(`${label} must be an object`);
+        return;
+      }
+      if (typeof item.full_name !== 'string' || !/^[^/\s]+\/[^/\s]+$/.test(item.full_name)) {
+        add(`${label}.full_name must be "owner/repo"`);
+      } else {
+        const key = item.full_name.toLowerCase();
+        if (seen.has(key)) add(`${label}: duplicate full_name ${item.full_name}`);
+        seen.add(key);
+        if (knownNames && !knownNames.has(key)) {
+          add(`${label}: full_name ${item.full_name} not found in dataset`);
+        }
+      }
+      if (typeof item.reason !== 'string' || !item.reason.trim()) {
+        add(`${label}.reason must be a non-empty string`);
+      }
+      if (item.score !== null && (typeof item.score !== 'number' || !Number.isFinite(item.score))) {
+        add(`${label}.score must be a finite number or null`);
+      }
+      if (!ALLOWED_VERDICTS.includes(item.verdict)) {
+        add(`${label}.verdict must be one of ${ALLOWED_VERDICTS.join('/')}`);
+      }
+      for (const field of ['openrankChangePct', 'starsChangePct', 'activityChangePct']) {
+        const value = item[field];
+        if (value !== null && (typeof value !== 'number' || !Number.isFinite(value))) {
+          add(`${label}.${field} must be a finite number or null`);
+        }
+      }
+      if (!Number.isInteger(item.riskCount) || item.riskCount < 0) {
+        add(`${label}.riskCount must be a non-negative integer`);
+      }
+    });
+  }
+  return { ok: errors.length === 0, errors };
+}
+
+export { HEALTH_MODEL, confidenceFor, scoreToVerdict, verdictLabel };

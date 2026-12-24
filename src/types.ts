@@ -1,11 +1,57 @@
-export type Segment = 'radar' | 'legacy' | 'high-score';
+export type Segment = 'radar' | 'legacy' | 'established' | 'high-score';
 export type ReviewSource = 'llm' | 'rule';
-export type RepoSource = 'legacy' | 'github' | 'manual';
+export type RepoSource = 'legacy' | 'github' | 'manual' | 'curated';
+
+export type Domain =
+  | 'ai'
+  | 'frontend'
+  | 'backend'
+  | 'database'
+  | 'devops'
+  | 'mobile'
+  | 'learning'
+  | 'tools'
+  | 'other';
+
+export type DimensionKey = 'activity' | 'community' | 'growth' | 'sustainability' | 'influence';
+
+export type VerdictKey = 'excellent' | 'good' | 'fair' | 'caution' | 'insufficient';
+
+export type ConfidenceKey = 'high' | 'medium' | 'low' | 'insufficient';
+
+export type RiskSeverity = 'info' | 'warn' | 'risk';
 
 export interface RepoMetric {
   period: string;
   openrank: number | null;
   stars: number | null;
+  activity: number | null;
+  attention: number | null;
+  participants: number | null;
+  issueResponse7d: number | null;
+  issuesNew: number | null;
+  issuesClosed: number | null;
+  changeRequests: number | null;
+  newContributors: number | null;
+}
+
+export interface RiskFlag {
+  id: string;
+  severity: RiskSeverity;
+  label_zh: string;
+  label_en: string;
+  evidence: string;
+}
+
+export interface HealthInfo {
+  score: number | null;
+  verdict: VerdictKey;
+  verdictLabel: string;
+  confidence: ConfidenceKey;
+  dataCoverage: number;
+  dimensions: Record<DimensionKey, number | null>;
+  flags: RiskFlag[];
+  summary: string;
 }
 
 export interface Repo {
@@ -19,26 +65,57 @@ export interface Repo {
   period: string | null;
   tags: string[];
   segments: Segment[];
+  domain: Domain;
   source: RepoSource;
   createdAt: string | null;
   pushedAt: string | null;
   addedAt: string | null;
   metrics: RepoMetric[];
+  health: HealthInfo;
   review: string;
   reviewSource: ReviewSource;
 }
 
+export interface InsightPick {
+  full_name: string;
+  reason: string;
+  score: number | null;
+  verdict: VerdictKey;
+  verdictLabel: string;
+  openrankChangePct: number | null;
+  starsChangePct: number | null;
+  activityChangePct: number | null;
+  riskCount: number;
+}
+
+export interface Insights {
+  generatedAt: string;
+  windowMonths: number;
+  method?: string;
+  rising: InsightPick[];
+  newEntrants: InsightPick[];
+  warnings: InsightPick[];
+}
+
 export interface DatasetMeta {
   generatedAt: string;
+  latestPeriod?: string | null;
   reviewsUpdatedAt?: string;
   counts?: {
     total?: number;
     legacy?: number;
+    established?: number;
     radar?: number;
     highScore?: number;
     withOpenrank?: number;
     withMetrics?: number;
+    withCompleteMetrics?: number;
+    withHealth?: number;
+    highConfidence?: number;
     languages?: number;
+    domains?: Record<string, number>;
+    verdicts?: Record<string, number>;
+    confidence?: Record<string, number>;
     reviews?: {
       total?: number;
       llm?: number;
@@ -46,5 +123,7 @@ export interface DatasetMeta {
     };
   };
   sources?: Record<string, unknown>;
+  healthModel?: Record<string, unknown>;
+  insights?: Record<string, number>;
   warnings?: string[];
 }

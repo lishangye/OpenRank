@@ -2,35 +2,29 @@
   "manualRepos": ["X-lab2017/open-digger"],
   "searchQueries": [
     {
-      "name": "新近创建",
-      "createdWithinDays": 540,
+      "name": "2020-2022 成长期项目",
+      "createdAfterDays": 2250,
+      "createdBeforeDays": 1400,
       "pushedWithinDays": 60,
-      "minStars": 300,
-      "perPage": 30
-    },
-    {
-      "name": "成长期新库",
-      "createdBeforeDays": 540,
-      "createdAfterDays": 1825,
-      "pushedWithinDays": 30,
       "minStars": 1000,
-      "perPage": 30
+      "perPage": 20
     },
     {
-      "name": "近期活跃新库",
-      "createdWithinDays": 1095,
+      "name": "2022-2024 活跃成长期项目",
+      "createdAfterDays": 1400,
+      "createdBeforeDays": 950,
+      "pushedWithinDays": 60,
+      "minStars": 800,
+      "perPage": 20
+    },
+    {
+      "name": "2023-2024 新锐项目",
+      "createdAfterDays": 1300,
+      "createdBeforeDays": 950,
       "pushedWithinDays": 30,
       "minStars": 500,
-      "perPage": 30
-    },
-    {
-      "name": "成长期活跃库",
-      "createdBeforeDays": 1095,
-      "createdAfterDays": 1825,
-      "pushedWithinDays": 60,
-      "minStars": 500,
-      "maxStars": 12000,
-      "perPage": 25
+      "maxStars": 20000,
+      "perPage": 20
     }
   ]
 }
