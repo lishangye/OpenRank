@@ -1,0 +1,36 @@
+{
+  "manualRepos": ["X-lab2017/open-digger"],
+  "searchQueries": [
+    {
+      "name": "新近创建",
+      "createdWithinDays": 540,
+      "pushedWithinDays": 60,
+      "minStars": 300,
+      "perPage": 30
+    },
+    {
+      "name": "成长期新库",
+      "createdBeforeDays": 540,
+      "createdAfterDays": 1825,
+      "pushedWithinDays": 30,
+      "minStars": 1000,
+      "perPage": 30
+    },
+    {
+      "name": "近期活跃新库",
+      "createdWithinDays": 1095,
+      "pushedWithinDays": 30,
+      "minStars": 500,
+      "perPage": 30
+    },
+    {
+      "name": "成长期活跃库",
+      "createdBeforeDays": 1095,
+      "createdAfterDays": 1825,
+      "pushedWithinDays": 60,
+      "minStars": 500,
+      "maxStars": 12000,
+      "perPage": 25
+    }
+  ]
+}
