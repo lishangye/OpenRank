@@ -9,6 +9,7 @@ import type { DatasetMeta, Insights, Repo } from './types';
 import { CompareView } from './views/CompareView';
 import { DetailView } from './views/DetailView';
 import { HomeView } from './views/HomeView';
+import { DevView } from './views/DevView';
 
 export function App() {
   const [route, setRoute] = useState<Route>(() => parseHashRoute(window.location.hash));
@@ -63,6 +64,10 @@ export function App() {
       document.title = `${route.owner}/${route.repo} · 体检报告 · OpenRank`;
     } else if (route.name === 'compare') {
       document.title = '项目对比 · OpenRank 体检雷达';
+    } else if (route.name === 'dev') {
+      document.title = route.username
+        ? `@${route.username} · 开发者侧写 · OpenRank`
+        : '开发者侧写 · GitHub 账号画像与项目匹配 · OpenRank';
     } else {
       document.title = 'OpenRank · 开源项目体检与选型雷达';
     }
@@ -85,6 +90,7 @@ export function App() {
           </a>
           <nav className="site-nav" aria-label="主导航">
             <a href="#/">首页</a>
+            <a href="#/dev">开发者侧写</a>
             <a href={compare.length >= 2 ? compareHash(compare) : '#/compare'}>对比</a>
             <a href={REPO_REQUEST_URL} target="_blank" rel="noopener noreferrer">
               求体检
@@ -125,6 +131,8 @@ export function App() {
             onRemoveCompare={removeCompare}
             onClearCompare={clearCompare}
           />
+        ) : route.name === 'dev' ? (
+          <DevView username={route.username} repos={repos ?? []} />
         ) : (
           <DetailView
             key={`${route.owner}/${route.repo}`}
@@ -160,11 +168,12 @@ export function App() {
           </span>
           <span>
             数据来源：GitHub API · OpenDigger · 旧版 rankopen.sql 基线 ·{' '}
+            <a href="#/dev">开发者侧写 / 项目匹配</a> ·{' '}
             <a href={REPO_REQUEST_URL} target="_blank" rel="noopener noreferrer">
               求体检 / 推荐仓库
             </a>
           </span>
-          <span>健康分仅供参考 · 收藏、对比与笔记仅存本机浏览器</span>
+          <span>健康分与开发者画像仅供参考 · 收藏、对比与笔记仅存本机浏览器</span>
         </div>
       </footer>
     </div>

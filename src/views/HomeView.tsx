@@ -204,6 +204,13 @@ export function HomeView({
           <span aria-hidden="true">🏆</span> 2025 “OpenRank杯”开源数字生态分析与应用创新赛（OpenSODA 2025）三等奖
         </a>
 
+        <div className="hero-actions">
+          <a className="btn btn-primary dev-cta" href="#/dev">
+            开发者侧写 · GitHub 账号画像 + 项目匹配 →
+          </a>
+          <span className="hero-action-note">输入 GitHub 用户名，浏览器内生成六维画像与目录匹配，不上传数据</span>
+        </div>
+
         <div className="hero-search">
           <label htmlFor="search-input" className="sr-only">
             搜索仓库
@@ -239,6 +246,23 @@ export function HomeView({
           <a className="meta-chip meta-chip-link" href={REPO_REQUEST_URL} target="_blank" rel="noopener noreferrer">
             没找到想查的项目？求体检 ↗
           </a>
+        </div>
+      </section>
+
+      <section className="panel dev-promo" aria-labelledby="dev-promo-title">
+        <div>
+          <p className="eyebrow">Developer Profile &amp; Match</p>
+          <h2 id="dev-promo-title">开发者侧写：从 GitHub 账号到 OpenRank 项目匹配</h2>
+          <p className="dev-promo-text">
+            输入 GitHub 用户名，纯浏览器内聚合公开仓库：六维公开画像、中文侧写与任务侧写、适合参与的协作任务类型，并结合本目录 263
+            个项目给出带理由的个性化匹配。
+          </p>
+        </div>
+        <div className="dev-promo-actions">
+          <a className="btn btn-primary" href="#/dev">
+            生成开发者侧写 →
+          </a>
+          <span className="muted">试试 @antfu · @torvalds · @sindresorhus</span>
         </div>
       </section>
 
