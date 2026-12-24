@@ -1,0 +1,39 @@
+{
+  "generatedAt": "2026-12-24T11:13:22.415Z",
+  "counts": {
+    "total": 171,
+    "legacy": 106,
+    "radar": 65,
+    "highScore": 5,
+    "withOpenrank": 124,
+    "withMetrics": 18,
+    "languages": 24,
+    "reviews": {
+      "total": 171,
+      "llm": 0,
+      "rule": 171
+    }
+  },
+  "sources": {
+    "legacy": {
+      "file": "scripts/legacy-repos.json",
+      "count": 106
+    },
+    "github": {
+      "status": "ok",
+      "queries": 4,
+      "succeeded": 4,
+      "freshCandidates": 65,
+      "manualSucceeded": 1
+    },
+    "opendigger": {
+      "status": "partial",
+      "reposAttempted": 65,
+      "openrankSucceeded": 18,
+      "openrankFailed": 47,
+      "starsSucceeded": 18
+    },
+    "searchPartial": false
+  },
+  "warnings": []
+}

@@ -1,0 +1,114 @@
+import { formatCompact } from '../lib/format';
+
+export interface TrendPoint {
+  period: string;
+  value: number | null;
+}
+
+interface TrendChartProps {
+  title: string;
+  color: string;
+  points: TrendPoint[];
+  formatValue: (value: number) => string;
+}
+
+const WIDTH = 560;
+const HEIGHT = 190;
+const PADDING = { top: 18, right: 20, bottom: 30, left: 58 };
+
+export function TrendChart({ title, color, points, formatValue }: TrendChartProps) {
+  const valid = points.filter(
+    (point): point is { period: string; value: number } =>
+      point.value !== null && Number.isFinite(point.value),
+  );
+  if (valid.length === 0) return null;
+
+  const values = valid.map((point) => point.value);
+  const rawMin = Math.min(...values);
+  const rawMax = Math.max(...values);
+  const span = rawMax - rawMin;
+  const pad = span === 0 ? Math.max(Math.abs(rawMax) * 0.1, 1) : span * 0.08;
+  const min = rawMin - pad;
+  const max = rawMax + pad;
+
+  const plotWidth = WIDTH - PADDING.left - PADDING.right;
+  const plotHeight = HEIGHT - PADDING.top - PADDING.bottom;
+  const xOf = (index: number) =>
+    valid.length === 1
+      ? PADDING.left + plotWidth / 2
+      : PADDING.left + (index / (valid.length - 1)) * plotWidth;
+  const yOf = (value: number) =>
+    PADDING.top + plotHeight - ((value - min) / (max - min)) * plotHeight;
+
+  const coords = valid.map((point, index) => ({ x: xOf(index), y: yOf(point.value) }));
+  const polyline = coords.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ');
+  const lastCoord = coords[coords.length - 1];
+  const lastPoint = valid[valid.length - 1];
+  const ticks = [max, (max + min) / 2, min];
+  const firstPeriod = valid[0].period;
+  const lastPeriod = lastPoint.period;
+
+  return (
+    <div className="chart-card">
+      <div className="chart-head">
+        <h3>{title}</h3>
+        <span className="chart-latest" style={{ color }}>
+          {formatValue(lastPoint.value)}
+          {lastPeriod ? <span className="chart-period"> · {lastPeriod}</span> : null}
+        </span>
+      </div>
+      <svg
+        className="trend-svg"
+        viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
+        role="img"
+        aria-label={`${title} 月度趋势，从 ${firstPeriod} 到 ${lastPeriod}`}
+      >
+        {ticks.map((tick, index) => {
+          const y = yOf(tick);
+          return (
+            <g key={index}>
+              <line
+                x1={PADDING.left}
+                x2={WIDTH - PADDING.right}
+                y1={y}
+                y2={y}
+                className="chart-grid"
+              />
+              <text x={PADDING.left - 8} y={y + 4} textAnchor="end" className="chart-axis-label">
+                {formatCompact(tick)}
+              </text>
+            </g>
+          );
+        })}
+        <polyline
+          points={polyline}
+          fill="none"
+          stroke={color}
+          strokeWidth="2.5"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        />
+        {coords.length <= 24 ? (
+          coords.map((point, index) => (
+            <circle key={index} cx={point.x} cy={point.y} r="2.4" fill={color} />
+          ))
+        ) : (
+          <circle cx={lastCoord.x} cy={lastCoord.y} r="4" fill={color} />
+        )}
+        <text x={PADDING.left} y={HEIGHT - 8} className="chart-axis-label">
+          {firstPeriod}
+        </text>
+        {lastPeriod !== firstPeriod ? (
+          <text
+            x={WIDTH - PADDING.right}
+            y={HEIGHT - 8}
+            textAnchor="end"
+            className="chart-axis-label"
+          >
+            {lastPeriod}
+          </text>
+        ) : null}
+      </svg>
+    </div>
+  );
+}
