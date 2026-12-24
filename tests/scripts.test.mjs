@@ -8,6 +8,7 @@ import {
   buildMetricSeries,
   buildRuleReview,
   computeTrend,
+  metricMapFromSeries,
   normalizeMonthlySeries,
   validateDataset,
 } from '../scripts/lib/data.mjs';
@@ -76,6 +77,30 @@ test('buildMetricSeries combines openrank and stars by month', () => {
     { period: '2024-04', openrank: null, stars: 9 },
   ]);
   assert.deepEqual(buildMetricSeries(null, null), []);
+});
+
+test('metricMapFromSeries extracts valid values for last-good metric fallback', () => {
+  const metrics = [
+    { period: '2024-01', openrank: 10, stars: null },
+    { period: '2024-02', openrank: null, stars: 5 },
+    { period: 'bad', openrank: 3, stars: 4 },
+    { period: '2024-03', openrank: Number.NaN, stars: 6 },
+  ];
+  assert.deepEqual(metricMapFromSeries(metrics, 'openrank'), { '2024-01': 10 });
+  assert.deepEqual(metricMapFromSeries(metrics, 'stars'), { '2024-02': 5, '2024-03': 6 });
+  assert.deepEqual(metricMapFromSeries(null, 'openrank'), {});
+
+  // A transient OpenRank failure keeps the last-good series while still updating stars.
+  const merged = buildMetricSeries(
+    metricMapFromSeries(metrics, 'openrank'),
+    { '2024-02': 7, '2024-03': 8 },
+    { limit: 3 },
+  );
+  assert.deepEqual(merged, [
+    { period: '2024-01', openrank: 10, stars: null },
+    { period: '2024-02', openrank: null, stars: 7 },
+    { period: '2024-03', openrank: null, stars: 8 },
+  ]);
 });
 
 test('computeTrend from script helper matches frontend semantics', () => {
