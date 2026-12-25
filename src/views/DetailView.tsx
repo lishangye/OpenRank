@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   DomainBadge,
   ForecastBadge,
@@ -20,7 +20,14 @@ import {
 import { TrendChart, type TrendPoint } from '../components/TrendChart';
 import { useActionPlan } from '../hooks/useLocalUserData';
 import type { ToggleCompareResult } from '../lib/compare';
+import { loadRepoShard } from '../lib/data';
 import { formatDateOnly, formatDateTime, formatInteger, formatOpenrank } from '../lib/format';
+import {
+  GithubApiError,
+  formatResetTime,
+  readGithubToken,
+  saveGithubToken,
+} from '../lib/github';
 import {
   DIMENSION_DESCRIPTIONS,
   DIMENSION_LABELS,
@@ -37,7 +44,8 @@ import {
   notableRiskCount,
   windowStats,
 } from '../lib/health';
-import { OPENDIGGER_URL, safeExternalUrl } from '../lib/links';
+import { OPENDIGGER_URL, REPO_REQUEST_URL, safeExternalUrl } from '../lib/links';
+import { runLiveRepoCheck, type LiveRepoResult } from '../lib/liveRepo';
 import {
   buildAudienceHints,
   CATEGORY_LABELS,
@@ -47,14 +55,16 @@ import {
 import { SEGMENT_LABELS } from '../lib/repos';
 import { compareHash, repoHash } from '../lib/routes';
 import { computeTrend } from '../lib/trend';
-import type { DatasetMeta, Repo, RepoSource } from '../types';
+import type { DatasetMeta, IndexRepo, Repo, RepoSource } from '../types';
 
 interface DetailViewProps {
   owner: string;
   name: string;
-  repo: Repo | undefined;
-  allRepos: Repo[];
+  indexRepo: IndexRepo | undefined;
+  allRepos: IndexRepo[];
   meta?: DatasetMeta | null;
+  catalogLoading: boolean;
+  catalogError: string | null;
   favorites: ReadonlySet<string>;
   onToggleFavorite: (fullName: string) => void;
   notes: Record<string, string>;
@@ -62,6 +72,8 @@ interface DetailViewProps {
   compare: ReadonlySet<string>;
   onToggleCompare: (fullName: string) => ToggleCompareResult;
 }
+
+const SHARD_LOAD_ERROR = '详情分片加载失败';
 
 const SOURCE_LABELS: Record<RepoSource, string> = {
   legacy: '历史基线（rankopen.sql 转换，已补充 OpenDigger 指标）',
@@ -73,9 +85,11 @@ const SOURCE_LABELS: Record<RepoSource, string> = {
 export function DetailView({
   owner,
   name,
-  repo,
+  indexRepo,
   allRepos,
   meta = null,
+  catalogLoading,
+  catalogError,
   favorites,
   onToggleFavorite,
   notes,
@@ -87,6 +101,81 @@ export function DetailView({
   const [compareNotice, setCompareNotice] = useState('');
   const [recLang, setRecLang] = useState<'zh' | 'en'>('zh');
   const { actionPlan, toggleAction } = useActionPlan();
+
+  const [shardRepo, setShardRepo] = useState<Repo | null>(null);
+  const [shardLoading, setShardLoading] = useState(false);
+  const [shardError, setShardError] = useState<string | null>(null);
+  const [shardRetryKey, setShardRetryKey] = useState(0);
+  const [liveResult, setLiveResult] = useState<LiveRepoResult | null>(null);
+  const [liveLoading, setLiveLoading] = useState(false);
+  const [liveError, setLiveError] = useState<GithubApiError | null>(null);
+  const [liveRetryKey, setLiveRetryKey] = useState(0);
+  const [tokenDraft, setTokenDraft] = useState(() => readGithubToken(typeof window !== 'undefined' ? window.sessionStorage : null));
+  const [tokenNotice, setTokenNotice] = useState('');
+  const [hasToken, setHasToken] = useState(() => Boolean(readGithubToken(typeof window !== 'undefined' ? window.sessionStorage : null)));
+
+  const repo = indexRepo ? shardRepo : liveResult?.repo ?? null;
+
+  // Load full detail shard on demand when the repo is in the catalog index.
+  useEffect(() => {
+    if (!indexRepo) return;
+    let cancelled = false;
+    const controller = new AbortController();
+    setShardLoading(true);
+    setShardError(null);
+    loadRepoShard(indexRepo.owner, indexRepo.repo, controller.signal)
+      .then((data) => {
+        if (cancelled) return;
+        setShardRepo(data);
+        setShardLoading(false);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        setShardError(error instanceof Error ? error.message : String(error));
+        setShardLoading(false);
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [indexRepo, shardRetryKey]);
+
+  // Repo not in catalog: run browser-direct live health check automatically.
+  useEffect(() => {
+    if (indexRepo || catalogLoading) return;
+    let cancelled = false;
+    const controller = new AbortController();
+    setLiveLoading(true);
+    setLiveError(null);
+    const token = readGithubToken(window.sessionStorage);
+    runLiveRepoCheck(owner, name, {
+      meta,
+      token,
+      storage: window.localStorage,
+      signal: controller.signal,
+    })
+      .then((result) => {
+        if (cancelled) return;
+        setLiveResult(result);
+        setLiveLoading(false);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        const ghError =
+          error instanceof GithubApiError
+            ? error
+            : new GithubApiError('network', error instanceof Error ? error.message : '网络请求失败，请稍后重试。');
+        if (ghError.kind === 'aborted') return;
+        setLiveError(ghError);
+        setLiveLoading(false);
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [indexRepo, catalogLoading, catalogError, owner, name, meta, liveRetryKey]);
 
   const similar = useMemo(
     () => (repo ? findSimilarRepos(repo, allRepos, 4) : []),
@@ -104,13 +193,167 @@ export function DetailView({
     </a>
   );
 
+  function saveLiveToken() {
+    saveGithubToken(window.sessionStorage, tokenDraft);
+    const next = tokenDraft.trim();
+    setHasToken(Boolean(next));
+    setTokenNotice(next ? 'Token 已保存到当前标签页 sessionStorage，仅会发送到 api.github.com。' : '已清除 Token，将使用匿名配额。');
+    setLiveRetryKey((key) => key + 1);
+  }
+
+  const tokenPanel = (
+    <details className="panel dev-advanced">
+      <summary>高级选项：可选 GitHub Token（仅存当前标签页 sessionStorage）</summary>
+      <div className="dev-token-form">
+        <div className="field">
+          <label htmlFor="live-token-input">GitHub Token（可选，password 输入）</label>
+          <input
+            id="live-token-input"
+            type="password"
+            value={tokenDraft}
+            onChange={(event) => setTokenDraft(event.target.value)}
+            placeholder="留空表示匿名请求（每小时 60 次）"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </div>
+        <div className="dev-token-actions">
+          <button type="button" className="btn btn-primary" onClick={saveLiveToken} disabled={liveLoading}>
+            保存并重新体检
+          </button>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              setTokenDraft('');
+              saveGithubToken(window.sessionStorage, '');
+              setHasToken(false);
+              setTokenNotice('已清除 Token。');
+            }}
+            disabled={!hasToken && !tokenDraft}
+          >
+            清除 Token
+          </button>
+        </div>
+      </div>
+      {tokenNotice ? (
+        <p className="dev-notice" role="status">
+          {tokenNotice}
+        </p>
+      ) : null}
+      <p className="panel-note">
+        匿名 GitHub API 限制为每 IP 每小时 60 次；即时体检最多使用 2 次请求（仓库元数据 + 最新 Release）。Token
+        仅保存在本会话 sessionStorage，不会写入 localStorage、URL 或日志。
+      </p>
+    </details>
+  );
+
+  if (indexRepo && (shardLoading || !shardRepo) && !shardError) {
+    return (
+      <div className="detail-view">
+        {backLink}
+        <div className="state state-loading" aria-live="polite">
+          <p>正在按需加载 {indexRepo.full_name} 的详情分片…</p>
+          <p className="muted">仅请求当前仓库的分片，并在内存中缓存。</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (indexRepo && shardError && !shardRepo) {
+    return (
+      <div className="detail-view">
+        {backLink}
+        <div className="state state-error" role="alert">
+          <p>{SHARD_LOAD_ERROR}：{shardError}</p>
+          <div className="state-actions">
+            <button type="button" className="btn" onClick={() => setShardRetryKey((key) => key + 1)}>
+              重试
+            </button>
+            <a className="btn" href="#/">
+              返回首页
+            </a>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!indexRepo && catalogLoading) {
+    return (
+      <div className="detail-view">
+        {backLink}
+        <div className="state state-loading" aria-live="polite">
+          <p>正在加载目录索引，确认 {owner}/{name} 是否已收录…</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!repo && liveLoading) {
+    return (
+      <div className="detail-view">
+        {backLink}
+        <div className="state state-loading" aria-live="polite" aria-busy="true">
+          <p>正在浏览器内实时体检 {owner}/{name}…</p>
+          <p className="muted">
+            最多 2 次 GitHub REST 请求（仓库元数据 + 最新 Release）与 10 项 OpenDigger 公共指标并发请求；结果缓存 6 小时。
+          </p>
+        </div>
+        {tokenPanel}
+      </div>
+    );
+  }
+
+  if (!repo && liveError) {
+    const reset = formatResetTime(liveError.rateLimit.resetAt);
+    const title =
+      liveError.kind === 'not_found'
+        ? `未找到 GitHub 仓库 ${owner}/${name}`
+        : liveError.kind === 'rate_limit'
+          ? 'GitHub API 请求触发限流'
+          : liveError.kind === 'invalid_user'
+            ? '仓库名称格式不正确'
+            : liveError.kind === 'network'
+              ? '网络请求失败'
+              : 'GitHub 实时体检失败';
+    const body =
+      liveError.kind === 'not_found'
+        ? '该仓库可能为私有、已改名或拼写有误；请检查 owner/repo 或 GitHub URL。'
+        : liveError.kind === 'rate_limit'
+          ? `GitHub 匿名 API 配额受限。预计重置时间：${reset}。可在下方高级选项中填写可选 GitHub Token 提高配额，或稍后重试。`
+          : liveError.kind === 'network'
+            ? '无法连接 api.github.com，请检查网络、代理或浏览器拦截设置后重试。'
+            : liveError.message;
+    return (
+      <div className="detail-view">
+        <div className="detail-topline">{backLink}</div>
+        <div className="state state-error" role="alert">
+          <h2>{title}</h2>
+          <p>{body}</p>
+          <div className="state-actions">
+            <button type="button" className="btn btn-primary" onClick={() => setLiveRetryKey((key) => key + 1)}>
+              重试
+            </button>
+            <a className="btn" href="#/">
+              返回首页
+            </a>
+            <a className="btn" href={REPO_REQUEST_URL} target="_blank" rel="noopener noreferrer">
+              求体检 / 提交收录申请 ↗
+            </a>
+          </div>
+        </div>
+        {tokenPanel}
+      </div>
+    );
+  }
+
   if (!repo) {
     return (
       <div className="detail-view">
         {backLink}
-        <div className="state" role="alert">
-          <p>未找到仓库 {owner}/{name}。</p>
-          <p className="muted">它可能不在当前静态数据集中，或链接中的名称有误。</p>
+        <div className="state state-loading" aria-live="polite">
+          <p>正在准备 {owner}/{name} 的体检报告…</p>
         </div>
       </div>
     );
@@ -211,6 +454,43 @@ export function DetailView({
           去对比 →
         </a>
       </div>
+
+      {liveResult ? (
+        <section
+          className={`panel live-fetch-banner ${liveResult.mode === 'live-only' ? 'live-fetch-banner-diagnostic' : ''}`}
+          role="status"
+          aria-labelledby="live-fetch-title"
+        >
+          <div className="panel-head">
+            <h2 id="live-fetch-title">
+              {liveResult.mode === 'live-only'
+                ? 'GitHub 实时活性诊断模式（OpenDigger 历史指标暂不可用）'
+                : '未收录仓库 · 浏览器实时体检'}
+            </h2>
+            <span className="muted">
+              {liveResult.cached
+                ? `命中 6 小时本机缓存（${formatDateTime(liveResult.cachedAt)}）`
+                : `浏览器直连体检完成于 ${formatDateTime(liveResult.cachedAt)}`}
+            </span>
+          </div>
+          <p>{liveResult.opendiggerMessage}</p>
+          {liveResult.mode === 'live-only' ? (
+            <p>
+              仍展示完整的 GitHub 实时活性诊断：Stars / Forks / Open Issues / License / Topics / 最新 Release / 活跃状态与活跃分 /
+              风险标记 / 行动建议。历史月度趋势、五维健康分与预测暂不可用；如需纳入每日静态目录，欢迎{' '}
+              <a href={REPO_REQUEST_URL} target="_blank" rel="noopener noreferrer">
+                求体检 / 提交收录申请 ↗
+              </a>
+              。
+            </p>
+          ) : (
+            <p className="muted">
+              已按 meta.json 导出的 healthModel.referenceQuantiles 与校准锚点做分位插值 + v1.1 校准，并叠加 GitHub 实时活跃护栏；结果仅存本机
+              6 小时缓存。
+            </p>
+          )}
+        </section>
+      ) : null}
 
       <header className="panel detail-head">
         <div className="detail-head-main">

@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-25T02:58:07.621Z",
+  "generatedAt": "2026-12-25T03:08:04.398Z",
   "latestPeriod": "2024-10",
-  "liveFetchedAt": "2026-12-25T02:58:07.621Z",
+  "liveFetchedAt": "2026-12-25T03:08:04.398Z",
   "counts": {
     "total": 263,
     "legacy": 106,
@@ -125,8 +125,8 @@
       "repoRequests": 263,
       "releaseRequests": 262,
       "requests": 525,
-      "remaining": 4357,
-      "resetAt": "2026-12-25T03:02:13.000Z"
+      "remaining": 4719,
+      "resetAt": "2026-12-25T04:02:34.000Z"
     },
     "partialFailure": true
   },

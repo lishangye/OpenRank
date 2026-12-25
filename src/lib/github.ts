@@ -308,6 +308,60 @@ async function githubGet(
   }
 }
 
+export interface GitHubLiveRepoPayload {
+  repoData: unknown;
+  releaseData: unknown;
+  releaseStatus: 'ok' | 'none' | 'not_checked';
+}
+
+const REPO_PART_PATTERN = /^[A-Za-z0-9._-]+$/;
+
+/** Fetch GitHub live repo metadata using at most 2 requests (repo + latest release). */
+export async function fetchGithubRepoLive(
+  owner: string,
+  repo: string,
+  options: FetchGithubOptions = {},
+): Promise<GitHubLiveRepoPayload> {
+  if (
+    !REPO_PART_PATTERN.test(owner) ||
+    !REPO_PART_PATTERN.test(repo) ||
+    owner === '.' ||
+    owner === '..' ||
+    repo === '.' ||
+    repo === '..'
+  ) {
+    throw new GithubApiError('invalid_user', '仓库名称格式不正确，应为 owner/repo。');
+  }
+  const path = `${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`;
+  const repoData = await githubGet(
+    `${GITHUB_API_BASE}/repos/${path}`,
+    options,
+    `未找到 GitHub 仓库 ${owner}/${repo}（可能是私有仓库、已改名或拼写有误）。`,
+  );
+  let releaseData: unknown = null;
+  let releaseStatus: GitHubLiveRepoPayload['releaseStatus'] = 'not_checked';
+  try {
+    releaseData = await githubGet(
+      `${GITHUB_API_BASE}/repos/${path}/releases/latest`,
+      options,
+      `仓库 ${owner}/${repo} 暂无 Release。`,
+    );
+    releaseStatus = 'ok';
+  } catch (error) {
+    if (error instanceof GithubApiError) {
+      if (error.kind === 'aborted' || error.kind === 'rate_limit') throw error;
+      if (error.kind === 'not_found') {
+        releaseStatus = 'none';
+      } else {
+        releaseStatus = 'not_checked';
+      }
+    } else {
+      releaseStatus = 'not_checked';
+    }
+  }
+  return { repoData, releaseData, releaseStatus };
+}
+
 /**
  * Fetch at most 3 requests per lookup:
  * 1) /users/{login}; 2) repos page 1; 3) repos page 2 only when page 1 is full.

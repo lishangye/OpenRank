@@ -1,4 +1,4 @@
-import type { Domain, Repo } from '../types';
+import type { Domain, IndexRepo } from '../types';
 import type { DevStats } from './devProfile';
 import { formatDateOnly } from './format';
 import { DOMAIN_LABELS } from './health';
@@ -11,7 +11,7 @@ export interface DevMatchBreakdown {
 }
 
 export interface DevMatch {
-  repo: Repo;
+  repo: IndexRepo;
   matchScore: number;
   reasons: string[];
   breakdown: DevMatchBreakdown;
@@ -61,7 +61,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  */
 export function matchReposForDeveloper(
   stats: DevStats,
-  catalog: Repo[] | null | undefined,
+  catalog: IndexRepo[] | null | undefined,
   options: DevMatchOptions = {},
 ): DevMatch[] {
   const list = Array.isArray(catalog) ? catalog : [];
@@ -86,7 +86,7 @@ export function matchReposForDeveloper(
 
   const seen = new Set<string>();
   const candidates: Array<{
-    repo: Repo;
+    repo: IndexRepo;
     baseScore: number;
     langKey: string;
     reasons: string[];
@@ -130,7 +130,8 @@ export function matchReposForDeveloper(
 
     const pushedAt = live?.pushedAt ?? repo.pushedAt ?? null;
     const pushedMs = parseTime(pushedAt);
-    const referenceMs = parseTime(live?.fetchedAt) ?? nowMs;
+    const fetchedAt = live && 'fetchedAt' in live && typeof live.fetchedAt === 'string' ? live.fetchedAt : null;
+    const referenceMs = parseTime(fetchedAt) ?? nowMs;
     const recentPush =
       pushedMs !== null && Math.max(0, referenceMs - pushedMs) / DAY_MS <= 180;
     const recentPoints = recentPush && !archived ? 2 : 0;

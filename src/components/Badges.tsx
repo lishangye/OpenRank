@@ -3,7 +3,7 @@ import { formatSigned } from '../lib/format';
 import { getLiveStatus } from '../lib/live';
 import { SEGMENT_LABELS } from '../lib/repos';
 import type { Trend } from '../lib/trend';
-import type { Domain, ForecastInfo, LiveActivity, LiveInfo, ReviewSource, Segment } from '../types';
+import type { Domain, ForecastInfo, ForecastSummary, LiveActivity, LiveInfo, LiveSummary, ReviewSource, Segment } from '../types';
 
 const SEGMENT_ORDER: Segment[] = ['radar', 'established', 'legacy', 'high-score'];
 
@@ -38,17 +38,18 @@ export function TrendBadge({ trend }: { trend: Trend | null }) {
   );
 }
 
-export function ForecastBadge({ forecast }: { forecast: ForecastInfo | null | undefined }) {
+export function ForecastBadge({ forecast }: { forecast: ForecastInfo | ForecastSummary | null | undefined }) {
   if (!forecast) return null;
   const arrow = forecast.direction === 'rising' ? '↑' : forecast.direction === 'falling' ? '↓' : '→';
   const dirZh = forecast.direction === 'rising' ? '上升' : forecast.direction === 'falling' ? '下降' : '平稳';
   const pct = forecast.changePct === null ? '' : ` ${formatSignedPercent(forecast.changePct)}`;
-  const mape =
-    forecast.backtestMape === null ? '回测样本不足' : `回测 MAPE ${forecast.backtestMape.toFixed(1)}%`;
+  const full = 'backtestMape' in forecast ? forecast : null;
+  const horizon = full?.horizonMonths ?? 6;
+  const mape = full ? (full.backtestMape === null ? '回测样本不足' : `回测 MAPE ${full.backtestMape.toFixed(1)}%`) : '详见体检报告';
   return (
     <span
       className={`forecast-badge forecast-${forecast.direction}`}
-      title={`OpenRank 未来 ${forecast.horizonMonths} 个月预测：${dirZh}${pct}（锚定最新采样月 ${forecast.sourcePeriod}，非相对今天；置信度 ${forecast.confidence}，${mape}）`}
+      title={`OpenRank 未来 ${horizon} 个月预测：${dirZh}${pct}（锚定最新采样月 ${forecast.sourcePeriod}，非相对今天；置信度 ${forecast.confidence}，${mape}）`}
     >
       {arrow} 预测{pct}
     </span>
@@ -59,7 +60,7 @@ export function LiveStatusBadge({
   live,
   liveActivity,
 }: {
-  live: LiveInfo | null | undefined;
+  live: LiveInfo | LiveSummary | null | undefined;
   liveActivity?: LiveActivity | null;
 }) {
   const status = getLiveStatus(live, liveActivity);

@@ -127,7 +127,27 @@ export interface HealthInfo {
   liveGuardrail?: LiveGuardrail | null;
 }
 
-export interface Repo {
+export interface LiveSummary {
+  pushedAt: string | null;
+  archived: boolean;
+  disabled: boolean;
+  license: string | null;
+  topics: string[];
+  releaseStatus: 'ok' | 'none' | 'not_checked';
+  latestRelease: LiveRelease | null;
+  liveActivity?: LiveActivity;
+  flags: RiskFlag[];
+}
+
+export interface ForecastSummary {
+  direction: ForecastDirection;
+  changePct: number | null;
+  confidence: ConfidenceKey;
+  sourcePeriod: string;
+}
+
+/** Lightweight catalog entry loaded from public/data/index.json. */
+export interface IndexRepo {
   full_name: string;
   owner: string;
   repo: string;
@@ -142,9 +162,15 @@ export interface Repo {
   source: RepoSource;
   createdAt: string | null;
   pushedAt: string | null;
+  health: HealthInfo;
+  live: LiveSummary | null;
+  forecast: ForecastSummary | null;
+}
+
+/** Full per-repo detail loaded on demand from public/data/repos/<slug>.json. */
+export interface Repo extends Omit<IndexRepo, 'live' | 'forecast'> {
   addedAt: string | null;
   metrics: RepoMetric[];
-  health: HealthInfo;
   live: LiveInfo | null;
   forecast: ForecastInfo | null;
   forecastReason: string | null;
@@ -231,8 +257,29 @@ export interface DatasetMeta {
   sources?: Record<string, unknown>;
   healthModel?: Record<string, unknown> & {
     version?: string;
+    overallWeights?: Partial<Record<DimensionKey, number>>;
+    dimensions?: Record<
+      DimensionKey,
+      {
+        labelZh?: string;
+        labelEn?: string;
+        weight?: number;
+        descriptionZh?: string;
+        components?: Array<{ key: string; labelZh?: string; weight: number }>;
+      }
+    >;
+    windowMonths?: number;
+    dimensionMinConfidence?: number;
+    minOverallCoverage?: number;
     calibration?: HealthModelCalibration;
     referenceQuantiles?: HealthModelReferenceQuantiles;
+    liveGuardrails?: {
+      archived?: { capScore: number; capVerdict: 'caution' | 'fair' };
+      disabled?: { capScore: number; capVerdict: 'caution' | 'fair' };
+      inactive365d?: { minDays: number; capScore: number; capVerdict: 'caution' | 'fair' };
+      stale180d?: { minDays: number; capScore: number; capVerdict: 'caution' | 'fair' };
+    };
+    verdictThresholds?: Record<string, number | null>;
   };
   insights?: Record<string, number>;
   warnings?: string[];

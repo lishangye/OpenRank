@@ -8,23 +8,30 @@
  * - Without LLM env vars, or when a call fails: falls back to deterministic rule-based
  *   commentary generated from real fields only (never invents facts or dates).
  *
- * Updates public/data/repos.json (and review counts in meta.json) in place. No server, no DB.
+ * Updates per-repo shards public/data/repos/<owner>__<repo>.json, rebuilds
+ * public/data/index.json, and updates review counts in meta.json. No server, no DB.
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   MAX_REVIEW_LENGTH,
+  SHARD_DIR,
+  buildIndex,
   buildRuleReview,
   computeTrend,
   formatDateOnly,
   formatOpenrankValue,
+  repoShardFilename,
   validateDataset,
+  validateIndex,
 } from './lib/data.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA_DIR = path.join(ROOT, 'public', 'data');
-const REPOS_PATH = path.join(DATA_DIR, 'repos.json');
+const INDEX_PATH = path.join(DATA_DIR, 'index.json');
+const SHARD_DIR_PATH = path.join(DATA_DIR, SHARD_DIR);
+const LEGACY_REPOS_PATH = path.join(DATA_DIR, 'repos.json');
 const META_PATH = path.join(DATA_DIR, 'meta.json');
 
 function parseLimit(argv) {
@@ -115,6 +122,40 @@ async function callLlm(repo, config) {
   return cleaned.slice(0, MAX_REVIEW_LENGTH);
 }
 
+function loadRepos() {
+  if (existsSync(LEGACY_REPOS_PATH)) {
+    const legacy = JSON.parse(readFileSync(LEGACY_REPOS_PATH, 'utf8'));
+    if (Array.isArray(legacy)) return legacy;
+  }
+  if (!existsSync(SHARD_DIR_PATH)) {
+    throw new Error('public/data/repos shards not found; run "npm run sync" first');
+  }
+  const files = readdirSync(SHARD_DIR_PATH).filter((name) => name.endsWith('.json')).sort();
+  if (files.length === 0) throw new Error('public/data/repos has no shard files; run "npm run sync" first');
+  return files.map((name) => JSON.parse(readFileSync(path.join(SHARD_DIR_PATH, name), 'utf8')));
+}
+
+function writeRepos(repos, metaGeneratedAt) {
+  const index = buildIndex(repos, {
+    generatedAt:
+      typeof metaGeneratedAt === 'string' && Number.isFinite(Date.parse(metaGeneratedAt))
+        ? metaGeneratedAt
+        : new Date().toISOString(),
+  });
+  const indexValidation = validateIndex(index, repos);
+  if (!indexValidation.ok) {
+    throw new Error(`Invalid index after summarize: ${indexValidation.errors[0]}`);
+  }
+  mkdirSync(SHARD_DIR_PATH, { recursive: true });
+  rmSync(SHARD_DIR_PATH, { recursive: true, force: true });
+  mkdirSync(SHARD_DIR_PATH, { recursive: true });
+  for (const repo of repos) {
+    writeFileSync(path.join(SHARD_DIR_PATH, repoShardFilename(repo.full_name)), `${JSON.stringify(repo)}\n`);
+  }
+  writeFileSync(INDEX_PATH, `${JSON.stringify(index)}\n`);
+  if (existsSync(LEGACY_REPOS_PATH)) rmSync(LEGACY_REPOS_PATH, { force: true });
+}
+
 function updateMetaReviews(repos) {
   if (!existsSync(META_PATH)) return;
   try {
@@ -134,11 +175,14 @@ function updateMetaReviews(repos) {
 }
 
 async function main() {
-  if (!existsSync(REPOS_PATH)) {
-    throw new Error('public/data/repos.json not found; run "npm run sync" first');
+  const repos = loadRepos();
+  if (!Array.isArray(repos)) throw new Error('repository dataset must be an array');
+  let metaGeneratedAt = null;
+  try {
+    if (existsSync(META_PATH)) metaGeneratedAt = JSON.parse(readFileSync(META_PATH, 'utf8')).generatedAt ?? null;
+  } catch {
+    metaGeneratedAt = null;
   }
-  const repos = JSON.parse(readFileSync(REPOS_PATH, 'utf8'));
-  if (!Array.isArray(repos)) throw new Error('public/data/repos.json must be an array');
 
   const limit = parseLimit(process.argv.slice(2));
   const baseUrl = process.env.LLM_BASE_URL?.trim();
@@ -165,7 +209,7 @@ async function main() {
     if (fixed > 0) {
       const validation = validateDataset(repos);
       if (!validation.ok) throw new Error(`Invalid dataset after fallback: ${validation.errors[0]}`);
-      writeFileSync(REPOS_PATH, `${JSON.stringify(repos, null, 2)}\n`);
+      writeRepos(repos, metaGeneratedAt);
       updateMetaReviews(repos);
       written = true;
     }
@@ -220,7 +264,7 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  writeFileSync(REPOS_PATH, `${JSON.stringify(repos, null, 2)}\n`);
+  writeRepos(repos, metaGeneratedAt);
   updateMetaReviews(repos);
   console.log(`Summarize done: llm=${ok}, failed=${failed} (failures kept rule-based reviews).`);
 }

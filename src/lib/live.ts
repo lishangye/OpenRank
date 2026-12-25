@@ -1,4 +1,4 @@
-import type { LiveActivity, LiveActivityStatus, LiveInfo } from '../types';
+import type { LiveActivity, LiveActivityStatus, LiveInfo, LiveSummary } from '../types';
 
 export type LiveStatusKey = 'archived' | 'disabled' | 'stale' | 'quiet' | 'active';
 export type LiveStatusTone = 'risk' | 'warn' | 'quiet' | 'ok';
@@ -36,17 +36,17 @@ export function daysBetweenIso(laterIso: string, earlierIso: string): number | n
  * Uses live.fetchedAt as the reference time so cached snapshots stay honest.
  */
 export function getLiveStatus(
-  live: LiveInfo | null | undefined,
+  live: LiveInfo | LiveSummary | null | undefined,
   liveActivity?: LiveActivity | null,
 ): LiveStatus | null {
   const activity = liveActivity ?? live?.liveActivity ?? null;
   if (!live && !activity) return null;
-  const fetchedDate = live?.fetchedAt ? live.fetchedAt.slice(0, 10) : '—';
+  const fetchedDate = live && 'fetchedAt' in live && live.fetchedAt ? live.fetchedAt.slice(0, 10) : '—';
   const pushedDate = live?.pushedAt ? live.pushedAt.slice(0, 10) : null;
   const days =
     activity?.daysSincePush !== undefined && activity?.daysSincePush !== null
       ? activity.daysSincePush
-      : live?.pushedAt && live?.fetchedAt
+      : live?.pushedAt && live && 'fetchedAt' in live && live.fetchedAt
         ? daysBetweenIso(live.fetchedAt, live.pushedAt)
         : null;
   const activityScore = activity?.activityScore ?? null;
@@ -139,7 +139,7 @@ export function getLiveStatus(
   };
 }
 
-export function liveRiskCount(live: LiveInfo | null | undefined): number {
+export function liveRiskCount(live: LiveInfo | LiveSummary | null | undefined): number {
   if (!live || !Array.isArray(live.flags)) return 0;
   return live.flags.filter((flag) => flag.severity === 'risk' || flag.severity === 'warn').length;
 }
