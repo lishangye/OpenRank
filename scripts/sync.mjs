@@ -17,7 +17,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_SERIES_MONTHS,
-  HEALTH_MODEL,
   HIGH_SCORE_THRESHOLD,
   OPENDIGGER_ENDPOINTS,
   buildMultiMetricSeries,
@@ -29,9 +28,9 @@ import {
 } from './lib/data.mjs';
 import { ALLOWED_DOMAINS, classifyDomain } from './lib/domain.mjs';
 import { forecastOpenrank } from './lib/forecast.mjs';
-import { METRIC_FIELDS, computeCatalogHealth } from './lib/health.mjs';
+import { METRIC_FIELDS, buildHealthModelMeta, computeCatalogHealth } from './lib/health.mjs';
 import { buildInsights } from './lib/insights.mjs';
-import { normalizeLiveMetadata } from './lib/live.mjs';
+import { computeLiveActivity, normalizeLiveMetadata } from './lib/live.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA_DIR = path.join(ROOT, 'public', 'data');
@@ -324,7 +323,9 @@ async function fetchLiveForRepos(repos, previousByKey, generatedAt) {
     const repo = repos[index];
     if (result.source === 'cached') stats.cached += 1;
     else if (result.source === 'missing') stats.missing += 1;
-    repo.live = result.live;
+    repo.live = result.live
+      ? { ...result.live, liveActivity: computeLiveActivity(result.live) }
+      : null;
     if (repo.live) {
       if (repo.live.pushedAt) repo.pushedAt = repo.live.pushedAt;
       if (repo.live.createdAt) repo.createdAt = repo.live.createdAt;
@@ -824,6 +825,9 @@ async function main() {
         (flag) => flag.id === 'live-inactive' || flag.id === 'live-stale-push',
       ),
     ).length,
+    liveActivity: healthCatalog.liveActivityCounts,
+    liveGuardrailTriggered: healthCatalog.liveGuardrailTriggered,
+    liveGuardrailDowngraded: healthCatalog.liveGuardrailDowngraded,
     withForecast: repos.filter((repo) => repo.forecast !== null).length,
     forecastDirections: {
       rising: repos.filter((repo) => repo.forecast?.direction === 'rising').length,
@@ -833,6 +837,7 @@ async function main() {
     languages: new Set(repos.map((repo) => repo.language).filter(Boolean)).size,
     domains: healthCatalog.domainCounts,
     verdicts: healthCatalog.verdictCounts,
+    verdictsBeforeGuardrails: healthCatalog.verdictsBeforeGuardrails,
     confidence: healthCatalog.confidenceCounts,
     reviews: {
       total: repos.filter((repo) => repo.review.trim()).length,
@@ -930,7 +935,7 @@ async function main() {
         liveStats.failed > 0 ||
         liveStats.rateLimited > 0,
     },
-    healthModel: HEALTH_MODEL,
+    healthModel: buildHealthModelMeta(healthCatalog),
     insights: {
       rising: insights.rising.length,
       newEntrants: insights.newEntrants.length,

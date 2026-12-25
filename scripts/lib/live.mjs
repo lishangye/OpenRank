@@ -1,19 +1,21 @@
 /**
- * Pure helpers for live GitHub metadata and live risk flags.
+ * Pure helpers for live GitHub metadata, live activity summaries, and live risk flags.
  * No Node/network dependencies — safe to import from sync scripts and tests.
  *
  * Live metadata is fetched at most 1–2 REST calls per repo (repo + latest
  * release) and stored separately from OpenDigger monthly metrics under
- * repo.live. It does NOT change the health score model (keeping scores
- * comparable across snapshots); live risk flags are stored in repo.live.flags.
+ * repo.live. Live activity signals drive transparent live guardrails in
+ * Health Model v1.1 while preserving the historical OpenDigger score.
  */
 
 export const MAX_LIVE_TOPICS = 8;
+export const LIVE_ACTIVE_DAYS = 90;
 export const LIVE_HALF_YEAR_DAYS = 180;
 export const LIVE_STALE_DAYS = 365;
 export const LIVE_RELEASE_GAP_DAYS = 365;
 export const LIVE_RELEASE_STATUSES = ['ok', 'none', 'not_checked'];
 export const ALLOWED_LIVE_SEVERITIES = ['info', 'warn', 'risk'];
+export const LIVE_ACTIVITY_STATUSES = ['active', 'quiet', 'stale', 'archived', 'unknown'];
 
 const DAY_MS = 86_400_000;
 
@@ -46,6 +48,133 @@ function normalizeLicense(license) {
   const spdx = cleanText(license.spdx_id);
   if (spdx && spdx !== 'NOASSERTION') return spdx;
   return cleanText(license.name) ?? cleanText(license.key);
+}
+
+function piecewiseLinear(value, knots) {
+  if (value <= knots[0][0]) return knots[0][1];
+  const last = knots[knots.length - 1];
+  if (value >= last[0]) return last[1];
+  for (let i = 0; i < knots.length - 1; i += 1) {
+    const [x0, y0] = knots[i];
+    const [x1, y1] = knots[i + 1];
+    if (value >= x0 && value <= x1) {
+      if (x1 === x0) return y1;
+      return y0 + ((value - x0) / (x1 - x0)) * (y1 - y0);
+    }
+  }
+  return last[1];
+}
+
+const PUSH_RECENCY_KNOTS = [
+  [0, 60],
+  [7, 60],
+  [30, 54],
+  [90, 42],
+  [179, 24],
+  [365, 8],
+  [730, 0],
+];
+
+const RELEASE_RECENCY_KNOTS = [
+  [0, 20],
+  [90, 20],
+  [180, 14],
+  [365, 6],
+  [730, 0],
+];
+
+/**
+ * Compute a transparent live GitHub activity summary from repo.live:
+ * - status: 'active' (<=90d), 'quiet' (91-179d), 'stale' (>=180d),
+ *   'archived' (archived or disabled), 'unknown' (missing live or push timestamp)
+ * - activityScore (0-100): non-archived baseline (20) + push recency (60) + release recency (20, neutral 10 if no release)
+ */
+export function computeLiveActivity(live) {
+  if (!live || typeof live !== 'object') {
+    return {
+      status: 'unknown',
+      daysSincePush: null,
+      daysSinceRelease: null,
+      activityScore: null,
+    };
+  }
+  const fetchedAt = toIsoOrNull(live.fetchedAt);
+  const daysSincePush =
+    fetchedAt && live.pushedAt ? dayDiff(fetchedAt, live.pushedAt) : null;
+  const daysSinceRelease =
+    fetchedAt &&
+    live.releaseStatus === 'ok' &&
+    live.latestRelease?.publishedAt
+      ? dayDiff(fetchedAt, live.latestRelease.publishedAt)
+      : null;
+
+  if (live.archived || live.disabled) {
+    return {
+      status: 'archived',
+      daysSincePush,
+      daysSinceRelease,
+      activityScore: 0,
+    };
+  }
+  if (daysSincePush === null) {
+    return {
+      status: 'unknown',
+      daysSincePush: null,
+      daysSinceRelease,
+      activityScore: null,
+    };
+  }
+
+  let status;
+  if (daysSincePush <= LIVE_ACTIVE_DAYS) status = 'active';
+  else if (daysSincePush < LIVE_HALF_YEAR_DAYS) status = 'quiet';
+  else status = 'stale';
+
+  const basePoints = 20;
+  const pushPoints = piecewiseLinear(daysSincePush, PUSH_RECENCY_KNOTS);
+  const releasePoints =
+    daysSinceRelease !== null
+      ? piecewiseLinear(daysSinceRelease, RELEASE_RECENCY_KNOTS)
+      : 10;
+  const activityScore = Math.max(
+    0,
+    Math.min(100, Math.round(basePoints + pushPoints + releasePoints)),
+  );
+
+  return {
+    status,
+    daysSincePush,
+    daysSinceRelease,
+    activityScore,
+  };
+}
+
+export function validateLiveActivity(activity, add, prefix = 'liveActivity') {
+  if (!activity || typeof activity !== 'object' || Array.isArray(activity)) {
+    add(`${prefix} must be an object`);
+    return;
+  }
+  if (!LIVE_ACTIVITY_STATUSES.includes(activity.status)) {
+    add(`${prefix}.status must be one of ${LIVE_ACTIVITY_STATUSES.join('/')}`);
+  }
+  for (const field of ['daysSincePush', 'daysSinceRelease']) {
+    const value = activity[field];
+    if (
+      value !== null &&
+      (typeof value !== 'number' || !Number.isInteger(value) || value < 0)
+    ) {
+      add(`${prefix}.${field} must be a non-negative integer or null`);
+    }
+  }
+  if (
+    activity.activityScore !== null &&
+    (typeof activity.activityScore !== 'number' ||
+      !Number.isFinite(activity.activityScore) ||
+      activity.activityScore < 0 ||
+      activity.activityScore > 100)
+  ) {
+    add(`${prefix}.activityScore must be a number in [0, 100] or null`);
+  }
 }
 
 export function buildLiveFlags(live) {
@@ -174,6 +303,7 @@ export function normalizeLiveMetadata(
     releaseStatus: LIVE_RELEASE_STATUSES.includes(status) ? status : 'not_checked',
     latestRelease,
   };
+  live.liveActivity = computeLiveActivity(live);
   live.flags = buildLiveFlags(live);
   return live;
 }
@@ -236,6 +366,9 @@ export function validateLive(live, add) {
         add('live.latestRelease.publishedAt must be parseable or null');
       }
     }
+  }
+  if (live.liveActivity !== undefined) {
+    validateLiveActivity(live.liveActivity, add, 'live.liveActivity');
   }
   if (!Array.isArray(live.flags)) {
     add('live.flags must be an array');

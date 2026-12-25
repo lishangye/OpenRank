@@ -13,7 +13,7 @@ import {
   verdictLabel,
 } from './health.mjs';
 import { FORECAST_DIRECTIONS } from './forecast.mjs';
-import { validateLive } from './live.mjs';
+import { validateLive, validateLiveActivity } from './live.mjs';
 
 export const HIGH_SCORE_THRESHOLD = 300;
 export const ALLOWED_SEGMENTS = ['radar', 'legacy', 'established', 'high-score'];
@@ -375,6 +375,9 @@ function validateForecast(repo, add) {
   }
 }
 
+const ALLOWED_GUARDRAIL_RULES = ['archived', 'disabled', 'inactive-365d', 'stale-180d'];
+const ALLOWED_GUARDRAIL_VERDICTS = ['caution', 'fair'];
+
 function validateHealth(health, add) {
   if (!isPlainObject(health)) {
     add('health must be an object');
@@ -382,6 +385,14 @@ function validateHealth(health, add) {
   }
   if (health.score !== null && (typeof health.score !== 'number' || !Number.isFinite(health.score) || health.score < 0 || health.score > 100)) {
     add('health.score must be a number in [0, 100] or null');
+  }
+  for (const field of ['rawScore', 'historicalScore']) {
+    if (field in health) {
+      const value = health[field];
+      if (value !== null && (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 100)) {
+        add(`health.${field} must be a number in [0, 100] or null`);
+      }
+    }
   }
   if (!ALLOWED_VERDICTS.includes(health.verdict)) {
     add(`health.verdict must be one of ${ALLOWED_VERDICTS.join('/')}`);
@@ -437,6 +448,39 @@ function validateHealth(health, add) {
     add('health.summary must be a non-empty string');
   } else if (health.summary.length > MAX_HEALTH_SUMMARY_LENGTH) {
     add(`health.summary must be at most ${MAX_HEALTH_SUMMARY_LENGTH} characters`);
+  }
+  if (health.liveActivity !== undefined) {
+    validateLiveActivity(health.liveActivity, add, 'health.liveActivity');
+  }
+  if (health.liveGuardrail !== undefined && health.liveGuardrail !== null) {
+    const g = health.liveGuardrail;
+    if (!isPlainObject(g)) {
+      add('health.liveGuardrail must be an object or null');
+    } else {
+      if (!ALLOWED_GUARDRAIL_RULES.includes(g.rule)) {
+        add(`health.liveGuardrail.rule must be one of ${ALLOWED_GUARDRAIL_RULES.join('/')}`);
+      }
+      if (typeof g.capScore !== 'number' || !Number.isFinite(g.capScore) || g.capScore < 0 || g.capScore > 100) {
+        add('health.liveGuardrail.capScore must be a number in [0, 100]');
+      }
+      if (!ALLOWED_GUARDRAIL_VERDICTS.includes(g.capVerdict)) {
+        add(`health.liveGuardrail.capVerdict must be one of ${ALLOWED_GUARDRAIL_VERDICTS.join('/')}`);
+      }
+      if (typeof g.downgraded !== 'boolean') {
+        add('health.liveGuardrail.downgraded must be a boolean');
+      }
+      if (typeof g.historicalScore !== 'number' || !Number.isFinite(g.historicalScore) || g.historicalScore < 0 || g.historicalScore > 100) {
+        add('health.liveGuardrail.historicalScore must be a number in [0, 100]');
+      }
+      if (!ALLOWED_VERDICTS.includes(g.historicalVerdict)) {
+        add(`health.liveGuardrail.historicalVerdict must be one of ${ALLOWED_VERDICTS.join('/')}`);
+      }
+      for (const key of ['reason_zh', 'reason_en']) {
+        if (typeof g[key] !== 'string' || !g[key].trim()) {
+          add(`health.liveGuardrail.${key} must be a non-empty string`);
+        }
+      }
+    }
   }
 }
 
