@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { VerdictBadge } from '../src/components/Health';
+import { TrendChart } from '../src/components/TrendChart';
 import { buildCompareConclusion } from '../src/lib/compare';
 import {
   analyzeDevProfile,
@@ -211,6 +212,31 @@ test('EN health summary, verdict badge and evidence rows never render Chinese', 
     );
     noHan(markup, 'EN VerdictBadge');
     assert.match(markup, />Good</);
+  } finally {
+    restore();
+  }
+});
+
+test('EN TrendChart aria-label is localized and contains zero Chinese', () => {
+  const restore = stubWindow('en');
+  try {
+    const markup = renderToStaticMarkup(
+      createElement(
+        I18nProvider,
+        null,
+        createElement(TrendChart, {
+          title: 'OpenRank',
+          color: '#2563eb',
+          points: [
+            { period: '2024-01', value: 10 },
+            { period: '2024-02', value: 20 },
+          ],
+          formatValue: (value: number) => String(value),
+        }),
+      ),
+    );
+    noHan(markup, 'EN TrendChart markup');
+    assert.match(markup, /aria-label="OpenRank monthly trend from 2024-01 to 2024-02"/);
   } finally {
     restore();
   }

@@ -6,6 +6,7 @@ import {
   DEV_TOKEN_SESSION_KEY,
   GithubApiError,
   fetchGithubProfile,
+  formatGithubErrorMessage,
   formatResetTime,
   normalizeGitHubRepo,
   normalizeGitHubUser,
@@ -35,6 +36,11 @@ import { devHash, parseHashRoute } from '../src/lib/routes';
 import type { HealthInfo, LiveInfo, Repo } from '../src/types';
 
 const NOW = '2026-01-01T00:00:00.000Z';
+const HAN_RE = /[\u3400-\u9fff]/;
+
+function noHan(text: string, label: string): void {
+  assert.equal(HAN_RE.test(text), false, `${label} contains Chinese: ${text}`);
+}
 
 function makeUser(overrides: Partial<GitHubUser> = {}): GitHubUser {
   return {
@@ -295,6 +301,20 @@ test('GitHub login, response normalization and rate-limit helpers are safe', () 
   assert.match(formatResetTime(now - 1000, now), /即将重置/);
   assert.equal(formatResetTime(null, now), '重置时间未知，请稍后重试。');
 
+  const resetEn = formatResetTime(parsed.resetAt, now, 'en');
+  assert.match(resetEn, /in about 10 minutes/);
+  assert.match(resetEn, /UTC/);
+  noHan(resetEn, 'EN formatResetTime minutes');
+  const resetSoonEn = formatResetTime(now - 1000, now, 'en');
+  assert.match(resetSoonEn, /resetting soon/);
+  noHan(resetSoonEn, 'EN formatResetTime soon');
+  const resetHoursEn = formatResetTime(now + 90 * 60_000, now, 'en');
+  assert.match(resetHoursEn, /in about 1 hour 30 minutes/);
+  noHan(resetHoursEn, 'EN formatResetTime hours');
+  const resetUnknownEn = formatResetTime(null, now, 'en');
+  assert.match(resetUnknownEn, /Reset time unknown/);
+  noHan(resetUnknownEn, 'EN formatResetTime unknown');
+
   const retryHeaders = new Headers({ 'retry-after': '120' });
   const retry = parseRateLimit(retryHeaders, now);
   assert.equal(retry.retryAfterSeconds, 120);
@@ -419,6 +439,73 @@ test('fetchGithubProfile makes at most 3 requests, sends Accept header and maps 
     (error: unknown) => error instanceof GithubApiError && error.kind === 'invalid_user',
   );
   assert.equal(calls.length, 0);
+});
+
+test('EN GitHub error details localize rate-limit, not-found, network, HTTP and invalid JSON paths', async () => {
+  const capture = async (run: () => Promise<unknown>): Promise<GithubApiError> => {
+    try {
+      await run();
+    } catch (error) {
+      assert.ok(error instanceof GithubApiError);
+      return error;
+    }
+    assert.fail('expected GithubApiError');
+  };
+  const now = Date.UTC(2026, 0, 1, 0, 0, 0);
+  const rateLimitError = await capture(() =>
+    fetchGithubProfile('demo', {
+      fetchImpl: async () =>
+        new Response(JSON.stringify({ message: 'rate limited' }), {
+          status: 403,
+          headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': String((now + 300_000) / 1000) },
+        }),
+      now: () => now,
+    }),
+  );
+  const notFoundError = await capture(() =>
+    fetchGithubProfile('demo', {
+      fetchImpl: async () => new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 }),
+    }),
+  );
+  const networkError = await capture(() =>
+    fetchGithubProfile('demo', {
+      fetchImpl: async () => {
+        throw new TypeError('fetch failed');
+      },
+    }),
+  );
+  const httpError = await capture(() =>
+    fetchGithubProfile('demo', {
+      fetchImpl: async () => new Response(JSON.stringify({ message: 'boom' }), { status: 500 }),
+    }),
+  );
+  const invalidJsonError = await capture(() =>
+    fetchGithubProfile('demo', {
+      fetchImpl: async () => new Response('{not json', { status: 200 }),
+    }),
+  );
+  const malformedShapeError = await capture(() =>
+    fetchGithubProfile('demo', {
+      fetchImpl: async () => new Response(JSON.stringify({}), { status: 200 }),
+    }),
+  );
+
+  const details = [
+    formatGithubErrorMessage(rateLimitError, 'en'),
+    formatGithubErrorMessage(notFoundError, 'en'),
+    formatGithubErrorMessage(networkError, 'en'),
+    formatGithubErrorMessage(httpError, 'en'),
+    formatGithubErrorMessage(invalidJsonError, 'en'),
+    formatGithubErrorMessage(malformedShapeError, 'en'),
+  ];
+  for (const detail of details) noHan(detail, 'EN GitHub error detail');
+  assert.match(details[0], /rate limit/i);
+  assert.match(details[1], /not found/i);
+  assert.match(details[2], /Network request failed/i);
+  assert.match(details[3], /HTTP 500/);
+  assert.match(details[4], /malformed data/i);
+  assert.match(details[5], /malformed data/i);
+  assert.match(formatGithubErrorMessage(httpError, 'zh'), /HTTP 500/);
 });
 
 test('dev cache and token helpers respect TTL, stale fallback and storage boundaries', () => {

@@ -6,6 +6,7 @@ import { formatDateOnly, formatDateTime, formatInteger } from '../lib/format';
 import {
   GithubApiError,
   fetchGithubProfile,
+  formatGithubErrorMessage,
   formatResetTime,
   normalizeGithubLogin,
   readDevCache,
@@ -158,7 +159,7 @@ function describeError(
           : '请检查用户名拼写；该账号可能不存在、已改名或已注销。',
       };
     case 'rate_limit': {
-      const reset = formatResetTime(error.rateLimit.resetAt);
+      const reset = formatResetTime(error.rateLimit.resetAt, Date.now(), lang);
       const quota =
         error.rateLimit.remaining !== null && error.rateLimit.limit !== null
           ? en
@@ -182,13 +183,15 @@ function describeError(
       };
     case 'aborted':
       return { title: en ? 'Request cancelled' : '请求已取消', body: en ? 'Please retry.' : '请重试。' };
-    default:
+    default: {
+      const detail = formatGithubErrorMessage(error, lang);
       return {
         title: en ? 'GitHub data fetch failed' : 'GitHub 数据获取失败',
         body: en
-          ? `${error.message} Please retry later; if it keeps failing, check GitHub service status.`
-          : `${error.message} 请稍后重试；若持续失败，可检查 GitHub 服务状态。`,
+          ? `${detail} Please retry later; if it keeps failing, check GitHub service status.`
+          : `${detail} 请稍后重试；若持续失败，可检查 GitHub 服务状态。`,
       };
+    }
   }
 }
 
@@ -315,8 +318,8 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
           });
           setWarning(
             lang === 'en'
-              ? `GitHub API rate limit reached (estimated reset: ${formatResetTime(ghError.rateLimit.resetAt)}). Fell back to the local cache from ${formatDateTime(cached.entry.cachedAt)}; data may be out of date. Add an optional Token in advanced options and click "Re-analyze", or retry later.`
-              : `GitHub API 触发限流（预计重置时间：${formatResetTime(ghError.rateLimit.resetAt)}）。` +
+              ? `GitHub API rate limit reached (estimated reset: ${formatResetTime(ghError.rateLimit.resetAt, Date.now(), lang)}). Fell back to the local cache from ${formatDateTime(cached.entry.cachedAt)}; data may be out of date. Add an optional Token in advanced options and click "Re-analyze", or retry later.`
+              : `GitHub API 触发限流（预计重置时间：${formatResetTime(ghError.rateLimit.resetAt, Date.now(), lang)}）。` +
                   `已回退到 ${formatDateTime(cached.entry.cachedAt)} 的本机缓存结果，数据可能不是最新；可在高级选项中填写可选 Token 后点击「重新分析」，或稍后重试。`,
           );
           setError(null);

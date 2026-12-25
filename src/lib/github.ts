@@ -1,4 +1,5 @@
 import { formatDateTime } from './format';
+import type { Lang } from './i18nDict';
 
 /** Minimal, browser-safe GitHub REST client for public developer profiles. */
 
@@ -91,6 +92,28 @@ export class GithubApiError extends Error {
       remaining: options.rateLimit?.remaining ?? null,
       limit: options.rateLimit?.limit ?? null,
     };
+  }
+}
+
+/** Localized user-facing detail for a GitHub API error (ZH default preserves existing copy). */
+export function formatGithubErrorMessage(error: GithubApiError, lang: Lang = 'zh'): string {
+  if (lang !== 'en') return error.message;
+  switch (error.kind) {
+    case 'invalid_user':
+      return 'Invalid GitHub username or repository name format.';
+    case 'not_found':
+      return 'GitHub resource not found.';
+    case 'rate_limit':
+      return 'GitHub API anonymous rate limit reached (60 requests per hour when signed out).';
+    case 'network':
+      return 'Network request failed; check your network connection and try again.';
+    case 'aborted':
+      return 'Request cancelled.';
+    default:
+      if (error.status !== null && error.status >= 400) {
+        return `GitHub API request failed (HTTP ${error.status}).`;
+      }
+      return 'GitHub API returned malformed data.';
   }
 }
 
@@ -514,15 +537,26 @@ export function saveGithubToken(storage: StorageLike | null | undefined, token: 
 }
 
 /** Human-readable reset time for rate-limit banners. */
-export function formatResetTime(resetAt: number | null, now = Date.now()): string {
-  if (resetAt === null || !Number.isFinite(resetAt)) return '重置时间未知，请稍后重试。';
+export function formatResetTime(resetAt: number | null, now = Date.now(), lang: Lang = 'zh'): string {
+  const en = lang === 'en';
+  if (resetAt === null || !Number.isFinite(resetAt)) {
+    return en ? 'Reset time unknown; please try again later.' : '重置时间未知，请稍后重试。';
+  }
   const iso = new Date(resetAt).toISOString();
   const absolute = formatDateTime(iso);
   const diffMs = resetAt - now;
-  if (diffMs <= 0) return `${absolute}（即将重置）`;
+  if (diffMs <= 0) return en ? `${absolute} (resetting soon)` : `${absolute}（即将重置）`;
   const minutes = Math.ceil(diffMs / 60000);
-  if (minutes < 60) return `${absolute}（约 ${minutes} 分钟后）`;
+  if (minutes < 60) {
+    if (en) return `${absolute} (in about ${minutes} minute${minutes === 1 ? '' : 's'})`;
+    return `${absolute}（约 ${minutes} 分钟后）`;
+  }
   const hours = Math.floor(minutes / 60);
   const rest = minutes % 60;
+  if (en) {
+    const hourText = `${hours} hour${hours === 1 ? '' : 's'}`;
+    const restText = rest > 0 ? ` ${rest} minute${rest === 1 ? '' : 's'}` : '';
+    return `${absolute} (in about ${hourText}${restText})`;
+  }
   return `${absolute}（约 ${hours} 小时${rest > 0 ? ` ${rest} 分钟` : ''}后）`;
 }
