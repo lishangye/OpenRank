@@ -177,6 +177,16 @@ test('parseRepoInput accepts owner/repo, GitHub URLs and rejects unsafe input', 
   assert.equal(parseRepoInput(''), null);
 });
 
+test('parseRepoInput guards malformed percent-encoding and decodes valid segments', () => {
+  assert.equal(parseRepoInput('https://github.com/%E0%A4%A/repo'), null);
+  assert.equal(parseRepoInput('https://github.com/owner/%E0%A4%A'), null);
+  assert.deepEqual(parseRepoInput('https://github.com/my%2Downer/my%2Erepo'), {
+    owner: 'my-owner',
+    repo: 'my.repo',
+    fullName: 'my-owner/my.repo',
+  });
+});
+
 test('client quantile interpolation, v1.1 calibration and guardrails match scripts/lib/health.mjs', () => {
   const rawIndex = JSON.parse(readFileSync(path.join(ROOT, 'public/data/index.json'), 'utf8'));
   const sampleName = rawIndex.repos[0].full_name as string;
