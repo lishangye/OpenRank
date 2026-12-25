@@ -1,4 +1,11 @@
 import type { LiveActivity, LiveActivityStatus, LiveInfo, LiveSummary } from '../types';
+import {
+  LIVE_ACTIVE_DAYS,
+  LIVE_HALF_YEAR_DAYS,
+    LIVE_STALE_DAYS,
+  liveDayDiff,
+} from '../../scripts/lib/live.mjs';
+import { LIVE_GUARDRAIL_THRESHOLDS as GUARDRAILS } from '../../scripts/lib/health.mjs';
 
 export type LiveStatusKey = 'archived' | 'disabled' | 'stale' | 'quiet' | 'active';
 export type LiveStatusTone = 'risk' | 'warn' | 'quiet' | 'ok';
@@ -22,13 +29,8 @@ export const LIVE_ACTIVITY_STATUS_LABELS: Record<LiveActivityStatus, string> = {
   unknown: '状态未知',
 };
 
-const DAY_MS = 86_400_000;
-
 export function daysBetweenIso(laterIso: string, earlierIso: string): number | null {
-  const later = Date.parse(laterIso);
-  const earlier = Date.parse(earlierIso);
-  if (!Number.isFinite(later) || !Number.isFinite(earlier)) return null;
-  return Math.max(0, Math.floor((later - earlier) / DAY_MS));
+  return liveDayDiff(laterIso, earlierIso);
 }
 
 /**
@@ -60,7 +62,7 @@ export function getLiveStatus(
       tone: 'risk',
       daysSincePush: days,
       activityScore: activityScore ?? 0,
-      detail: `GitHub 实时信号：仓库已归档（${fetchedDate} 抓取，实时护栏封顶为需谨慎 ≤39 分）`,
+      detail: `GitHub 实时信号：仓库已归档（${fetchedDate} 抓取，实时护栏封顶为需谨慎 ≤${GUARDRAILS.archived.capScore} 分）`,
     };
   }
   if (live?.disabled) {
@@ -72,7 +74,7 @@ export function getLiveStatus(
       tone: 'risk',
       daysSincePush: days,
       activityScore: activityScore ?? 0,
-      detail: `GitHub 实时信号：仓库已禁用（${fetchedDate} 抓取，实时护栏封顶为需谨慎 ≤39 分）`,
+      detail: `GitHub 实时信号：仓库已禁用（${fetchedDate} 抓取，实时护栏封顶为需谨慎 ≤${GUARDRAILS.disabled.capScore} 分）`,
     };
   }
   if (days === null) {
@@ -91,7 +93,7 @@ export function getLiveStatus(
   const pushSummary = pushedDate
     ? `最近推送于 ${pushedDate}，距实时抓取 ${days} 天`
     : `距最近推送 ${days} 天`;
-  if (days >= 365) {
+  if (days >= LIVE_STALE_DAYS) {
     return {
       key: 'stale',
       status: 'stale',
@@ -100,10 +102,10 @@ export function getLiveStatus(
       tone: 'risk',
       daysSincePush: days,
       activityScore,
-      detail: `${pushSummary}（≥365 天未推送，实时护栏封顶为需谨慎 ≤45 分）`,
+      detail: `${pushSummary}（≥${LIVE_STALE_DAYS} 天未推送，实时护栏封顶为需谨慎 ≤${GUARDRAILS.inactive365d.capScore} 分）`,
     };
   }
-  if (days >= 180) {
+  if (days >= LIVE_HALF_YEAR_DAYS) {
     return {
       key: 'stale',
       status: 'stale',
@@ -112,10 +114,10 @@ export function getLiveStatus(
       tone: 'warn',
       daysSincePush: days,
       activityScore,
-      detail: `${pushSummary}（≥180 天未推送，实时护栏封顶为一般 ≤62 分）`,
+      detail: `${pushSummary}（≥${LIVE_HALF_YEAR_DAYS} 天未推送，实时护栏封顶为一般 ≤${GUARDRAILS.stale180d.capScore} 分）`,
     };
   }
-  if (days >= 91) {
+  if (days > LIVE_ACTIVE_DAYS) {
     return {
       key: 'quiet',
       status: 'quiet',
@@ -124,7 +126,7 @@ export function getLiveStatus(
       tone: 'quiet',
       daysSincePush: days,
       activityScore,
-      detail: `${pushSummary}（91–179 天未推送）`,
+      detail: `${pushSummary}（${LIVE_ACTIVE_DAYS + 1}–${LIVE_HALF_YEAR_DAYS - 1} 天未推送）`,
     };
   }
   return {
@@ -135,7 +137,7 @@ export function getLiveStatus(
     tone: 'ok',
     daysSincePush: days,
     activityScore,
-    detail: `${pushSummary}（近 90 天活跃）`,
+    detail: `${pushSummary}（近 ${LIVE_ACTIVE_DAYS} 天活跃）`,
   };
 }
 

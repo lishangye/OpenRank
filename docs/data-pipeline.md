@@ -4,14 +4,21 @@
 
 ## 数据来源与目录构成
 
-`npm run sync` 生成轻量目录索引 `public/data/index.json`、单仓库完整详情分片 `public/data/repos/<owner>__<repo>.json`、`meta.json` 与 `insights.json`。当前提交的快照：
+`npm run sync` 生成轻量目录索引 `public/data/index.json`、单仓库完整详情分片 `public/data/repos/<owner>__<repo>.json`、shields.io 健康徽章 `public/badges/<slug>.json`、`meta.json` 与 `insights.json`。当前提交的快照：
 
 - **共 263 个项目**（目标 180–300）：经典基线 106 + 精选成熟项目 137（含手动收录 1）+ 新仓库雷达 20；
 - **263 个有 OpenDigger OpenRank**，**239 个具备完整月度指标覆盖**（≥6 个月且 ≥8/10 项指标有值），**246 个可给出健康分**（置信度 high 237 / medium 9），**17 个数据不足**；
 - **实时 GitHub 信号覆盖 262/263**（1 个仓库 GitHub 返回 404，保留为缺失/上次缓存；`sources.live.status=partial`）；**已归档 2 个、停更 ≥180 天 16 个**；
 - **趋势预测覆盖 259/263**：上升 108 / 平稳 48 / 下降 103；4 个仓库缺少 OpenDigger 月度序列，`forecast: null` 并记录 `forecastReason`；
 - 覆盖 **27 种语言**、**9 个领域**（AI/LLM 43、学习/资源 49、开发工具 39、前端 38、后端 27、DevOps/系统 24、数据库 19、移动端 19、其他 5）；
-- **拆分后的体积**：旧的 1.3 MB `public/data/repos.json` 已移除；`index.json` 约 226 KB（< 250 KB，仅含列表/搜索/筛选/排序/项目匹配所需的精简字段），另有 263 个完整详情分片 `public/data/repos/<owner>__<repo>.json`（每个分片保留最近 12 个月紧凑月度序列、完整 health / forecast / review / live 对象）。
+- **拆分后的体积**：旧的 1.3 MB `public/data/repos.json` 已移除；`index.json` 约 226 KB（230,970 bytes，< 250 KB，仅含列表/搜索/筛选/排序/项目匹配所需的精简字段），另有 263 个完整详情分片 `public/data/repos/<owner>__<repo>.json`（每个分片保留最近 12 个月紧凑月度序列、完整 health / forecast / review / live 对象）以及 263 个 shields.io 徽章 JSON `public/badges/<slug>.json`。
+
+### Health Badge 端点
+
+- 同步时为全部目录仓库生成 `public/badges/<slug>.json`，文件名复用共享的 `repoShardSlug`（与分片文件名同规则）。
+- 遵循 shields.io endpoint schema：`{ "schemaVersion": 1, "label": "OpenRank Health", "message": "<score> · <Verdict>", "color": "<color>" }`。
+- 配色映射：`excellent -> brightgreen`、`good -> green`、`fair -> yellow`、`caution -> orange`（若 `archived/disabled` 则用 `red`）、`insufficient -> lightgrey`。
+- 前端在目录内仓库详情页展示徽章预览与可复制的 Markdown 片段：`https://img.shields.io/endpoint?url=https://lishangye.github.io/OpenRank/badges/<slug>.json`，点击跳转到 `https://lishangye.github.io/OpenRank/#/repo/<owner>/<repo>`。
 
 ### 目录索引与分片协议
 
@@ -44,7 +51,7 @@
 - 执行 3 条温和 GitHub Search 查询（每页 20 条，间隔 1.2s），只保留具备 OpenDigger OpenRank 且 ≥ 7 项指标字段的候选，最多 20 个进入 `radar` 分组；部分搜索失败时保留上次 radar（last-good）；
 - 为所有候选抓取 10 个 OpenDigger 指标（并发 14），404 单独统计，非 404 失败复用上次成功数据；任一指标成功即与旧序列合并，避免单点抖动丢失历史；
 - 为最终目录仓库抓取实时 GitHub 元数据（最多 2 次 REST 请求/仓库，并发 6，遵守 403/429 与 rate-limit 响应头，配额不足提前停止并复用上次 `live`；无 `GITHUB_TOKEN` 时跳过网络抓取并沿用缓存）；
-- 计算领域（`scripts/lib/domain.mjs`，精选目录用显式领域，其余按关键词规则）、健康模型、风险信号、实时标记、6 个月 OpenRank 预测与四组 insights；校验完整数据集、`index.json` schema 与 `insights.json`（含 `live` / `forecast`）通过后才写入分片、索引、meta 与 insights，失败则保留旧文件并退出非零；
+- 计算领域（`scripts/lib/domain.mjs`，精选目录用显式领域，其余按关键词规则）、健康模型、风险信号、实时标记、6 个月 OpenRank 预测与四组 insights；校验完整数据集、`index.json` schema 与 `insights.json`（含 `live` / `forecast`）通过后才写入分片、索引、meta、insights 与 `public/badges/*.json`，失败则保留旧文件并退出非零；
 - 完整同步约 1.5–2.5 分钟（约 2800 次 OpenDigger JSON 请求 + 最多约 526 次 GitHub 实时请求，可接受）。
 
 ## 环境变量

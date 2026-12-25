@@ -35,12 +35,14 @@ import { ALLOWED_DOMAINS, classifyDomain } from './lib/domain.mjs';
 import { forecastOpenrank } from './lib/forecast.mjs';
 import { METRIC_FIELDS, buildHealthModelMeta, computeCatalogHealth } from './lib/health.mjs';
 import { buildInsights } from './lib/insights.mjs';
+import { badgeSlugFor, buildHealthBadge } from './lib/badges.mjs';
 import { computeLiveActivity, normalizeLiveMetadata } from './lib/live.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA_DIR = path.join(ROOT, 'public', 'data');
 const INDEX_PATH = path.join(DATA_DIR, 'index.json');
 const SHARD_DIR_PATH = path.join(DATA_DIR, SHARD_DIR);
+const BADGES_DIR = path.join(ROOT, 'public', 'badges');
 const LEGACY_REPOS_PATH = path.join(DATA_DIR, 'repos.json');
 const META_PATH = path.join(DATA_DIR, 'meta.json');
 const INSIGHTS_PATH = path.join(DATA_DIR, 'insights.json');
@@ -999,12 +1001,19 @@ async function main() {
   mkdirSync(DATA_DIR, { recursive: true });
   rmSync(SHARD_DIR_PATH, { recursive: true, force: true });
   mkdirSync(SHARD_DIR_PATH, { recursive: true });
+  rmSync(BADGES_DIR, { recursive: true, force: true });
+  mkdirSync(BADGES_DIR, { recursive: true });
   const shardNames = new Set();
+  const badgeSlugs = new Set();
   for (const repo of repos) {
     const filename = repoShardFilename(repo.full_name);
     if (shardNames.has(filename)) throw new Error(`Duplicate shard filename ${filename}`);
     shardNames.add(filename);
     writeFileSync(path.join(SHARD_DIR_PATH, filename), `${JSON.stringify(repo)}\n`);
+    const slug = badgeSlugFor(repo.full_name);
+    if (badgeSlugs.has(slug)) throw new Error(`Duplicate badge slug ${slug}`);
+    badgeSlugs.add(slug);
+    writeFileSync(path.join(BADGES_DIR, `${slug}.json`), `${JSON.stringify(buildHealthBadge(repo))}\n`);
   }
   const indexJson = `${JSON.stringify(index)}\n`;
   writeFileSync(INDEX_PATH, indexJson);
@@ -1029,7 +1038,7 @@ async function main() {
     `Live GitHub ${liveStatus}: fetched=${liveStats.succeeded}, cached=${liveStats.cached}, missing=${liveStats.missing}, requests=${liveStats.repoRequests + liveStats.releaseRequests}; Forecast ${counts.withForecast}/${counts.total} (rising=${counts.forecastDirections.rising}, stable=${counts.forecastDirections.stable}, falling=${counts.forecastDirections.falling})`,
   );
   console.log(
-    `Output: ${path.relative(ROOT, INDEX_PATH)} (${Buffer.byteLength(indexJson)} bytes), ${repos.length} shard(s) under ${path.relative(ROOT, SHARD_DIR_PATH)}, ${path.relative(ROOT, INSIGHTS_PATH)}, ${path.relative(ROOT, META_PATH)}`,
+    `Output: ${path.relative(ROOT, INDEX_PATH)} (${Buffer.byteLength(indexJson)} bytes), ${repos.length} shard(s) under ${path.relative(ROOT, SHARD_DIR_PATH)}, ${repos.length} badge(s) under ${path.relative(ROOT, BADGES_DIR)}, ${path.relative(ROOT, INSIGHTS_PATH)}, ${path.relative(ROOT, META_PATH)}`,
   );
 }
 

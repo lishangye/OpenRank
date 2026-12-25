@@ -10,7 +10,6 @@ import { loadRepoShard } from '../lib/data';
 import { formatDateOnly, formatInteger, formatOpenrank } from '../lib/format';
 import { readGithubToken } from '../lib/github';
 import {
-  DIMENSION_LABELS,
   DIMENSION_ORDER,
   formatScore,
   formatSharePercent,
@@ -19,6 +18,7 @@ import {
   notableRiskCount,
   windowStats,
 } from '../lib/health';
+import { useI18n } from '../lib/i18n';
 import { getLiveStatus } from '../lib/live';
 import { parseRepoInput, runLiveRepoCheck } from '../lib/liveRepo';
 import { compareHash, repoHash } from '../lib/routes';
@@ -53,6 +53,7 @@ export function CompareView({
   const [loadedRepos, setLoadedRepos] = useState<Repo[]>([]);
   const [loadingShards, setLoadingShards] = useState(false);
   const [loadErrors, setLoadErrors] = useState<string[]>([]);
+  const { lang, t } = useI18n();
 
   useEffect(() => {
     const wanted = names.slice(0, 3);
@@ -74,7 +75,7 @@ export function CompareView({
           return loadRepoShard(entry.owner, entry.repo, controller.signal);
         }
         const parsed = parseRepoInput(name);
-        if (!parsed) throw new Error(`${name}: 仓库名称格式不正确`);
+        if (!parsed) throw new Error(`${name}: ${t('detail.liveError.invalidTitle')}`);
         const liveResult = await runLiveRepoCheck(parsed.owner, parsed.repo, {
           token: readGithubToken(window.sessionStorage),
           storage: window.localStorage,
@@ -105,6 +106,7 @@ export function CompareView({
       cancelled = true;
       controller.abort();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [names, catalog]);
 
   const resolved = useMemo(() => resolveCompareRepos(loadedRepos, names), [loadedRepos, names]);
@@ -115,10 +117,10 @@ export function CompareView({
     if (found.length < 2) return [];
     const dimensionRows: CompareRow[] = DIMENSION_ORDER.map((dimension) => ({
       key: dimension,
-      label: DIMENSION_LABELS[dimension],
+      label: t(`dimension.${dimension}`),
       values: found.map((repo) => {
         const value = repo.health.dimensions[dimension];
-        return value === null || value === undefined ? '数据不足' : formatScore(value);
+        return value === null || value === undefined ? t('common.insufficient') : formatScore(value);
       }),
       numeric: found.map((repo) => repo.health.dimensions[dimension] ?? null),
     }));
@@ -139,13 +141,17 @@ export function CompareView({
     return [
       {
         key: 'score',
-        label: '综合健康分',
-        hint: 'v1.1 校准分 + 实时护栏',
+        label: t('compare.row.score'),
+        hint: t('compare.row.scoreHint'),
         values: found.map((repo) => {
-          if (repo.health.score === null) return '数据不足';
-          const base = `${formatScore(repo.health.score)} · ${repo.health.verdictLabel}`;
+          if (repo.health.score === null) return t('common.insufficient');
+          const verdict = lang === 'en' ? t(`verdict.${repo.health.verdict}`) : repo.health.verdictLabel;
+          const base = `${formatScore(repo.health.score)} · ${verdict}`;
           if (repo.health.liveGuardrail?.downgraded && typeof repo.health.historicalScore === 'number') {
-            return `${base}（实时护栏降级，历史 ${formatScore(repo.health.historicalScore)}）`;
+            return t('compare.row.scoreDowngraded', {
+              base,
+              historical: formatScore(repo.health.historicalScore),
+            });
           }
           return base;
         }),
@@ -155,7 +161,7 @@ export function CompareView({
       ...dimensionRows,
       {
         key: 'openrank',
-        label: '最新 OpenRank',
+        label: t('compare.row.openrank'),
         values: found.map((repo) =>
           repo.openrank === null ? '—' : formatOpenrank(repo.openrank),
         ),
@@ -163,45 +169,45 @@ export function CompareView({
       },
       {
         key: 'openrank-change',
-        label: 'OpenRank 近 3 月环比',
-        hint: '近 3 月均值对比此前 3 月',
+        label: t('compare.row.openrankChange'),
+        hint: t('compare.row.openrankChangeHint'),
         values: openrankChange.map((value) => formatSignedPercent(value)),
         numeric: openrankChange,
       },
       {
         key: 'stars',
-        label: 'GitHub 总 Stars',
+        label: t('compare.row.stars'),
         values: found.map((repo) => formatInteger(repo.stars)),
         numeric: found.map((repo) => repo.stars),
       },
       {
         key: 'activity',
-        label: '最新 Activity',
+        label: t('compare.row.activity'),
         values: activityLatest.map((value) => formatInteger(value)),
         numeric: activityLatest,
       },
       {
         key: 'participants',
-        label: '参与者（近 3 月均值）',
+        label: t('compare.row.participants'),
         values: participantsAvg.map((value) => formatInteger(value)),
         numeric: participantsAvg,
       },
       {
         key: 'response',
-        label: 'Issue 7 天响应率',
-        hint: 'OpenDigger levels 分桶推导',
+        label: t('compare.row.response'),
+        hint: t('compare.row.responseHint'),
         values: responseAvg.map((value) => formatSharePercent(value)),
         numeric: responseAvg,
       },
       {
         key: 'new-contributors',
-        label: '新增贡献者（近 3 月均值）',
+        label: t('compare.row.newContributors'),
         values: newContribAvg.map((value) => (value === null ? '—' : value.toFixed(1))),
         numeric: newContribAvg,
       },
       {
         key: 'coverage',
-        label: '数据覆盖 / 置信度',
+        label: t('compare.row.coverage'),
         values: found.map(
           (repo) => `${Math.round(repo.health.dataCoverage * 100)}% · ${repo.health.confidence}`,
         ),
@@ -209,58 +215,56 @@ export function CompareView({
       },
       {
         key: 'risks',
-        label: '风险 / 预警数',
-        hint: '越少越好',
-        values: riskCounts.map((count) => `${count} 项`),
+        label: t('compare.row.risks'),
+        hint: t('compare.row.risksHint'),
+        values: riskCounts.map((count) => t('common.items', { count })),
         numeric: riskCounts,
         lowerIsBetter: true,
       },
       {
         key: 'forecast',
-        label: 'OpenRank 预测（6 个月）',
-        hint: '锚定最新采样月，非相对今天',
+        label: t('compare.row.forecast'),
+        hint: t('compare.row.forecastHint'),
         values: found.map((repo) => {
-          if (!repo.forecast) return '数据不足';
-          const dirZh =
-            repo.forecast.direction === 'rising'
-              ? '上升'
-              : repo.forecast.direction === 'falling'
-                ? '下降'
-                : '平稳';
-          return `${dirZh} ${formatSignedPercent(repo.forecast.changePct)} · 置信度${repo.forecast.confidence}`;
+          if (!repo.forecast) return t('common.insufficient');
+          return t('compare.row.forecastValue', {
+            direction: t(`direction.${repo.forecast.direction}`),
+            pct: formatSignedPercent(repo.forecast.changePct),
+            confidence: t(`confidence.${repo.forecast.confidence}`),
+          });
         }),
         numeric: found.map((repo) => repo.forecast?.changePct ?? null),
       },
       {
         key: 'live',
-        label: '实时信号',
-        hint: 'GitHub REST 抓取 · 参与实时活跃护栏',
+        label: t('compare.row.live'),
+        hint: t('compare.row.liveHint'),
         values: found.map((repo) => {
-          if (!repo.live) return '暂无实时数据';
+          if (!repo.live) return t('compare.row.liveNoData');
           const status = getLiveStatus(repo.live, repo.health.liveActivity);
-          const parts = [status ? status.labelZh : '状态未知'];
+          const parts = [status ? (lang === 'en' ? status.labelEn : status.labelZh) : t('compare.row.liveStatusUnknown')];
           if (status?.activityScore !== null && status?.activityScore !== undefined) {
-            parts.push(`活跃分 ${status.activityScore}/100`);
+            parts.push(t('compare.row.liveActivityScore', { score: status.activityScore }));
           }
-          parts.push(`最近推送 ${formatDateOnly(repo.live.pushedAt)}`);
+          parts.push(t('compare.row.liveLastPush', { date: formatDateOnly(repo.live.pushedAt) }));
           if (repo.live.latestRelease) parts.push(`Release ${repo.live.latestRelease.tag}`);
-          parts.push(`License ${repo.live.license ?? '未识别'}`);
+          parts.push(t('compare.row.liveLicense', { license: repo.live.license ?? t('detail.live.unrecognized') }));
           return parts.join(' · ');
         }),
         numeric: found.map((repo) => repo.health.liveActivity?.activityScore ?? repo.live?.liveActivity?.activityScore ?? null),
       },
     ];
-  }, [found]);
+  }, [found, lang, t]);
 
   function handleCopyShare() {
     const url = window.location.href;
     if (navigator.clipboard?.writeText) {
       navigator.clipboard
         .writeText(url)
-        .then(() => setShareState('已复制分享链接。'))
-        .catch(() => setShareState('复制失败，请直接复制地址栏链接。'));
+        .then(() => setShareState(t('compare.copied')))
+        .catch(() => setShareState(t('compare.copyFailed')));
     } else {
-      setShareState('当前浏览器不支持剪贴板 API，请直接复制地址栏链接。');
+      setShareState(t('compare.copyUnsupported'));
     }
   }
 
@@ -278,11 +282,11 @@ export function CompareView({
     return (
       <div className="compare-view">
         <a className="back-link" href="#/">
-          ← 返回体检雷达
+          {t('common.backRadar')}
         </a>
         <div className="state state-loading" aria-live="polite">
-          <p>正在按需加载 {names.slice(0, 3).join('、')} 的详情分片…</p>
-          <p className="muted">仅请求正在对比的 2–3 个仓库；未收录仓库会走浏览器实时体检。</p>
+          <p>{t('compare.loading', { names: names.slice(0, 3).join('、') })}</p>
+          <p className="muted">{t('compare.loadingDesc')}</p>
         </div>
       </div>
     );
@@ -292,37 +296,35 @@ export function CompareView({
     return (
       <div className="compare-view">
         <a className="back-link" href="#/">
-          ← 返回体检雷达
+          {t('common.backRadar')}
         </a>
         <header className="panel compare-head">
-          <h1>项目对比</h1>
-          <p className="hero-sub">
-            至少选择 2 个、最多 3 个项目中加入对比篮，即可并排查看五维健康分、关键指标与自动选型结论。
-          </p>
+          <h1>{t('compare.title')}</h1>
+          <p className="hero-sub">{t('compare.emptyDesc')}</p>
         </header>
         <div className="state">
-          <p>当前可对比的有效项目不足 2 个。</p>
+          <p>{t('compare.tooFew')}</p>
           {loadErrors.length > 0 ? (
-            <p className="muted">加载失败：{loadErrors.join('；')}</p>
+            <p className="muted">{t('compare.loadErrors', { errors: loadErrors.join('；') })}</p>
           ) : null}
           {resolved.missing.length > 0 ? (
-            <p className="muted">以下项目不在当前数据集中：{resolved.missing.join('、')}</p>
+            <p className="muted">{t('compare.missing', { names: resolved.missing.join('、') })}</p>
           ) : null}
           {found.length === 1 ? (
             <p>
-              已识别：<a href={repoHash(found[0].full_name)}>{found[0].full_name}</a>
+              {t('compare.recognized')} <a href={repoHash(found[0].full_name)}>{found[0].full_name}</a>
             </p>
           ) : null}
           {names.length === 0 ? (
-            <p className="muted">链接参数为空，格式应为 #/compare?repos=owner/repo,owner2/repo2。</p>
+            <p className="muted">{t('compare.emptyParams')}</p>
           ) : null}
           <div className="state-actions">
             <a className="btn btn-primary" href="#/">
-              去首页选择项目
+              {t('compare.chooseHome')}
             </a>
             {compare.size >= 2 ? (
               <a className="btn" href={compareHash([...compare].slice(0, 3))}>
-                使用对比篮中的 {compare.size} 个项目
+                {t('compare.useCompare', { count: compare.size })}
               </a>
             ) : null}
           </div>
@@ -337,21 +339,19 @@ export function CompareView({
     <div className="compare-view">
       <div className="detail-topline">
         <a className="back-link" href="#/">
-          ← 返回体检雷达
+          {t('common.backRadar')}
         </a>
-        <span className="muted">对比 {found.length} / 3 个项目</span>
+        <span className="muted">{t('compare.count', { count: found.length })}</span>
       </div>
 
       <header className="panel compare-head">
         <div>
-          <h1>项目对比 · 怎么选？</h1>
-          <p className="hero-sub">
-            并排对比五维健康分、关键指标、趋势与风险信号；每行最优值会高亮显示。链接可直接分享，无需登录。
-          </p>
+          <h1>{t('compare.headTitle')}</h1>
+          <p className="hero-sub">{t('compare.headDesc')}</p>
         </div>
         <div className="compare-actions">
           <button type="button" className="btn btn-primary" onClick={handleCopyShare}>
-            复制分享链接
+            {t('compare.copyShare')}
           </button>
           <button
             type="button"
@@ -361,30 +361,30 @@ export function CompareView({
               window.location.hash = '#/';
             }}
           >
-            清空并返回
+            {t('compare.clearBack')}
           </button>
         </div>
         <div className="share-link-row">
-          <span>分享链接：</span>
+          <span>{t('compare.shareLink')}</span>
           <code className="share-link">{shareHref}</code>
         </div>
         {shareState ? <p className="compare-notice" role="status">{shareState}</p> : null}
         {resolved.missing.length > 0 ? (
           <p className="compare-notice" role="status">
-            已忽略不在数据集中的项目：{resolved.missing.join('、')}
+            {t('compare.ignoredMissing', { names: resolved.missing.join('、') })}
           </p>
         ) : null}
         {resolved.overflow.length > 0 ? (
           <p className="compare-notice" role="status">
-            最多同时对比 3 个项目，已忽略：{resolved.overflow.join('、')}
+            {t('compare.ignoredOverflow', { names: resolved.overflow.join('、') })}
           </p>
         ) : null}
       </header>
 
       <section className="panel conclusion-panel" aria-labelledby="compare-conclusion-title">
         <div className="panel-head">
-          <h2 id="compare-conclusion-title">自动选型结论（数据支撑）</h2>
-          <span className="muted">规则生成，仅使用已存储的真实指标</span>
+          <h2 id="compare-conclusion-title">{t('compare.conclusionTitle')}</h2>
+          <span className="muted">{t('compare.conclusionMeta')}</span>
         </div>
         <p className="conclusion-headline">{conclusion.headline}</p>
         <ul className="conclusion-list">
@@ -394,12 +394,12 @@ export function CompareView({
         </ul>
       </section>
 
-      <section className="panel compare-table-panel" aria-label="项目对比表">
+      <section className="panel compare-table-panel" aria-label={t('compare.tableAria')}>
         <div className="table-wrap">
           <table className="compare-table">
             <thead>
               <tr>
-                <th scope="col">对比项</th>
+                <th scope="col">{t('compare.columnItem')}</th>
                 {found.map((repo) => (
                   <th scope="col" key={repo.full_name}>
                     <div className="compare-col-head">
@@ -410,13 +410,13 @@ export function CompareView({
                       <HealthBadge health={repo.health} />
                     </div>
                     <div className="compare-col-actions">
-                      <span className="muted">{repo.language ?? '未标注语言'}</span>
+                      <span className="muted">{repo.language ?? t('common.notLabeledLanguage')}</span>
                       <button
                         type="button"
                         className="btn-link"
                         onClick={() => removeAndNavigate(repo.full_name)}
                       >
-                        移除
+                        {t('common.remove')}
                       </button>
                     </div>
                   </th>
@@ -425,11 +425,11 @@ export function CompareView({
             </thead>
             <tbody>
               <tr className="compare-verdict-row">
-                <th scope="row">结论</th>
+                <th scope="row">{t('compare.columnVerdict')}</th>
                 {found.map((repo) => (
                   <td key={repo.full_name}>
-                    <VerdictBadge verdict={repo.health.verdict} label={repo.health.verdictLabel} />
-                    <span className="muted"> 置信度 {repo.health.confidence}</span>
+                    <VerdictBadge verdict={repo.health.verdict} label={lang === 'en' ? t(`verdict.${repo.health.verdict}`) : repo.health.verdictLabel} />
+                    <span className="muted"> {t('compare.confidence', { confidence: t(`confidence.${repo.health.confidence}`) })}</span>
                   </td>
                 ))}
               </tr>
@@ -444,7 +444,7 @@ export function CompareView({
                     {found.map((repo, index) => (
                       <td key={repo.full_name} className={best.has(index) ? 'is-best' : undefined}>
                         {row.values[index]}
-                        {best.has(index) ? <span className="best-mark" aria-label="本行最优">最优</span> : null}
+                        {best.has(index) ? <span className="best-mark" aria-label={t('compare.bestAria')}>{t('compare.best')}</span> : null}
                       </td>
                     ))}
                   </tr>
@@ -453,9 +453,7 @@ export function CompareView({
             </tbody>
           </table>
         </div>
-        <p className="panel-note">
-          高亮规则：除「风险 / 预警数」越少越好外，其余指标均为越高越好；并列最优会同时高亮。数据不足的格子不参与最优比较。
-        </p>
+        <p className="panel-note">{t('compare.highlightNote')}</p>
       </section>
     </div>
   );

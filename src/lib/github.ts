@@ -350,13 +350,7 @@ export async function fetchGithubRepoLive(
   } catch (error) {
     if (error instanceof GithubApiError) {
       if (error.kind === 'aborted' || error.kind === 'rate_limit') throw error;
-      if (error.kind === 'not_found') {
-        releaseStatus = 'none';
-      } else {
-        releaseStatus = 'not_checked';
-      }
-    } else {
-      releaseStatus = 'not_checked';
+      if (error.kind === 'not_found') releaseStatus = 'none';
     }
   }
   return { repoData, releaseData, releaseStatus };

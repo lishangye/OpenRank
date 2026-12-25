@@ -20,6 +20,9 @@
 - **实时 GitHub 信号**：每日同步最近推送、最新 Release、归档/禁用、未关闭 Issue、License、Topics 等，附实时风险标记，与 OpenDigger 月度指标分开展示且不参与健康分。
 - **6 个月趋势预测**：基于最近 ≤12 个月 OpenRank 的阻尼对数线性趋势外推，附方向、回测 MAPE、置信度与不确定性区间；锚定最新采样月而非今天，数据不足时不虚构。
 - **行动建议**：规则生成中英双语 Evidence → Prescription → Track 建议与「适合谁」提示，附证据、步骤和链接，可勾选追踪并随 Markdown 导出。
+- **中英 UI 切换**：顶部导航 `中文 / EN` 一键切换，语言保存于本机 `localStorage`（`openrank:lang`），也支持 `?lang=en` / `?lang=zh` URL 参数；导航、搜索筛选、雷达卡片、护栏提示与 Forecast 滞后提示同步切换。
+- **README 健康徽章**：目录内仓库详情页提供 shields.io 健康徽章预览与可复制的 Markdown 片段（`public/badges/<slug>.json`）。
+- **本地数据导入导出**：首页关注区支持将收藏、笔记、对比篮与行动进度导出为 JSON，并按合并或覆盖模式导入，带严格格式校验。
 - **开发者侧写** `#/dev`：输入 GitHub 用户名生成六维公开画像、角色/任务侧写与目录项目匹配，支持 `#/dev/<username>` 分享和 Markdown 导出，全程在浏览器内完成。
 - **求体检**：通过 [Issue 模板](.github/ISSUE_TEMPLATE/repo_request.md) 推荐仓库；站点无后端，维护者按需收录并在下次同步发布。
 
@@ -31,7 +34,7 @@ npm run dev     # http://localhost:5173
 npm run build   # 输出静态站点到 dist/
 ```
 
-要求 Node.js 22+（无需 MySQL / Redis）。`npm run typecheck`、`npm test`、`npm run preview` 用于检查和本地预览；`npm run sync` 抓取 GitHub 元数据/实时信号与 OpenDigger 指标并生成 `public/data/`，`npm run summarize -- --limit 10` 可选生成 LLM 点评（无密钥时回退规则文案）。站点为 100% 静态 React 19 + Vite + TypeScript，hash 路由，无后端、数据库或登录。
+要求 Node.js 22+（无需 MySQL / Redis）。`npm run typecheck`、`npm run lint`、`npm test`、`npm run preview` 用于检查和本地预览；`npm run sync` 抓取 GitHub 元数据/实时信号与 OpenDigger 指标并生成 `public/data/`，`npm run summarize -- --limit 10` 可选生成 LLM 点评（无密钥时回退规则文案）。站点为 100% 静态 React 19 + Vite + TypeScript，hash 路由，无后端、数据库或登录。
 
 ## 文档
 
