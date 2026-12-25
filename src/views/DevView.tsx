@@ -22,6 +22,7 @@ import {
 } from '../lib/devProfile';
 import { matchReposForDeveloper, type DevMatch } from '../lib/devMatch';
 import { DOMAIN_LABELS, formatScore } from '../lib/health';
+import { safeExternalUrl } from '../lib/links';
 import { devHash, repoHash } from '../lib/routes';
 import type { Repo } from '../types';
 
@@ -194,14 +195,6 @@ function describeError(error: GithubApiError, login: string): { title: string; b
         body: `${error.message} 请稍后重试；若持续失败，可检查 GitHub 服务状态。`,
       };
   }
-}
-
-function safeExternalUrl(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const trimmed = value.trim();
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  if (/^[\w.-]+\.[a-z]{2,}(\/.*)?$/i.test(trimmed)) return `https://${trimmed}`;
-  return null;
 }
 
 async function copyToClipboard(text: string): Promise<boolean> {
