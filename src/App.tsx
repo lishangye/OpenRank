@@ -146,6 +146,7 @@ function AppShell() {
       <CompareView
         names={route.repos}
         catalog={repos ?? []}
+        meta={meta}
         compare={compareSet}
         onRemoveCompare={removeCompare}
         onClearCompare={clearCompare}
