@@ -2,20 +2,37 @@
 
 [返回 README](../README.md)
 
-## 实时信号与实时风险标记（`live`）
+## 实时信号、活跃度摘要与实时护栏（`live`）
 
-每日同步（带 `GITHUB_TOKEN`）为每个仓库最多请求 1 次仓库元数据 + 1 次 latest release，归一化存入 `repo.live`，并同步刷新顶层 `pushedAt` / `createdAt`。`live.flags` 与 OpenDigger `health.flags` 分开存储，**不参与健康分计算**：
+每日同步（带 `GITHUB_TOKEN`）为每个仓库最多请求 1 次仓库元数据 + 1 次 latest release，归一化存入 `repo.live`，并同步刷新顶层 `pushedAt` / `createdAt`。
 
-| 实时标记 ID | 级别 | 触发条件（数据化） |
-| --- | --- | --- |
-| `live-archived` | risk | `archived=true` |
-| `live-disabled` | risk | `disabled=true` |
-| `live-inactive` | risk | 最近推送距实时抓取 ≥ 365 天 |
-| `live-stale-push` | warn | 最近推送距实时抓取 ≥ 180 天且 < 365 天 |
-| `live-release-gap` | info | 已知最新 Release 发布时间距实时抓取 ≥ 365 天 |
-| `live-no-release` | info | Releases API 明确返回无已发布 Release（部分项目通过 tag/包分发，不代表停止维护） |
+### 1. 实时活跃摘要（`liveActivity`）
 
-详情页「实时信号 / Live signals」单独展示最近推送、最新 Release、未关闭 Issue、Forks、归档/禁用、License、默认分支、Topics、Homepage 与抓取时间，并与 OpenDigger 最新采样月并列标注时间口径；首页卡片显示小号状态徽章（最近活跃 / 半年未更新 / 停更 >1 年 / 已归档）。抓取失败、限流或无 token 时复用上次 `live`（last-good）；完全没有缓存时 `live: null`，页面正常降级。
+`scripts/lib/live.mjs` 为每个仓库计算透明的 `liveActivity`（写入 `repo.live.liveActivity` 与 `repo.health.liveActivity`）：
+
+- `daysSincePush` / `daysSinceRelease`：最近推送与最新 Release 距 `live.fetchedAt` 的天数；
+- `status` 与前端徽章映射：
+  - `archived`（`archived=true` 或 `disabled=true`）→ **已归档**（禁用显示已禁用）
+  - `active`（`daysSincePush <= 90`）→ **近 90 天活跃**
+  - `quiet`（`91 <= daysSincePush <= 179`）→ **近期安静**
+  - `stale`（`daysSincePush >= 180`）→ **停更警告**
+  - `unknown`（缺少实时数据或推送时间）→ 不显示状态徽章
+- `activityScore`（0–100）：归档/禁用记 `0`；其余由未归档基础分（20）+ 推送新鲜度（0–60，随天数分段线性衰减）+ Release 新鲜度（0–20，无 Release 时取中性 10）组成。
+
+### 2. 实时风险标记与健康分护栏（Health Model v1.1）
+
+`live.flags` 记录实时风险标记，同时在健康模型 v1.1 中对已归档/禁用和长期未推送仓库应用**显式实时护栏**（保留 `health.historicalScore` 与 `health.liveGuardrail` 原因，绝不隐藏历史 OpenDigger 分）：
+
+| 实时标记 ID | 级别 | 触发条件（数据化） | 健康模型 v1.1 实时护栏 |
+| --- | --- | --- | --- |
+| `live-archived` | risk | `archived=true` | 结论封顶 `caution`（需谨慎），最终分 ≤ 39 |
+| `live-disabled` | risk | `disabled=true` | 结论封顶 `caution`（需谨慎），最终分 ≤ 39 |
+| `live-inactive` | risk | 最近推送距实时抓取 ≥ 365 天 | 结论封顶 `caution`（需谨慎），最终分 ≤ 45 |
+| `live-stale-push` | warn | 最近推送距实时抓取 ≥ 180 天且 < 365 天 | 结论封顶 `fair`（一般），最终分 ≤ 62 |
+| `live-release-gap` | info | 已知最新 Release 发布时间距实时抓取 ≥ 365 天 | 仅作信息提示，不触发护栏 |
+| `live-no-release` | info | Releases API 明确返回无已发布 Release（部分项目通过 tag/包分发，不代表停止维护） | 仅作信息提示，不触发护栏 |
+
+详情页「实时信号 / Live signals」展示近 90 天活跃状态与活跃分、最近推送、最新 Release、未关闭 Issue、Forks、归档/禁用、License、默认分支、Topics、Homepage 与抓取时间，并在实时护栏导致结论/分数降级时显式展示「历史 OpenDigger 校准分 → 封顶后最终分」与原因；首页卡片显示清晰的「近 90 天活跃 / 近期安静 / 停更警告 / 已归档」徽章及降级提示。抓取失败、限流或无 token 时复用上次 `live`（last-good）；完全没有缓存时 `live: null`，`health.liveActivity.status` 为 `unknown`，页面正常降级。
 
 相关抓取预算、限流行为与字段存储见[数据来源与同步](data-pipeline.md)。
 
@@ -29,4 +46,4 @@
 - **回测误差**：滚动 holdout（最多 8 个起点）：用前缀数据拟合并预测下一个实际采样月，计算实际值 > 0 月份的 MAPE，存为 `backtestMape` / `backtestPoints`；样本不足时为 `null`；
 - **不确定性**：`volatilityPct` 为拟合窗口内相对残差 RMS；`bandPct` 综合波动率与回测 MAPE 并随步长开方扩大（10%–80%），用于详情页预测图阴影带；
 - **置信度**：由数据长度（≥9 / ≥6 期）、回测 MAPE（≤15% / ≤30%）与波动率（≤10% / ≤25%）分项打分，映射为 `high` / `medium` / `low`；
-- **时间口径**：预测锚定**最新采样月**并输出其后 6 个自然月（如 `sourcePeriod=2024-10` → `2024-11`～`2025-04`），不是相对「今天」；OpenDigger 公共历史可能滞后到约 2024-10，页面与文档均明确标注，避免误读为实时预测。
+- **时间口径与滞后提示**：预测锚定**最新采样月**并输出其后 6 个自然月（如 `sourcePeriod=2024-10` → `2024-11`～`2025-04`），不是相对「今天」；当 `forecast.sourcePeriod`（或 `meta.latestPeriod`）落后 `live.fetchedAt` 超过 3 个月时，详情页预测图内会显示醒目的内联提示，提醒读者该预测锚定于 OpenDigger 最新采样月，并应结合近 90 天 GitHub 实时活跃信号共同判断。
