@@ -454,3 +454,30 @@ test('buildInsights produces data-backed rising, new entrant and warning picks',
   assert.equal(validation.ok, true, validation.errors.join('; '));
   assert.equal(validateInsights({ ...insights, generatedAt: 'bad' }, repos).ok, false);
 });
+
+test('buildInsights treats radar-segment repos as new entrants regardless of creation date', () => {
+  const steadyMetrics = makeMetrics({ slope: 0 });
+  const radarOld = makeRepo('radar/old', {
+    createdAt: null,
+    addedAt: '2025-01-01T00:00:00Z',
+    source: 'github',
+    segments: ['radar'],
+    metrics: steadyMetrics,
+  });
+  const classicOld = makeRepo('classic/old', {
+    createdAt: '2019-01-01T00:00:00Z',
+    addedAt: '2025-01-01T00:00:00Z',
+    source: 'curated',
+    segments: ['established'],
+    metrics: steadyMetrics,
+  });
+  const repos = [radarOld, classicOld];
+  const { healthByKey } = computeCatalogHealth(repos);
+  for (const repo of repos) repo.health = healthByKey.get(repo.full_name);
+
+  const insights = buildInsights(repos, { generatedAt: '2026-12-24T00:00:00Z' });
+  const names = insights.newEntrants.map((pick) => pick.full_name);
+  assert.deepEqual(names, ['radar/old']);
+  assert.match(insights.newEntrants[0].reason, /新仓库雷达收录/);
+  assert.equal(validateInsights(insights, repos).ok, true);
+});
