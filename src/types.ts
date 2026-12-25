@@ -43,12 +43,26 @@ export interface RiskFlag {
   evidence: string;
 }
 
-export interface RiskFlag {
-  id: string;
-  severity: RiskSeverity;
-  label_zh: string;
-  label_en: string;
-  evidence: string;
+export type LiveActivityStatus = 'active' | 'quiet' | 'stale' | 'archived' | 'unknown';
+
+export interface LiveActivity {
+  status: LiveActivityStatus;
+  daysSincePush: number | null;
+  daysSinceRelease: number | null;
+  activityScore: number | null;
+}
+
+export type LiveGuardrailRule = 'archived' | 'disabled' | 'inactive-365d' | 'stale-180d';
+
+export interface LiveGuardrail {
+  rule: LiveGuardrailRule;
+  capScore: number;
+  capVerdict: 'caution' | 'fair';
+  downgraded: boolean;
+  historicalScore: number;
+  historicalVerdict: VerdictKey;
+  reason_zh: string;
+  reason_en: string;
 }
 
 export interface LiveRelease {
@@ -72,6 +86,7 @@ export interface LiveInfo {
   homepage: string | null;
   releaseStatus: 'ok' | 'none' | 'not_checked';
   latestRelease: LiveRelease | null;
+  liveActivity?: LiveActivity;
   flags: RiskFlag[];
 }
 
@@ -99,6 +114,8 @@ export interface ForecastInfo {
 
 export interface HealthInfo {
   score: number | null;
+  rawScore?: number | null;
+  historicalScore?: number | null;
   verdict: VerdictKey;
   verdictLabel: string;
   confidence: ConfidenceKey;
@@ -106,6 +123,8 @@ export interface HealthInfo {
   dimensions: Record<DimensionKey, number | null>;
   flags: RiskFlag[];
   summary: string;
+  liveActivity?: LiveActivity;
+  liveGuardrail?: LiveGuardrail | null;
 }
 
 export interface Repo {
@@ -155,6 +174,25 @@ export interface Insights {
   forecasts: InsightPick[];
 }
 
+export interface CalibrationAnchor {
+  quantile: number;
+  raw: number;
+  calibrated: number;
+}
+
+export interface HealthModelCalibration {
+  method: string;
+  range: [number, number];
+  sampleSize: number;
+  anchors: CalibrationAnchor[];
+}
+
+export interface HealthModelReferenceQuantiles {
+  steps: number;
+  quantiles: number[];
+  components: Record<string, number[]>;
+}
+
 export interface DatasetMeta {
   generatedAt: string;
   latestPeriod?: string | null;
@@ -174,11 +212,15 @@ export interface DatasetMeta {
     withLive?: number;
     liveArchived?: number;
     liveInactive?: number;
+    liveActivity?: Record<LiveActivityStatus, number>;
+    liveGuardrailTriggered?: number;
+    liveGuardrailDowngraded?: number;
     withForecast?: number;
     forecastDirections?: Record<string, number>;
     languages?: number;
     domains?: Record<string, number>;
     verdicts?: Record<string, number>;
+    verdictsBeforeGuardrails?: Record<string, number>;
     confidence?: Record<string, number>;
     reviews?: {
       total?: number;
@@ -187,7 +229,11 @@ export interface DatasetMeta {
     };
   };
   sources?: Record<string, unknown>;
-  healthModel?: Record<string, unknown>;
+  healthModel?: Record<string, unknown> & {
+    version?: string;
+    calibration?: HealthModelCalibration;
+    referenceQuantiles?: HealthModelReferenceQuantiles;
+  };
   insights?: Record<string, number>;
   warnings?: string[];
 }
