@@ -1029,19 +1029,6 @@
     "source": "legacy"
   },
   {
-    "full_name": "GrowingGit/GitHub-Chinese-Top-Charts",
-    "owner": "GrowingGit",
-    "repo": "GitHub-Chinese-Top-Charts",
-    "description": ":cn: GitHub中文排行榜，各语言分设「软件 | 资料」榜单，精准定位中文好项目。各取所需，高效学习。",
-    "language": null,
-    "stars": 105010,
-    "openrank": 1.61,
-    "period": "2026-01",
-    "tags": [],
-    "addedAt": "2026-01-12",
-    "source": "legacy"
-  },
-  {
     "full_name": "microsoft/generative-ai-for-beginners",
     "owner": "microsoft",
     "repo": "generative-ai-for-beginners",

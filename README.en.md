@@ -38,7 +38,7 @@ Detailed documentation is currently in Chinese: [Features & routes](docs/feature
 
 ## Data & Limitations
 
-Data comes from GitHub metadata/live REST signals, public OpenDigger monthly metrics, and a 106-repository legacy baseline. Pages are build-time static snapshots refreshed daily on GitHub Pages; OpenDigger data lags (latest snapshot period: 2024-10). Health scores, forecasts, and developer profiles are proxy signals from public metadata and **do not measure code quality, security, license compliance, documentation quality, or real experience**; forecasts are not guarantees. Percentile normalization makes scores relative to the current catalog and unsuitable for cross-snapshot comparison.
+Data comes from GitHub metadata/live REST signals, public OpenDigger monthly metrics, and a 105-repository legacy baseline. Pages are build-time static snapshots refreshed daily on GitHub Pages; OpenDigger data lags (latest snapshot period: 2024-10). Health scores, forecasts, and developer profiles are proxy signals from public metadata and **do not measure code quality, security, license compliance, documentation quality, or real experience**; forecasts are not guarantees. Percentile normalization makes scores relative to the current catalog and unsuitable for cross-snapshot comparison.
 
 ## Community & License
 

@@ -686,7 +686,7 @@ test('validateInsights checks schema, duplicates and dataset references', () => 
   assert.equal(validateInsights(null, repos).ok, false);
 });
 
-test('committed static dataset is valid, deduped, well-covered and keeps all 106 legacy repos', () => {
+test('committed static dataset is valid, deduped, well-covered and keeps all 105 legacy repos', () => {
   const { repos } = loadCommittedShardDataset();
   const validation = validateDataset(repos);
   assert.deepEqual(validation.errors, []);
@@ -695,7 +695,7 @@ test('committed static dataset is valid, deduped, well-covered and keeps all 106
   assert.ok(repos.length <= 300, `expected 180-300 repos, got ${repos.length}`);
 
   const legacyRepos = repos.filter((repo) => repo.segments.includes('legacy'));
-  assert.equal(legacyRepos.length, 106);
+  assert.equal(legacyRepos.length, 105);
   const radarRepos = repos.filter((repo) => repo.segments.includes('radar'));
   assert.ok(radarRepos.length > 0, 'radar repos should be kept');
   for (const repo of radarRepos) {
@@ -757,10 +757,10 @@ test('committed static dataset is valid, deduped, well-covered and keeps all 106
   const legacyBaseline = JSON.parse(
     readFileSync(path.join(ROOT, 'scripts/legacy-repos.json'), 'utf8'),
   );
-  assert.equal(legacyBaseline.length, 106);
+  assert.equal(legacyBaseline.length, 105);
   assert.equal(
     new Set(legacyBaseline.map((repo) => repo.full_name.toLowerCase())).size,
-    106,
+    105,
   );
 });
 
