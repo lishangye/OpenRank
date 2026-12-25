@@ -8,7 +8,7 @@ import {
 } from '../lib/compare';
 import { loadRepoShard } from '../lib/data';
 import { formatDateOnly, formatInteger, formatOpenrank } from '../lib/format';
-import { readGithubToken } from '../lib/github';
+import { readGithubToken, type StorageLike } from '../lib/github';
 import {
   DIMENSION_ORDER,
   formatScore,
@@ -19,17 +19,41 @@ import {
   windowStats,
 } from '../lib/health';
 import { useI18n } from '../lib/i18n';
+import type { Lang } from '../lib/i18nDict';
 import { getLiveStatus } from '../lib/live';
-import { parseRepoInput, runLiveRepoCheck } from '../lib/liveRepo';
+import { parseRepoInput, runLiveRepoCheck, type LiveRepoOptions } from '../lib/liveRepo';
 import { compareHash, repoHash } from '../lib/routes';
-import type { IndexRepo, Repo } from '../types';
+import type { DatasetMeta, IndexRepo, Repo } from '../types';
 
 interface CompareViewProps {
   names: string[];
   catalog: IndexRepo[];
+  meta: DatasetMeta | null;
   compare: ReadonlySet<string>;
   onRemoveCompare: (fullName: string) => void;
   onClearCompare: () => void;
+}
+
+export interface CompareLiveLookupInput {
+  meta: DatasetMeta | null;
+  lang: Lang;
+  token: string;
+  storage: StorageLike | null;
+  signal?: AbortSignal;
+}
+
+export function buildCompareLiveLookupOptions({
+  meta,
+  lang,
+  token,
+  storage,
+  signal,
+}: CompareLiveLookupInput): LiveRepoOptions {
+  return { meta, lang, token, storage, signal };
+}
+
+export function formatCompareLoadError(name: string, message: string, lang: Lang): string {
+  return `${name}${lang === 'en' ? ': ' : '：'}${message}`;
 }
 
 interface CompareRow {
@@ -45,6 +69,7 @@ interface CompareRow {
 export function CompareView({
   names,
   catalog,
+  meta,
   compare,
   onRemoveCompare,
   onClearCompare,
@@ -76,11 +101,17 @@ export function CompareView({
         }
         const parsed = parseRepoInput(name);
         if (!parsed) throw new Error(`${name}: ${t('detail.liveError.invalidTitle')}`);
-        const liveResult = await runLiveRepoCheck(parsed.owner, parsed.repo, {
-          token: readGithubToken(window.sessionStorage),
-          storage: window.localStorage,
-          signal: controller.signal,
-        });
+        const liveResult = await runLiveRepoCheck(
+          parsed.owner,
+          parsed.repo,
+          buildCompareLiveLookupOptions({
+            meta,
+            lang,
+            token: readGithubToken(window.sessionStorage),
+            storage: window.localStorage,
+            signal: controller.signal,
+          }),
+        );
         return liveResult.repo;
       }),
     )
@@ -95,7 +126,7 @@ export function CompareView({
             const reason = result.reason;
             if (reason instanceof DOMException && reason.name === 'AbortError') return;
             const message = reason instanceof Error ? reason.message : String(reason);
-            errors.push(`${wanted[index]}：${message}`);
+            errors.push(formatCompareLoadError(wanted[index], message, lang));
           }
         });
         setLoadedRepos(repos);
@@ -107,7 +138,7 @@ export function CompareView({
       controller.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [names, catalog]);
+  }, [names, catalog, meta, lang]);
 
   const resolved = useMemo(() => resolveCompareRepos(loadedRepos, names), [loadedRepos, names]);
   const found = resolved.found;
