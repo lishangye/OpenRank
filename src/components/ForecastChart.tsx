@@ -1,5 +1,6 @@
 import { formatCompact } from '../lib/format';
-import type { ForecastInfo } from '../types';
+import { buildForecastLagNotice } from '../lib/health';
+import type { ForecastInfo, LiveActivity } from '../types';
 import type { TrendPoint } from './TrendChart';
 
 interface ForecastChartProps {
@@ -7,6 +8,9 @@ interface ForecastChartProps {
   forecast: ForecastInfo;
   formatValue: (value: number) => string;
   color?: string;
+  liveFetchedAt?: string | null;
+  latestPeriod?: string | null;
+  liveActivity?: LiveActivity | null;
 }
 
 const WIDTH = 720;
@@ -18,7 +22,15 @@ export function ForecastChart({
   forecast,
   formatValue,
   color = '#2563eb',
+  liveFetchedAt = null,
+  latestPeriod = null,
+  liveActivity = null,
 }: ForecastChartProps) {
+  const lagNotice = buildForecastLagNotice(forecast, {
+    liveFetchedAt,
+    latestPeriod,
+    liveActivity,
+  });
   const history = historical.filter(
     (point): point is { period: string; value: number } =>
       point.value !== null && Number.isFinite(point.value),
@@ -133,6 +145,11 @@ export function ForecastChart({
         <span><i className="legend-dashed" />预测 {forecast.horizonMonths} 个月（自 {forecast.sourcePeriod} 起，非相对今天）</span>
         <span><i className="legend-band" />不确定性区间（±{bandPct}%，随步长扩大）</span>
       </div>
+      {lagNotice ? (
+        <div className="forecast-lag-callout" role="note">
+          {lagNotice.messageZh}
+        </div>
+      ) : null}
       <svg
         className="trend-svg"
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}

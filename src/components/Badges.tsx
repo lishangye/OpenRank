@@ -3,7 +3,7 @@ import { formatSigned } from '../lib/format';
 import { getLiveStatus } from '../lib/live';
 import { SEGMENT_LABELS } from '../lib/repos';
 import type { Trend } from '../lib/trend';
-import type { Domain, ForecastInfo, LiveInfo, ReviewSource, Segment } from '../types';
+import type { Domain, ForecastInfo, LiveActivity, LiveInfo, ReviewSource, Segment } from '../types';
 
 const SEGMENT_ORDER: Segment[] = ['radar', 'established', 'legacy', 'high-score'];
 
@@ -55,13 +55,21 @@ export function ForecastBadge({ forecast }: { forecast: ForecastInfo | null | un
   );
 }
 
-export function LiveStatusBadge({ live }: { live: LiveInfo | null | undefined }) {
-  const status = getLiveStatus(live);
+export function LiveStatusBadge({
+  live,
+  liveActivity,
+}: {
+  live: LiveInfo | null | undefined;
+  liveActivity?: LiveActivity | null;
+}) {
+  const status = getLiveStatus(live, liveActivity);
   if (!status) return null;
+  const scoreNote =
+    status.activityScore !== null ? ` · 活跃度分 ${status.activityScore}/100` : '';
   return (
     <span
       className={`live-badge live-badge-${status.tone}`}
-      title={`${status.detail} · 实时信号不参与健康分计算`}
+      title={`${status.detail}${scoreNote}`}
     >
       <span className="live-dot" aria-hidden="true">●</span> {status.labelZh}
     </span>

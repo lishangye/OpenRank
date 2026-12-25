@@ -2,9 +2,14 @@
 
 [返回 README](../README.md)
 
-## 透明健康模型
+## 透明健康模型（v1.1）
 
-模型位于纯模块 `scripts/lib/health.mjs`（测试直接导入，无 Node/网络依赖），结果在同步时写入每个仓库的 `health` 字段。所有指标先在同一目录内做 **百分位归一化** 为 0–100 分，再按权重合成。
+模型位于纯模块 `scripts/lib/health.mjs`（测试直接导入，无 Node/网络依赖），结果在同步时写入每个仓库的 `health` 字段，并在 `public/data/meta.json` 的 `healthModel` 中导出完整权重、校准锚点与各细分指标分位参考数组。
+
+计算流程分为透明的三步：
+1. **五维目录内百分位归一化** → 加权平均得到校准前原始均分 `rawScore`；
+2. **单调分位锚点校准** → 将 `rawScore` 映射为历史 OpenDigger 校准分 `historicalScore`；
+3. **GitHub 实时活跃护栏** → 对已归档、禁用或长期停更仓库施加显式封顶，得到最终 `score` / `verdict`，同时完整保留 `historicalScore` 与 `liveGuardrail` 解释。
 
 ### 1. 百分位归一化
 
@@ -23,7 +28,7 @@ score   = (avgRank - 1) / (n - 1) * 100   // 四舍五入保留两位，限制�
 
 ### 2. 五个维度与权重
 
-综合健康分 = 可用维度按权重重新归一化后的加权平均。缺失维度（见下）不参与，但会降低 `dataCoverage`。
+`rawScore`（校准前原始均分）= 可用维度按权重重新归一化后的加权平均。缺失维度（见下）不参与，但会降低 `dataCoverage`。
 
 | 维度 | 总权重 | 细分指标（维度内权重） |
 | --- | --- | --- |
@@ -32,6 +37,42 @@ score   = (avgRank - 1) / (n - 1) * 100   // 四舍五入保留两位，限制�
 | 增长趋势 Growth | 20% | OpenRank 环比（30%）、月度 Stars 环比（25%）、新增贡献者近 3 月均值（25%）、新增贡献者环比（20%） |
 | 可持续性 / 风险 Sustainability & Risk | 15% | 参与者环比（35%）、新增贡献者占参与者比例（35%）、Issue 积压改善（30%） |
 | 影响力 Influence | 15% | OpenRank 近 3 月均值（40%）、GitHub 总 Stars（30%）、Attention 近 3 月均值（30%） |
+
+### 2.5 v1.1 单调分位锚点校准与参考分位导出
+
+由于 16 个细分指标各自取目录内百分位后再做加权平均，存在明显的「均值回归压缩」效应（v1.0 中原始均分集中在 ~40–65，导致 263 个精选仓库中仅 1 个达到 `excellent` ≥80，而 115 个落入 `caution` <50）。
+
+v1.1 保留 5 个透明维度分与 `rawScore`，并基于目录内全部可评分仓库的 `rawScore` 经验分位数构造**确定性、单调递增的分段线性校准**，将目录内 `rawScore` 映射至 `[20, 95]` 得到 `historicalScore`（目录范围之外按 `(0, 0)` 与 `(100, 100)` 线性外推，保证任意外部仓库仍严格保序）：
+
+| 目录经验分位 `quantile` | 校准目标分 `calibrated` | 护栏前目标占比 |
+| --- | --- | --- |
+| `0.00`（最小值） | `20` | — |
+| `0.18` | `50` | `caution` (<50)：约 12–22%（基准 ~18%） |
+| `0.55` | `65` | `fair` (50–64.9)：约 30–40%（基准 ~37%） |
+| `0.86` | `80` | `good` (65–79.9)：约 25–35%（基准 ~31%） |
+| `1.00`（最大值） | `95` | `excellent` (≥80)：约 10–18%（基准 ~14%） |
+
+为支持客户端对任意 GitHub 仓库做同口径即席体检，`meta.json` 中的 `healthModel` 同步导出：
+- `healthModel.calibration`：方法、区间 `[20, 95]`、样本量与 5 个 `{ quantile, raw, calibrated }` 锚点；
+- `healthModel.referenceQuantiles`：16 个细分指标各自的 21 个等距分位数组（`0.00, 0.05, ..., 1.00`）。
+
+### 2.6 GitHub 实时活跃信号与显式护栏（Live Guardrails）
+
+OpenDigger 公共月度数据可能滞后于当前时间。v1.1 在 `scripts/lib/live.mjs` 计算透明的实时活跃摘要 `liveActivity`（同时写入 `repo.live.liveActivity` 与 `repo.health.liveActivity`）：
+
+- `daysSincePush` / `daysSinceRelease`：相对 `live.fetchedAt` 计算；
+- `status`：`archived`（`archived` 或 `disabled`）、`active`（≤90 天）、`quiet`（91–179 天）、`stale`（≥180 天）、`unknown`（缺少实时数据或推送日期）；
+- `activityScore`（0–100）：归档/禁用为 `0`；其余由「未归档基础 20 分 + 推送新鲜度 60 分 + Release 新鲜度 20 分（无 GitHub Release 时取中性 10 分）」合成。
+
+在得到 `historicalScore` 后，按优先级施加显式、可解释的实时护栏，**绝不隐藏历史 OpenDigger 分**，同时记录 `health.liveGuardrail` 并在触发降级时写入对应风险标记：
+
+| 优先级 | 条件 | 结论封顶 | 最终分封顶 | 对应 `health.flags` |
+| --- | --- | --- | --- | --- |
+| 1 | `live.archived \|\| live.disabled` | `caution`（需谨慎） | ≤ `39` | `live-guardrail-archived` / `live-guardrail-disabled`（risk） |
+| 2 | `daysSincePush >= 365` | `caution`（需谨慎） | ≤ `45` | `live-guardrail-inactive`（risk） |
+| 3 | `daysSincePush >= 180` | `fair`（一般） | ≤ `62` | 发生降级时写入 `live-guardrail-stale`（warn） |
+
+若某仓库 `historicalScore` 为 `null`（OpenDigger 数据覆盖不足），保持 `score: null` 与 `verdict: 'insufficient'`，不凭空伪造分数。
 
 ### 3. 缺失数据与置信度
 

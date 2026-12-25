@@ -2,12 +2,16 @@ import type {
   ConfidenceKey,
   DimensionKey,
   Domain,
+  ForecastInfo,
   HealthInfo,
+  LiveActivity,
+  LiveActivityStatus,
   Repo,
   RepoMetric,
   RiskSeverity,
   VerdictKey,
 } from '../types';
+import { LIVE_ACTIVITY_STATUS_LABELS } from './live';
 import {
   buildAudienceHints,
   generateRecommendations,
@@ -15,6 +19,8 @@ import {
   type AudienceHint,
   type Recommendation,
 } from './recommendations';
+
+export const HEALTH_MODEL_VERSION = '1.1';
 
 export const DIMENSION_ORDER: DimensionKey[] = [
   'activity',
@@ -372,6 +378,82 @@ export function notableRiskCount(health: HealthInfo | null | undefined): number 
   return health.flags.filter((flag) => flag.severity === 'risk' || flag.severity === 'warn').length;
 }
 
+export function hasLiveGuardrailDowngrade(health: HealthInfo | null | undefined): boolean {
+  return Boolean(health?.liveGuardrail?.downgraded);
+}
+
+export function formatGuardrailNotice(health: HealthInfo | null | undefined): string | null {
+  const g = health?.liveGuardrail;
+  if (!g) return null;
+  const histScore = formatScore(g.historicalScore);
+  const histVerdict = VERDICT_LABELS[g.historicalVerdict] ?? g.historicalVerdict;
+  const finalScore = formatScore(health?.score);
+  const finalVerdict = health?.verdictLabel ?? VERDICT_LABELS[g.capVerdict];
+  if (g.downgraded) {
+    return `实时活跃护栏已生效：历史 OpenDigger 校准分 ${histScore}（${histVerdict}）→ 封顶后 ${finalScore}（${finalVerdict}）。${g.reason_zh}。`;
+  }
+  return `实时活跃护栏已触发（历史分 ${histScore} 未高于封顶 ${g.capScore}）：${g.reason_zh}。`;
+}
+
+export function liveActivityLabel(status: LiveActivityStatus | null | undefined): string {
+  if (!status) return LIVE_ACTIVITY_STATUS_LABELS.unknown;
+  return LIVE_ACTIVITY_STATUS_LABELS[status] ?? LIVE_ACTIVITY_STATUS_LABELS.unknown;
+}
+
+/**
+ * Compute whole-month lag from an OpenDigger YYYY-MM period to an ISO timestamp (e.g. live.fetchedAt).
+ */
+export function monthsLagBetweenPeriodAndIso(
+  period: string | null | undefined,
+  isoDate: string | null | undefined,
+): number | null {
+  if (!period || !/^\d{4}-\d{2}$/.test(period)) return null;
+  if (!isoDate || !Number.isFinite(Date.parse(isoDate))) return null;
+  const [py, pm] = period.split('-').map(Number);
+  const date = new Date(isoDate);
+  const ly = date.getUTCFullYear();
+  const lm = date.getUTCMonth() + 1;
+  return Math.max(0, (ly - py) * 12 + (lm - pm));
+}
+
+export interface ForecastLagNotice {
+  sourcePeriod: string;
+  fetchedDate: string;
+  lagMonths: number;
+  messageZh: string;
+}
+
+/**
+ * When OpenDigger's latestPeriod / forecast.sourcePeriod lags live.fetchedAt by > 3 months,
+ * return an explicit inline callout explaining the anchor and pointing to the 90-day live signal.
+ */
+export function buildForecastLagNotice(
+  forecast: ForecastInfo | null | undefined,
+  options: {
+    liveFetchedAt?: string | null;
+    latestPeriod?: string | null;
+    liveActivity?: LiveActivity | null;
+  } = {},
+): ForecastLagNotice | null {
+  const sourcePeriod = forecast?.sourcePeriod ?? options.latestPeriod ?? null;
+  const fetchedAt = options.liveFetchedAt ?? null;
+  const lagMonths = monthsLagBetweenPeriodAndIso(sourcePeriod, fetchedAt);
+  if (sourcePeriod === null || fetchedAt === null || lagMonths === null || lagMonths <= 3) {
+    return null;
+  }
+  const fetchedDate = fetchedAt.slice(0, 10);
+  const activityText =
+    options.liveActivity && options.liveActivity.status !== 'unknown'
+      ? `（当前近 90 天 GitHub 实时活跃状态：${liveActivityLabel(options.liveActivity.status)}${options.liveActivity.daysSincePush !== null ? `，最近推送距抓取 ${options.liveActivity.daysSincePush} 天` : ''}）`
+      : '';
+  return {
+    sourcePeriod,
+    fetchedDate,
+    lagMonths,
+    messageZh: `口径提示：OpenDigger 最新周期（${sourcePeriod}）距最近 GitHub 实时抓取（${fetchedDate}）已滞后约 ${lagMonths} 个月。本预测锚定于 ${sourcePeriod} 而非今天，请务必结合近 90 天 GitHub 实时活跃信号共同判断${activityText}。`,
+  };
+}
+
 export function findSimilarRepos(repo: Repo, repos: Repo[], limit = 4): Repo[] {
   const tags = new Set(repo.tags.map((tag) => tag.toLowerCase()));
   const candidates = repos
@@ -416,6 +498,14 @@ export function buildMarkdownReport(
   lines.push('');
   lines.push(`- 结论：**${health.verdictLabel}**（${health.verdict}）`);
   lines.push(`- 综合健康分：${health.score === null ? '数据不足（未评分）' : `${health.score.toFixed(1)} / 100`}`);
+  if (typeof health.historicalScore === 'number' && typeof health.rawScore === 'number') {
+    lines.push(
+      `- OpenDigger 历史校准分：${health.historicalScore.toFixed(1)} / 100（校准前五维均分 ${health.rawScore.toFixed(1)}，健康模型 v${HEALTH_MODEL_VERSION}）`,
+    );
+  }
+  if (health.liveGuardrail) {
+    lines.push(`- 实时活跃护栏：${formatGuardrailNotice(health)}`);
+  }
   lines.push(`- 置信度：${CONFIDENCE_LABELS[health.confidence]}（数据覆盖 ${Math.round(health.dataCoverage * 100)}%）`);
   lines.push(`- 领域 / 语言：${DOMAIN_LABELS[repo.domain] ?? repo.domain} / ${repo.language ?? '未标注'}`);
   lines.push(`- 指标周期：${repo.period ?? '—'} · 月度序列 ${repo.metrics.length} 期`);
@@ -444,9 +534,15 @@ export function buildMarkdownReport(
   lines.push('');
   if (repo.live) {
     const live = repo.live;
+    const activity = health.liveActivity ?? live.liveActivity;
     lines.push('## 实时信号 / Live signals');
     lines.push('');
     lines.push(`- 实时抓取时间：${live.fetchedAt}`);
+    if (activity) {
+      lines.push(
+        `- 近 90 天活跃状态：${liveActivityLabel(activity.status)}${activity.activityScore !== null ? `（活跃度分 ${activity.activityScore}/100）` : ''}${activity.daysSincePush !== null ? ` · 距最近推送 ${activity.daysSincePush} 天` : ''}`,
+      );
+    }
     lines.push(`- 最近推送：${live.pushedAt ? live.pushedAt.slice(0, 10) : '—'}`);
     lines.push(`- 最新 Release：${live.latestRelease ? `${live.latestRelease.tag}（${live.latestRelease.publishedAt?.slice(0, 10) ?? '日期未知'}）` : live.releaseStatus === 'none' ? '未发现' : '未查询'}`);
     lines.push(`- 未关闭 Issue：${live.openIssues ?? '—'} · Forks：${live.forks ?? '—'}`);
@@ -457,7 +553,7 @@ export function buildMarkdownReport(
         lines.push(`- [实时/${SEVERITY_LABELS[flag.severity]}] ${flag.label_zh}：${flag.evidence}`);
       }
     }
-    lines.push(`- 说明：实时信号来自 GitHub REST API，不参与健康分计算；OpenDigger 最新采样月为 ${repo.period ?? '—'}，与实时抓取时间不同。`);
+    lines.push(`- 说明：健康模型 v${HEALTH_MODEL_VERSION} 保留 OpenDigger 历史五维校准分，并对已归档/禁用（≤39 需谨慎）、≥365 天未推送（≤45 需谨慎）、≥180 天未推送（≤62 一般）应用显式实时护栏；OpenDigger 最新采样月为 ${repo.period ?? '—'}。`);
     lines.push('');
   }
   if (repo.forecast) {
@@ -526,8 +622,8 @@ export function buildMarkdownReport(
   lines.push('');
   lines.push(`- GitHub：https://github.com/${repo.full_name}`);
   lines.push(`- OpenDigger：https://open-digger.cn/`);
-  lines.push('- 健康分基于 OpenDigger 公开月度指标在目录内做百分位归一化，仅反映活跃度、社区响应、增长、可持续性与影响力；OpenRank 不等于代码质量。');
-  lines.push('- 趋势预测为基于最新采样月的统计外推，不构成保证；实时信号来自 GitHub REST API，不参与健康分。');
+  lines.push(`- 健康分（v${HEALTH_MODEL_VERSION}）基于 OpenDigger 公开月度指标在目录内做百分位归一化与单调分位校准，并叠加 GitHub 实时活跃护栏（保留历史分透明展示）；OpenRank 不等于代码质量。`);
+  lines.push('- 趋势预测为基于最新采样月的统计外推，不构成保证；若 OpenDigger 采样月滞后，请结合近 90 天 GitHub 实时活跃信号一起判断。');
   lines.push('- 数据由静态站点在构建时离线生成，仅供参考，请结合实际使用体验与代码审查。');
   return lines.join('\n');
 }

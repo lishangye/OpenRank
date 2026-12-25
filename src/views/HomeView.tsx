@@ -8,6 +8,7 @@ import {
 } from '../components/Badges';
 import {
   DimensionMiniBars,
+  GuardrailCallout,
   HealthBadge,
   RiskCountBadge,
   VerdictBadge,
@@ -458,8 +459,11 @@ export function HomeView({
               ))}
             </ul>
             <p>
-              综合健康分 = 可用维度按权重重归一化后的加权平均；缺失指标会降低置信度，维度覆盖低于 65%
-              时标为「数据不足」而不强行给分。OpenRank 衡量关注度与协作活跃，不等于代码质量。
+              健康模型 v1.1 先按目录内百分位计算五维得分与加权原始均分（<code>rawScore</code>），再通过单调分位锚点校准至
+              20–95 区间得到历史 OpenDigger 校准分（<code>historicalScore</code>），最后叠加显式 GitHub
+              实时活跃护栏（已归档/禁用 ≤39 需谨慎，≥365 天未推送 ≤45 需谨慎，≥180 天未推送 ≤62
+              一般），并同时保留历史分方便核对。维度覆盖低于 65% 时标为「数据不足」而不强行给分。OpenRank
+              衡量关注度与协作活跃，不等于代码质量。
             </p>
           </div>
           <div>
@@ -471,7 +475,8 @@ export function HomeView({
             </p>
             <p>
               每日同步还会通过 GitHub REST API 抓取实时元数据（最近推送、Release、归档、Issue、License
-              等）与基于最近月度序列的 6 个月 OpenRank 预测；实时信号单独展示、不参与健康分计算，预测锚定最新采样月而非今天。
+              等）并计算近 90 天活跃度与实时护栏；同时基于最近月度序列生成 6 个月 OpenRank
+              预测（锚定最新采样月而非今天，滞后超 3 个月会在图表中显式提示）。
             </p>
             <p>
               当前静态数据生成于 {formatDateTime(meta?.generatedAt)}；GitHub Actions
@@ -632,7 +637,7 @@ function RepoCard({
         <div className="badge-row">
           <DomainBadge domain={repo.domain} />
           <SegmentBadges segments={repo.segments} limit={1} />
-          <LiveStatusBadge live={repo.live} />
+          <LiveStatusBadge live={repo.live} liveActivity={repo.health.liveActivity} />
           <RiskCountBadge health={repo.health} />
         </div>
         <div className="card-actions">
@@ -676,6 +681,8 @@ function RepoCard({
         )}
 
         <DimensionMiniBars health={repo.health} />
+
+        <GuardrailCallout health={repo.health} compact />
 
         <div className="repo-meta">
           {repo.language ? <span className="pill pill-lang">{repo.language}</span> : null}

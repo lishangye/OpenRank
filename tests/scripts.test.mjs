@@ -25,6 +25,7 @@ import {
 } from '../scripts/lib/forecast.mjs';
 import {
   buildLiveFlags,
+  computeLiveActivity,
   normalizeLiveMetadata,
   validateLive,
 } from '../scripts/lib/live.mjs';
@@ -51,6 +52,8 @@ function validMetric(overrides = {}) {
 function validHealth(overrides = {}) {
   return {
     score: 72.5,
+    rawScore: 58.2,
+    historicalScore: 72.5,
     verdict: 'good',
     verdictLabel: '良好',
     confidence: 'high',
@@ -72,6 +75,13 @@ function validHealth(overrides = {}) {
       },
     ],
     summary: '综合健康分 72.5（良好，置信度高）。',
+    liveActivity: {
+      status: 'active',
+      daysSincePush: 4,
+      daysSinceRelease: 53,
+      activityScore: 100,
+    },
+    liveGuardrail: null,
     ...overrides,
   };
 }
@@ -120,6 +130,12 @@ function validLive(overrides = {}) {
       tag: 'v1.2.3',
       publishedAt: '2026-11-01T00:00:00.000Z',
       url: 'https://github.com/example/new-repo/releases/tag/v1.2.3',
+    },
+    liveActivity: {
+      status: 'active',
+      daysSincePush: 4,
+      daysSinceRelease: 53,
+      activityScore: 100,
     },
     flags: [],
     ...overrides,
@@ -588,6 +604,8 @@ test('normalizeLiveMetadata and live risk flags are data-backed', () => {
   assert.equal(live.topics.length, 8);
   assert.equal(live.latestRelease.tag, 'v1.0.0');
   assert.equal(live.releaseStatus, 'ok');
+  assert.equal(live.liveActivity.status, 'archived');
+  assert.equal(live.liveActivity.activityScore, 0);
   const ids = live.flags.map((flag) => flag.id);
   assert.ok(ids.includes('live-archived'));
   assert.ok(ids.includes('live-inactive'));
@@ -600,12 +618,17 @@ test('normalizeLiveMetadata and live risk flags are data-backed', () => {
     { fetchedAt, releaseStatus: 'none' },
   );
   assert.equal(stale.pushedAt, '2026-05-01T00:00:00.000Z');
+  assert.equal(stale.liveActivity.status, 'stale');
+  assert.ok(stale.liveActivity.daysSincePush >= 180);
+  assert.equal(stale.liveActivity.daysSinceRelease, null);
+  assert.ok(stale.liveActivity.activityScore > 0 && stale.liveActivity.activityScore < 60);
   const staleIds = stale.flags.map((flag) => flag.id);
   assert.ok(staleIds.includes('live-stale-push'));
   assert.ok(staleIds.includes('live-no-release'));
   assert.equal(stale.license, null);
   assert.equal(stale.latestRelease, null);
   assert.equal(buildLiveFlags(null).length, 0);
+  assert.equal(computeLiveActivity(null).status, 'unknown');
 
   const errors = [];
   validateLive(validLive({ archived: 'nope' }), (message) => errors.push(message));
@@ -767,7 +790,40 @@ test('meta.json describes generated dataset counts consistently', () => {
     Object.values(meta.counts.domains).reduce((sum, value) => sum + value, 0),
     repos.length,
   );
-  assert.deepEqual(meta.healthModel, HEALTH_MODEL);
+  assert.equal(meta.healthModel.version, HEALTH_MODEL.version);
+  assert.equal(meta.healthModel.version, '1.1');
+  assert.deepEqual(meta.healthModel.overallWeights, HEALTH_MODEL.overallWeights);
+  assert.deepEqual(meta.healthModel.verdictThresholds, HEALTH_MODEL.verdictThresholds);
+  assert.equal(meta.healthModel.calibration.method, 'piecewise-quantile-anchors');
+  assert.equal(meta.healthModel.calibration.anchors.length, 5);
+  assert.equal(meta.healthModel.referenceQuantiles.steps, 21);
+  assert.equal(meta.healthModel.referenceQuantiles.quantiles.length, 21);
+  assert.equal(Object.keys(meta.healthModel.referenceQuantiles.components).length, 16);
+  for (const [key, quantiles] of Object.entries(meta.healthModel.referenceQuantiles.components)) {
+    assert.equal(quantiles.length, 21, `component ${key} should export 21 quantiles`);
+  }
+
+  // Guardrail compliance across every scored repo in the committed dataset.
+  for (const repo of repos) {
+    if (repo.health.score === null) continue;
+    const days = repo.health.liveActivity?.daysSincePush ?? null;
+    if (repo.live?.archived || repo.live?.disabled) {
+      assert.equal(repo.health.verdict, 'caution', `${repo.full_name} archived/disabled must be caution`);
+      assert.ok(repo.health.score <= 39, `${repo.full_name} archived/disabled score must be <= 39`);
+      assert.ok(repo.health.liveGuardrail !== null);
+    } else if (days !== null && days >= 365) {
+      assert.equal(repo.health.verdict, 'caution', `${repo.full_name} >=365d stale must be caution`);
+      assert.ok(repo.health.score <= 45, `${repo.full_name} >=365d stale score must be <= 45`);
+      assert.ok(repo.health.liveGuardrail !== null);
+    } else if (days !== null && days >= 180) {
+      assert.ok(
+        repo.health.verdict === 'fair' || repo.health.verdict === 'caution',
+        `${repo.full_name} >=180d stale must be at most fair`,
+      );
+      assert.ok(repo.health.score <= 62, `${repo.full_name} >=180d stale score must be <= 62`);
+      assert.ok(repo.health.liveGuardrail !== null);
+    }
+  }
   assert.equal(meta.sources.opendigger.requests > 0, true);
   assert.ok(meta.liveFetchedAt === null || Number.isFinite(Date.parse(meta.liveFetchedAt)));
   assert.equal(meta.counts.withLive, repos.filter((r) => r.live !== null).length);

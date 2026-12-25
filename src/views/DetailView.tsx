@@ -10,6 +10,7 @@ import {
 import { ForecastChart } from '../components/ForecastChart';
 import {
   DimensionBars,
+  GuardrailCallout,
   HealthBadge,
   RadarChart,
   RiskCountBadge,
@@ -26,11 +27,13 @@ import {
   DIMENSION_ORDER,
   DIMENSION_WEIGHTS,
   DOMAIN_LABELS,
+  HEALTH_MODEL_VERSION,
   buildEvidenceRows,
   buildMarkdownReport,
   findSimilarRepos,
   formatScore,
   formatSignedPercent,
+  liveActivityLabel,
   notableRiskCount,
   windowStats,
 } from '../lib/health';
@@ -44,13 +47,14 @@ import {
 import { SEGMENT_LABELS } from '../lib/repos';
 import { compareHash, repoHash } from '../lib/routes';
 import { computeTrend } from '../lib/trend';
-import type { Repo, RepoSource } from '../types';
+import type { DatasetMeta, Repo, RepoSource } from '../types';
 
 interface DetailViewProps {
   owner: string;
   name: string;
   repo: Repo | undefined;
   allRepos: Repo[];
+  meta?: DatasetMeta | null;
   favorites: ReadonlySet<string>;
   onToggleFavorite: (fullName: string) => void;
   notes: Record<string, string>;
@@ -71,6 +75,7 @@ export function DetailView({
   name,
   repo,
   allRepos,
+  meta = null,
   favorites,
   onToggleFavorite,
   notes,
@@ -150,6 +155,8 @@ export function DetailView({
   ).length;
   const forecast = repo.forecast;
   const homepageUrl = safeExternalUrl(repo.live?.homepage);
+  const liveActivity = health.liveActivity ?? repo.live?.liveActivity ?? null;
+  const liveFetchedAt = repo.live?.fetchedAt ?? meta?.liveFetchedAt ?? null;
 
   function handleToggleCompare(fullName: string) {
     const result = onToggleCompare(fullName);
@@ -210,7 +217,7 @@ export function DetailView({
           <div className="badge-row">
             <DomainBadge domain={repo.domain} />
             <SegmentBadges segments={repo.segments} />
-            <LiveStatusBadge live={repo.live} />
+            <LiveStatusBadge live={repo.live} liveActivity={liveActivity} />
             <ForecastBadge forecast={repo.forecast} />
             <ReviewSourceBadge source={repo.reviewSource} />
           </div>
@@ -282,6 +289,7 @@ export function DetailView({
           </span>
         </div>
         <p className="health-summary-full">{health.summary}</p>
+        <GuardrailCallout health={health} />
         {repo.reviewSource === 'llm' && repo.review ? (
           <blockquote className="llm-review">
             <p>{repo.review}</p>
@@ -307,8 +315,15 @@ export function DetailView({
               <div className="health-bars-wrap">
                 <DimensionBars health={health} />
                 <p className="panel-note">
-                  综合健康分：{health.score === null ? '数据不足（未评分）' : `${formatScore(health.score)} / 100`}。
-                  各维度按目录内百分位归一化后加权，缺失指标会降低维度置信度并在覆盖不足时显示「数据不足」。
+                  最终健康分（v{HEALTH_MODEL_VERSION}）：
+                  {health.score === null ? '数据不足（未评分）' : `${formatScore(health.score)} / 100`}
+                  {typeof health.historicalScore === 'number'
+                    ? ` · OpenDigger 历史校准分 ${formatScore(health.historicalScore)}`
+                    : ''}
+                  {typeof health.rawScore === 'number'
+                    ? `（五维原始均分 ${formatScore(health.rawScore)}）`
+                    : ''}
+                  。各维度按目录内百分位归一化后加权并单调校准，再叠加 GitHub 实时活跃护栏，缺失指标会降低维度置信度并在覆盖不足时显示「数据不足」。
                 </p>
               </div>
             </div>
@@ -348,10 +363,26 @@ export function DetailView({
             {repo.live ? (
               <>
                 <p className="live-freshness">
-                  <strong>口径分离：</strong>实时字段来自 GitHub REST API（{formatDateTime(repo.live.fetchedAt)} 抓取），
-                  OpenDigger 月度指标最新采样月为 {repo.period ?? '—'}；两者时间口径不同。实时信号单独展示，不参与健康分计算，健康分仍基于 OpenDigger 月度指标以保持可比。
+                  <strong>口径与护栏说明：</strong>实时字段来自 GitHub REST API（{formatDateTime(repo.live.fetchedAt)} 抓取），
+                  OpenDigger 月度指标最新采样月为 {repo.period ?? '—'}。健康模型 v{HEALTH_MODEL_VERSION}{' '}
+                  保留 OpenDigger 历史五维校准分透明展示，并对已归档/禁用（≤39 需谨慎）、≥365 天未推送（≤45 需谨慎）与
+                  ≥180 天未推送（≤62 一般）应用显式实时护栏，防止停更项目被高估。
                 </p>
                 <dl className="live-grid">
+                  {liveActivity ? (
+                    <div>
+                      <dt>近 90 天活跃状态 / 活跃分</dt>
+                      <dd>
+                        {liveActivityLabel(liveActivity.status)}
+                        {liveActivity.activityScore !== null
+                          ? ` · ${liveActivity.activityScore} / 100`
+                          : ''}
+                        {liveActivity.daysSincePush !== null
+                          ? `（距推送 ${liveActivity.daysSincePush} 天）`
+                          : ''}
+                      </dd>
+                    </div>
+                  ) : null}
                   <div>
                     <dt>最近推送</dt>
                     <dd>{formatDateOnly(repo.live.pushedAt)}</dd>
@@ -612,6 +643,9 @@ export function DetailView({
                   historical={openrankPoints}
                   forecast={forecast}
                   formatValue={formatOpenrank}
+                  liveFetchedAt={liveFetchedAt}
+                  latestPeriod={meta?.latestPeriod ?? repo.period}
+                  liveActivity={liveActivity}
                 />
                 <p className="panel-note">
                   方法：{forecast.method}（最近 ≤12 个月 log(1+OpenRank) 线性趋势 + 0.7 阻尼，外推{' '}
@@ -777,10 +811,11 @@ export function DetailView({
                 讨论与实际试用做决策。
               </li>
               <li>
-                <strong>数据滞后与实时信号：</strong>OpenDigger 公共月度数据最新采样月为 {repo.period ?? '—'}{' '}
+                <strong>数据滞后与实时活跃护栏：</strong>OpenDigger 公共月度数据最新采样月为 {repo.period ?? '—'}{' '}
                 附近；静态站点每日同步，但上游不更新时月度指标与预测不会变化。GitHub
-                实时信号（最近推送、Release、归档、License 等）单独展示于「实时信号 / Live signals」，抓取时间为{' '}
-                {repo.live ? formatDateTime(repo.live.fetchedAt) : '暂无'}，不参与健康分计算。
+                实时信号（最近推送、Release、归档、License 等）展示于「实时信号 / Live signals」，抓取时间为{' '}
+                {repo.live ? formatDateTime(repo.live.fetchedAt) : '暂无'}，并在健康模型 v{HEALTH_MODEL_VERSION}{' '}
+                中作为显式护栏约束归档/长期停更仓库的最终结论（同时完整保留历史 OpenDigger 校准分）。
               </li>
             </ul>
           </section>

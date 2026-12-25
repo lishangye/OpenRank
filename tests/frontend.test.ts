@@ -16,12 +16,16 @@ import {
 } from '../src/lib/format';
 import {
   buildEvidenceRows,
+  buildForecastLagNotice,
   buildMarkdownReport,
   dimensionBars,
   findSimilarRepos,
+  formatGuardrailNotice,
   formatScore,
   formatSharePercent,
   formatSignedPercent,
+  hasLiveGuardrailDowngrade,
+  monthsLagBetweenPeriodAndIso,
   notableRiskCount,
   windowStats,
 } from '../src/lib/health';
@@ -927,13 +931,64 @@ test('live status helper and Markdown export include live signals, forecast and 
     ],
   });
   assert.equal(getLiveStatus(archived)?.key, 'archived');
+  assert.equal(getLiveStatus(archived)?.labelZh, '已归档');
   const inactive = liveInfo({ pushedAt: '2024-01-01T00:00:00.000Z' });
-  assert.equal(getLiveStatus(inactive)?.key, 'inactive');
+  assert.equal(getLiveStatus(inactive)?.key, 'stale');
+  assert.equal(getLiveStatus(inactive)?.labelZh, '停更警告');
+  assert.equal(getLiveStatus(inactive)?.tone, 'risk');
   const stale = liveInfo({ pushedAt: '2026-05-01T00:00:00.000Z' });
   assert.equal(getLiveStatus(stale)?.key, 'stale');
+  assert.equal(getLiveStatus(stale)?.labelZh, '停更警告');
+  assert.equal(getLiveStatus(stale)?.tone, 'warn');
+  const quiet = liveInfo({ pushedAt: '2026-09-01T00:00:00.000Z' });
+  assert.equal(getLiveStatus(quiet)?.key, 'quiet');
+  assert.equal(getLiveStatus(quiet)?.labelZh, '近期安静');
+  assert.equal(getLiveStatus(quiet)?.tone, 'quiet');
   assert.equal(getLiveStatus(liveInfo())?.key, 'active');
-  assert.equal(getLiveStatus(liveInfo({ pushedAt: '2026-09-01T00:00:00.000Z' })), null);
+  assert.equal(getLiveStatus(liveInfo())?.labelZh, '近 90 天活跃');
   assert.equal(getLiveStatus(null), null);
+
+  // Forecast lag notice helper (> 3 months triggers callout, <= 3 months returns null).
+  assert.equal(monthsLagBetweenPeriodAndIso('2024-10', '2026-12-25T00:00:00.000Z'), 26);
+  assert.equal(monthsLagBetweenPeriodAndIso('2026-09', '2026-12-25T00:00:00.000Z'), 3);
+  assert.equal(
+    buildForecastLagNotice(forecastInfo({ sourcePeriod: '2026-10' }), {
+      liveFetchedAt: '2026-12-25T00:00:00.000Z',
+    }),
+    null,
+  );
+  const lagNotice = buildForecastLagNotice(forecastInfo({ sourcePeriod: '2024-10' }), {
+    liveFetchedAt: '2026-12-25T00:00:00.000Z',
+    liveActivity: { status: 'active', daysSincePush: 2, daysSinceRelease: 10, activityScore: 100 },
+  });
+  assert.ok(lagNotice !== null);
+  assert.equal(lagNotice.lagMonths, 26);
+  assert.match(lagNotice.messageZh, /2024-10/);
+  assert.match(lagNotice.messageZh, /近 90 天 GitHub 实时活跃信号/);
+  assert.match(lagNotice.messageZh, /近 90 天活跃/);
+
+  // Guardrail formatting helpers.
+  const downgradedHealth = health({
+    score: 39,
+    rawScore: 52.4,
+    historicalScore: 64.5,
+    verdict: 'caution',
+    verdictLabel: '需谨慎',
+    liveActivity: { status: 'archived', daysSincePush: 42, daysSinceRelease: 90, activityScore: 0 },
+    liveGuardrail: {
+      rule: 'archived',
+      capScore: 39,
+      capVerdict: 'caution',
+      downgraded: true,
+      historicalScore: 64.5,
+      historicalVerdict: 'fair',
+      reason_zh: 'GitHub 实时信号显示仓库已归档（archived=true），结论封顶为「需谨慎」（≤39 分）',
+      reason_en: 'Archived',
+    },
+  });
+  assert.equal(hasLiveGuardrailDowngrade(downgradedHealth), true);
+  assert.equal(hasLiveGuardrailDowngrade(health()), false);
+  assert.match(formatGuardrailNotice(downgradedHealth) ?? '', /64\.5.*39\.0/);
 
   const repo = makeRepo({
     full_name: 'alpha/agent-kit',
@@ -943,8 +998,12 @@ test('live status helper and Markdown export include live signals, forecast and 
     forecast: forecastInfo(),
     health: health({
       score: 72,
+      rawScore: 57.5,
+      historicalScore: 72,
       verdict: 'good',
       verdictLabel: '良好',
+      liveActivity: { status: 'active', daysSincePush: 4, daysSinceRelease: 39, activityScore: 100 },
+      liveGuardrail: null,
       flags: [
         {
           id: 'issue-backlog',
@@ -963,7 +1022,8 @@ test('live status helper and Markdown export include live signals, forecast and 
   });
   assert.match(markdown, /## 实时信号 \/ Live signals/);
   assert.match(markdown, /最新 Release：v1\.2\.0/);
-  assert.match(markdown, /不参与健康分计算/);
+  assert.match(markdown, /近 90 天活跃/);
+  assert.match(markdown, /实时护栏/);
   assert.match(markdown, /## 趋势预测 \/ Forecast/);
   assert.match(markdown, /锚定最新采样月 2026-02/);
   assert.match(markdown, /## 行动建议 \/ Action plan/);

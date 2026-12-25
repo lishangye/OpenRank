@@ -1,11 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  CALIBRATION_TARGETS,
   COMPONENT_DEFINITIONS,
   DIMENSION_KEYS,
   DIMENSION_META,
   HEALTH_MODEL,
+  HEALTH_MODEL_VERSION,
   OVERALL_WEIGHTS,
+  REFERENCE_QUANTILE_STEPS,
+  applyLiveGuardrail,
+  buildCalibration,
+  buildHealthModelMeta,
+  buildQuantileArray,
+  buildReferenceQuantiles,
+  calibrateRawScore,
   computeCatalogHealth,
   computeFeatures,
   confidenceFor,
@@ -14,6 +23,7 @@ import {
   verdictLabel,
   windowStats,
 } from '../scripts/lib/health.mjs';
+import { computeLiveActivity } from '../scripts/lib/live.mjs';
 import { classifyDomain } from '../scripts/lib/domain.mjs';
 import { buildInsights } from '../scripts/lib/insights.mjs';
 import { validateInsights } from '../scripts/lib/data.mjs';
@@ -480,4 +490,215 @@ test('buildInsights treats radar-segment repos as new entrants regardless of cre
   assert.deepEqual(names, ['radar/old']);
   assert.match(insights.newEntrants[0].reason, /新仓库雷达收录/);
   assert.equal(validateInsights(insights, repos).ok, true);
+});
+
+test('v1.1 calibration is monotonic, stretches scores cleanly and exports 21 reference quantiles per component', () => {
+  assert.equal(HEALTH_MODEL_VERSION, '1.1');
+  assert.equal(HEALTH_MODEL.version, '1.1');
+  assert.equal(REFERENCE_QUANTILE_STEPS, 21);
+
+  const syntheticRaw = Array.from({ length: 100 }, (_, i) => 20 + i * 0.55); // compressed 20..74.45
+  const calibration = buildCalibration(syntheticRaw);
+  assert.equal(calibration.method, 'piecewise-quantile-anchors');
+  assert.deepEqual(calibration.range, [20, 95]);
+  assert.equal(calibration.sampleSize, 100);
+  assert.equal(calibration.anchors.length, CALIBRATION_TARGETS.length);
+
+  // Anchors themselves are monotonically increasing.
+  for (let i = 1; i < calibration.anchors.length; i += 1) {
+    assert.ok(calibration.anchors[i].raw >= calibration.anchors[i - 1].raw);
+    assert.ok(calibration.anchors[i].calibrated > calibration.anchors[i - 1].calibrated);
+  }
+
+  // calibrateRawScore is monotonically non-decreasing across the full [0, 100] input domain.
+  let previous = -1;
+  for (let raw = 0; raw <= 100; raw += 1) {
+    const calibrated = calibrateRawScore(raw, calibration);
+    assert.ok(calibrated >= 0 && calibrated <= 100);
+    assert.ok(calibrated >= previous, `expected monotonic calibration at raw=${raw}`);
+    previous = calibrated;
+  }
+  assert.equal(calibrateRawScore(null, calibration), null);
+  assert.equal(calibrateRawScore(calibration.anchors[0].raw, calibration), 20);
+  assert.equal(calibrateRawScore(calibration.anchors[calibration.anchors.length - 1].raw, calibration), 95);
+
+  // Balanced verdict buckets across a 100-repo smooth sample.
+  const buckets = { excellent: 0, good: 0, fair: 0, caution: 0 };
+  for (const raw of syntheticRaw) {
+    buckets[scoreToVerdict(calibrateRawScore(raw, calibration))] += 1;
+  }
+  assert.ok(buckets.excellent >= 10 && buckets.excellent <= 18, `excellent=${buckets.excellent}`);
+  assert.ok(buckets.good >= 25 && buckets.good <= 35, `good=${buckets.good}`);
+  assert.ok(buckets.fair >= 30 && buckets.fair <= 40, `fair=${buckets.fair}`);
+  assert.ok(buckets.caution >= 12 && buckets.caution <= 22, `caution=${buckets.caution}`);
+
+  // Reference quantiles export 21 evenly-spaced quantiles for all 16 components.
+  const repos = Array.from({ length: 12 }, (_, idx) =>
+    makeRepo(`org/repo-${idx}`, {
+      stars: 1000 * (idx + 1),
+      metrics: makeMetrics({
+        openrankBase: 5 + idx * 4,
+        activityBase: 10 + idx * 10,
+        participantsBase: 4 + idx * 3,
+        attentionBase: 8 + idx * 5,
+        starsBase: 5 + idx * 4,
+        newContribBase: 1 + idx * 0.6,
+        slope: -0.05 + idx * 0.015,
+        issuesNew: 10 + idx,
+        issuesClosed: 6 + idx,
+        response: 0.4 + idx * 0.05,
+      }),
+    }),
+  );
+  const { healthByKey, catalog } = computeCatalogHealth(repos);
+  const modelMeta = buildHealthModelMeta(catalog);
+  assert.equal(modelMeta.version, '1.1');
+  assert.equal(modelMeta.calibration.anchors.length, 5);
+  assert.equal(modelMeta.referenceQuantiles.steps, 21);
+  assert.equal(modelMeta.referenceQuantiles.quantiles.length, 21);
+  assert.equal(modelMeta.referenceQuantiles.quantiles[0], 0);
+  assert.equal(modelMeta.referenceQuantiles.quantiles[20], 1);
+  for (const dim of DIMENSION_KEYS) {
+    for (const comp of COMPONENT_DEFINITIONS[dim]) {
+      const qArr = modelMeta.referenceQuantiles.components[comp.key];
+      assert.equal(qArr.length, 21, `component ${comp.key} should have 21 quantiles`);
+      for (let i = 1; i < qArr.length; i += 1) {
+        assert.ok(qArr[i] >= qArr[i - 1], `quantiles for ${comp.key} must be non-decreasing`);
+      }
+    }
+  }
+  assert.deepEqual(buildQuantileArray([], 21), []);
+  assert.equal(buildReferenceQuantiles(new Map()).quantiles.length, 21);
+
+  // Every scored repo preserves rawScore and historicalScore.
+  for (const repo of repos) {
+    const h = healthByKey.get(repo.full_name.toLowerCase());
+    assert.equal(typeof h.rawScore, 'number');
+    assert.equal(typeof h.historicalScore, 'number');
+    assert.equal(h.score, h.historicalScore);
+    assert.equal(h.liveGuardrail, null);
+    assert.equal(h.liveActivity.status, 'unknown');
+  }
+});
+
+test('live activity classification and live guardrails cap archived, inactive and stale repos while keeping historicalScore', () => {
+  const fetchedAt = '2026-12-25T00:00:00.000Z';
+  const makeLive = (overrides = {}) => ({
+    fetchedAt,
+    pushedAt: '2026-12-20T00:00:00.000Z',
+    updatedAt: '2026-12-20T00:00:00.000Z',
+    createdAt: '2020-01-01T00:00:00.000Z',
+    archived: false,
+    disabled: false,
+    forks: 10,
+    openIssues: 5,
+    defaultBranch: 'main',
+    license: 'MIT',
+    topics: [],
+    homepage: null,
+    releaseStatus: 'ok',
+    latestRelease: { tag: 'v1.0.0', publishedAt: '2026-11-25T00:00:00.000Z', url: null },
+    flags: [],
+    ...overrides,
+  });
+
+  const active = computeLiveActivity(makeLive());
+  assert.equal(active.status, 'active');
+  assert.equal(active.daysSincePush, 5);
+  assert.equal(active.daysSinceRelease, 30);
+  assert.equal(active.activityScore, 100);
+
+  const quiet = computeLiveActivity(makeLive({ pushedAt: '2026-08-27T00:00:00.000Z' })); // 120d
+  assert.equal(quiet.status, 'quiet');
+  assert.equal(quiet.daysSincePush, 120);
+  assert.ok(quiet.activityScore > 50 && quiet.activityScore < 90);
+
+  const stale = computeLiveActivity(makeLive({ pushedAt: '2026-05-01T00:00:00.000Z' })); // 238d
+  assert.equal(stale.status, 'stale');
+  assert.ok(stale.daysSincePush >= 180 && stale.daysSincePush < 365);
+
+  const archived = computeLiveActivity(makeLive({ archived: true }));
+  assert.equal(archived.status, 'archived');
+  assert.equal(archived.activityScore, 0);
+
+  const disabled = computeLiveActivity(makeLive({ disabled: true }));
+  assert.equal(disabled.status, 'archived');
+  assert.equal(disabled.activityScore, 0);
+
+  const unknown = computeLiveActivity(null);
+  assert.equal(unknown.status, 'unknown');
+  assert.equal(unknown.activityScore, null);
+
+  // Guardrail unit checks on applyLiveGuardrail
+  const gArchived = applyLiveGuardrail(86.4, makeLive({ archived: true }));
+  assert.equal(gArchived.score, 39);
+  assert.equal(gArchived.verdict, 'caution');
+  assert.equal(gArchived.liveGuardrail.rule, 'archived');
+  assert.equal(gArchived.liveGuardrail.downgraded, true);
+  assert.equal(gArchived.liveGuardrail.historicalScore, 86.4);
+  assert.equal(gArchived.guardrailFlag.id, 'live-guardrail-archived');
+
+  const gDisabled = applyLiveGuardrail(72.0, makeLive({ disabled: true }));
+  assert.equal(gDisabled.score, 39);
+  assert.equal(gDisabled.verdict, 'caution');
+  assert.equal(gDisabled.liveGuardrail.rule, 'disabled');
+  assert.equal(gDisabled.guardrailFlag.id, 'live-guardrail-disabled');
+
+  const gInactive = applyLiveGuardrail(78.2, makeLive({ pushedAt: '2025-10-01T00:00:00.000Z' }));
+  assert.equal(gInactive.score, 45);
+  assert.equal(gInactive.verdict, 'caution');
+  assert.equal(gInactive.liveGuardrail.rule, 'inactive-365d');
+  assert.equal(gInactive.liveGuardrail.downgraded, true);
+  assert.equal(gInactive.guardrailFlag.id, 'live-guardrail-inactive');
+
+  const gStale = applyLiveGuardrail(74.5, makeLive({ pushedAt: '2026-05-01T00:00:00.000Z' }));
+  assert.equal(gStale.score, 62);
+  assert.equal(gStale.verdict, 'fair');
+  assert.equal(gStale.liveGuardrail.rule, 'stale-180d');
+  assert.equal(gStale.liveGuardrail.downgraded, true);
+  assert.equal(gStale.guardrailFlag.id, 'live-guardrail-stale');
+
+  // Already-low historical score is never raised by a guardrail cap.
+  const gAlreadyLow = applyLiveGuardrail(31.2, makeLive({ archived: true }));
+  assert.equal(gAlreadyLow.score, 31.2);
+  assert.equal(gAlreadyLow.verdict, 'caution');
+  assert.equal(gAlreadyLow.liveGuardrail.downgraded, false);
+
+  // Active repo receives no guardrail.
+  const gActive = applyLiveGuardrail(84.0, makeLive());
+  assert.equal(gActive.score, 84.0);
+  assert.equal(gActive.verdict, 'excellent');
+  assert.equal(gActive.liveGuardrail, null);
+  assert.equal(gActive.guardrailFlag, null);
+
+  // End-to-end computeCatalogHealth with archived leader vs active steady repo.
+  const catalogRepos = [
+    makeRepo('archived/leader', {
+      stars: 80000,
+      metrics: makeMetrics({ openrankBase: 80, activityBase: 200, participantsBase: 60, slope: 0.1 }),
+      live: makeLive({ archived: true }),
+    }),
+    makeRepo('active/steady', {
+      stars: 20000,
+      metrics: makeMetrics({ openrankBase: 20, activityBase: 60, participantsBase: 20, slope: 0 }),
+      live: makeLive(),
+    }),
+    makeRepo('stale/old', {
+      stars: 10000,
+      metrics: makeMetrics({ openrankBase: 10, activityBase: 30, participantsBase: 10, slope: -0.05 }),
+      live: makeLive({ pushedAt: '2025-01-01T00:00:00.000Z' }),
+    }),
+  ];
+  const { healthByKey, catalog } = computeCatalogHealth(catalogRepos);
+  const archivedHealth = healthByKey.get('archived/leader');
+  assert.ok(archivedHealth.historicalScore >= 80);
+  assert.equal(archivedHealth.score, 39);
+  assert.equal(archivedHealth.verdict, 'caution');
+  assert.equal(archivedHealth.liveGuardrail.downgraded, true);
+  assert.ok(archivedHealth.flags.some((f) => f.id === 'live-guardrail-archived'));
+  assert.match(archivedHealth.summary, /实时活跃护栏/);
+  assert.equal(catalog.liveGuardrailTriggered, 2);
+  assert.equal(catalog.liveGuardrailDowngraded, 1);
+  assert.equal(catalog.verdictsBeforeGuardrails.excellent, 1);
+  assert.equal(catalog.verdictCounts.excellent, 0);
 });

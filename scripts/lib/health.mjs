@@ -1,18 +1,48 @@
 /**
- * Transparent project health model shared by the sync pipeline and tests.
+ * Transparent project health model (v1.1) shared by the sync pipeline and tests.
  * Pure module — no Node/network dependencies.
  *
  * Model summary:
  * - Five dimensions (0-100), each a weighted average of percentile-normalized
  *   features computed within the catalog:
  *   activity / community / growth / sustainability / influence.
- * - Overall score = weighted average of available dimensions (weights sum to 1)
+ * - `rawScore` = weighted average of available dimensions (weights sum to 1),
  *   re-normalized when a dimension is unavailable.
+ * - `historicalScore` = monotonic piecewise-quantile calibration of `rawScore`
+ *   across scored catalog repos onto [20, 95] (with linear extrapolation to
+ *   [0, 100] outside catalog bounds) to counter regression-to-the-mean compression.
+ * - Live GitHub activity guardrails explicitly cap `score` / `verdict` for
+ *   archived/disabled (<=39, caution), >=365d inactive (<=45, caution), and
+ *   >=180d stale (<=62, fair) repos while preserving `historicalScore`.
  * - Missing metrics lower `dataCoverage` / `confidence`; when coverage is below
- *   50% no score is presented and the verdict is `insufficient`.
+ *   65% no score is presented and the verdict is `insufficient`.
  */
+import {
+  LIVE_HALF_YEAR_DAYS,
+  LIVE_STALE_DAYS,
+  computeLiveActivity,
+} from './live.mjs';
 
-export const HEALTH_MODEL_VERSION = '1.0';
+export const HEALTH_MODEL_VERSION = '1.1';
+
+export const CALIBRATION_RANGE = [20, 95];
+
+export const CALIBRATION_TARGETS = [
+  { quantile: 0, calibrated: 20 },
+  { quantile: 0.18, calibrated: 50 },
+  { quantile: 0.55, calibrated: 65 },
+  { quantile: 0.86, calibrated: 80 },
+  { quantile: 1, calibrated: 95 },
+];
+
+export const REFERENCE_QUANTILE_STEPS = 21;
+
+export const LIVE_GUARDRAIL_THRESHOLDS = {
+  archived: { capScore: 39, capVerdict: 'caution' },
+  disabled: { capScore: 39, capVerdict: 'caution' },
+  inactive365d: { minDays: LIVE_STALE_DAYS, capScore: 45, capVerdict: 'caution' },
+  stale180d: { minDays: LIVE_HALF_YEAR_DAYS, capScore: 62, capVerdict: 'fair' },
+};
 
 export const DIMENSION_KEYS = ['activity', 'community', 'growth', 'sustainability', 'influence'];
 
@@ -264,6 +294,281 @@ export function percentileScore(value, sampleValues, { lowerIsBetter = false } =
   const p = Math.max(0, Math.min(100, ((avgRank - 1) / (n - 1)) * 100));
   const score = lowerIsBetter ? 100 - p : p;
   return roundTo(score, 2);
+}
+
+/**
+ * Linear-interpolated empirical quantile on a sorted numeric array.
+ */
+export function computeQuantile(sortedValues, q) {
+  if (!Array.isArray(sortedValues) || sortedValues.length === 0) return null;
+  const clamped = Math.max(0, Math.min(1, q));
+  const idx = clamped * (sortedValues.length - 1);
+  const lo = Math.floor(idx);
+  const hi = Math.ceil(idx);
+  if (lo === hi) return sortedValues[lo];
+  return sortedValues[lo] + (sortedValues[hi] - sortedValues[lo]) * (idx - lo);
+}
+
+/**
+ * Build evenly-spaced quantile reference points (default: 21 quantiles, 0.00..1.00 step 0.05).
+ */
+export function buildQuantileArray(values, steps = REFERENCE_QUANTILE_STEPS) {
+  const sorted = (Array.isArray(values) ? values : [])
+    .filter((item) => typeof item === 'number' && Number.isFinite(item))
+    .sort((a, b) => a - b);
+  if (sorted.length === 0) return [];
+  const count = Math.max(2, Math.floor(steps));
+  return Array.from({ length: count }, (_, index) => {
+    const q = index / (count - 1);
+    return roundTo(computeQuantile(sorted, q), 4);
+  });
+}
+
+/**
+ * Derive monotonic piecewise-linear calibration anchors from catalog raw scores.
+ */
+export function buildCalibration(rawScores, targets = CALIBRATION_TARGETS) {
+  const sorted = (Array.isArray(rawScores) ? rawScores : [])
+    .filter((item) => typeof item === 'number' && Number.isFinite(item))
+    .sort((a, b) => a - b);
+  if (sorted.length < 2 || sorted[sorted.length - 1] - sorted[0] < 1e-9) {
+    return {
+      method: 'piecewise-quantile-anchors',
+      range: CALIBRATION_RANGE,
+      sampleSize: sorted.length,
+      anchors: [],
+    };
+  }
+  const anchors = targets.map((target) => ({
+    quantile: target.quantile,
+    raw: roundTo(computeQuantile(sorted, target.quantile), 2),
+    calibrated: target.calibrated,
+  }));
+  return {
+    method: 'piecewise-quantile-anchors',
+    range: CALIBRATION_RANGE,
+    sampleSize: sorted.length,
+    anchors,
+  };
+}
+
+/**
+ * Map a pre-calibration rawScore (0..100) to calibrated score (0..100) using
+ * monotonic piecewise-linear anchors. Extrapolates linearly to (0, 0) and (100, 100)
+ * outside catalog bounds so out-of-sample repos remain ordered.
+ */
+export function calibrateRawScore(rawScore, calibrationOrAnchors) {
+  if (typeof rawScore !== 'number' || !Number.isFinite(rawScore)) return null;
+  const clampedRaw = Math.max(0, Math.min(100, rawScore));
+  const anchors = Array.isArray(calibrationOrAnchors)
+    ? calibrationOrAnchors
+    : calibrationOrAnchors?.anchors;
+  if (!Array.isArray(anchors) || anchors.length < 2) {
+    return roundTo(clampedRaw, 1);
+  }
+  const first = anchors[0];
+  const last = anchors[anchors.length - 1];
+  if (clampedRaw <= first.raw) {
+    if (first.raw <= 0) return roundTo(first.calibrated, 1);
+    const val = (clampedRaw / first.raw) * first.calibrated;
+    return roundTo(Math.max(0, Math.min(100, val)), 1);
+  }
+  if (clampedRaw >= last.raw) {
+    if (last.raw >= 100) return roundTo(last.calibrated, 1);
+    const val =
+      last.calibrated + ((clampedRaw - last.raw) / (100 - last.raw)) * (100 - last.calibrated);
+    return roundTo(Math.max(0, Math.min(100, val)), 1);
+  }
+  for (let i = 0; i < anchors.length - 1; i += 1) {
+    const a = anchors[i];
+    const b = anchors[i + 1];
+    if (clampedRaw >= a.raw && clampedRaw <= b.raw) {
+      if (b.raw <= a.raw) return roundTo(b.calibrated, 1);
+      const t = (clampedRaw - a.raw) / (b.raw - a.raw);
+      return roundTo(a.calibrated + t * (b.calibrated - a.calibrated), 1);
+    }
+  }
+  return roundTo(clampedRaw, 1);
+}
+
+/**
+ * Export per-component quantile reference arrays for client-side on-demand scoring.
+ */
+export function buildReferenceQuantiles(pools, steps = REFERENCE_QUANTILE_STEPS) {
+  const count = Math.max(2, Math.floor(steps));
+  const quantiles = Array.from({ length: count }, (_, index) => roundTo(index / (count - 1), 4));
+  const components = {};
+  for (const dimension of DIMENSION_KEYS) {
+    for (const component of COMPONENT_DEFINITIONS[dimension]) {
+      const pool = pools instanceof Map ? pools.get(component.key) : pools?.[component.key];
+      components[component.key] = buildQuantileArray(pool ?? [], count);
+    }
+  }
+  return {
+    steps: count,
+    quantiles,
+    components,
+  };
+}
+
+/**
+ * Apply explicit live GitHub activity guardrails to a calibrated historical OpenDigger score.
+ * Preserves historicalScore transparently and explains any cap or downgrade.
+ */
+export function applyLiveGuardrail(historicalScore, live, liveActivity = null) {
+  const activity = liveActivity ?? computeLiveActivity(live);
+  if (typeof historicalScore !== 'number' || !Number.isFinite(historicalScore)) {
+    return {
+      score: null,
+      verdict: 'insufficient',
+      liveGuardrail: null,
+      guardrailFlag: null,
+    };
+  }
+  const historicalVerdict = scoreToVerdict(historicalScore);
+
+  if (live?.archived) {
+    const capScore = LIVE_GUARDRAIL_THRESHOLDS.archived.capScore;
+    const capVerdict = LIVE_GUARDRAIL_THRESHOLDS.archived.capVerdict;
+    const score = roundTo(Math.min(historicalScore, capScore), 1);
+    const verdict = capVerdict;
+    const downgraded = score < historicalScore || verdict !== historicalVerdict;
+    const reason_zh = `GitHub 实时信号显示仓库已归档（archived=true），结论封顶为「需谨慎」（≤${capScore} 分）`;
+    const reason_en = `Live GitHub metadata reports repository is archived (archived=true); capped at caution (<=${capScore})`;
+    const evidence = downgraded
+      ? `仓库已归档，健康分由历史 OpenDigger 校准分 ${historicalScore.toFixed(1)}（${verdictLabel(historicalVerdict)}）降级封顶至 ${score.toFixed(1)}（需谨慎）。`
+      : `仓库已归档，受实时护栏约束封顶为「需谨慎」（≤${capScore} 分），当前健康分 ${score.toFixed(1)}。`;
+    return {
+      score,
+      verdict,
+      liveGuardrail: {
+        rule: 'archived',
+        capScore,
+        capVerdict,
+        downgraded,
+        historicalScore,
+        historicalVerdict,
+        reason_zh,
+        reason_en,
+      },
+      guardrailFlag: {
+        id: 'live-guardrail-archived',
+        severity: 'risk',
+        label_zh: '实时护栏：仓库已归档',
+        label_en: 'Live guardrail: repository archived',
+        evidence,
+      },
+    };
+  }
+
+  if (live?.disabled) {
+    const capScore = LIVE_GUARDRAIL_THRESHOLDS.disabled.capScore;
+    const capVerdict = LIVE_GUARDRAIL_THRESHOLDS.disabled.capVerdict;
+    const score = roundTo(Math.min(historicalScore, capScore), 1);
+    const verdict = capVerdict;
+    const downgraded = score < historicalScore || verdict !== historicalVerdict;
+    const reason_zh = `GitHub 实时信号显示仓库已被禁用（disabled=true），结论封顶为「需谨慎」（≤${capScore} 分）`;
+    const reason_en = `Live GitHub metadata reports repository is disabled (disabled=true); capped at caution (<=${capScore})`;
+    const evidence = downgraded
+      ? `仓库已被禁用，健康分由历史 OpenDigger 校准分 ${historicalScore.toFixed(1)}（${verdictLabel(historicalVerdict)}）降级封顶至 ${score.toFixed(1)}（需谨慎）。`
+      : `仓库已被禁用，受实时护栏约束封顶为「需谨慎」（≤${capScore} 分），当前健康分 ${score.toFixed(1)}。`;
+    return {
+      score,
+      verdict,
+      liveGuardrail: {
+        rule: 'disabled',
+        capScore,
+        capVerdict,
+        downgraded,
+        historicalScore,
+        historicalVerdict,
+        reason_zh,
+        reason_en,
+      },
+      guardrailFlag: {
+        id: 'live-guardrail-disabled',
+        severity: 'risk',
+        label_zh: '实时护栏：仓库已禁用',
+        label_en: 'Live guardrail: repository disabled',
+        evidence,
+      },
+    };
+  }
+
+  if (activity.daysSincePush !== null && activity.daysSincePush >= LIVE_STALE_DAYS) {
+    const capScore = LIVE_GUARDRAIL_THRESHOLDS.inactive365d.capScore;
+    const capVerdict = LIVE_GUARDRAIL_THRESHOLDS.inactive365d.capVerdict;
+    const score = roundTo(Math.min(historicalScore, capScore), 1);
+    const verdict = capVerdict;
+    const downgraded = score < historicalScore || verdict !== historicalVerdict;
+    const reason_zh = `GitHub 最近推送距实时抓取已 ${activity.daysSincePush} 天（≥${LIVE_STALE_DAYS} 天），结论封顶为「需谨慎」（≤${capScore} 分）`;
+    const reason_en = `Last GitHub push was ${activity.daysSincePush} days before live fetch (>=${LIVE_STALE_DAYS}d); capped at caution (<=${capScore})`;
+    const evidence = downgraded
+      ? `已连续 ${activity.daysSincePush} 天未推送，健康分由历史 OpenDigger 校准分 ${historicalScore.toFixed(1)}（${verdictLabel(historicalVerdict)}）降级封顶至 ${score.toFixed(1)}（需谨慎）。`
+      : `已连续 ${activity.daysSincePush} 天未推送（≥${LIVE_STALE_DAYS} 天），受实时护栏约束封顶为「需谨慎」（≤${capScore} 分），当前健康分 ${score.toFixed(1)}。`;
+    return {
+      score,
+      verdict,
+      liveGuardrail: {
+        rule: 'inactive-365d',
+        capScore,
+        capVerdict,
+        downgraded,
+        historicalScore,
+        historicalVerdict,
+        reason_zh,
+        reason_en,
+      },
+      guardrailFlag: {
+        id: 'live-guardrail-inactive',
+        severity: 'risk',
+        label_zh: '实时护栏：超过 1 年未推送',
+        label_en: 'Live guardrail: no push for 365+ days',
+        evidence,
+      },
+    };
+  }
+
+  if (activity.daysSincePush !== null && activity.daysSincePush >= LIVE_HALF_YEAR_DAYS) {
+    const capScore = LIVE_GUARDRAIL_THRESHOLDS.stale180d.capScore;
+    const capVerdict = LIVE_GUARDRAIL_THRESHOLDS.stale180d.capVerdict;
+    const score = roundTo(Math.min(historicalScore, capScore), 1);
+    const verdict = scoreToVerdict(score);
+    const downgraded = score < historicalScore || verdict !== historicalVerdict;
+    const reason_zh = `GitHub 最近推送距实时抓取已 ${activity.daysSincePush} 天（≥${LIVE_HALF_YEAR_DAYS} 天），结论封顶为「一般」（≤${capScore} 分）`;
+    const reason_en = `Last GitHub push was ${activity.daysSincePush} days before live fetch (>=${LIVE_HALF_YEAR_DAYS}d); capped at fair (<=${capScore})`;
+    const guardrailFlag = downgraded
+      ? {
+          id: 'live-guardrail-stale',
+          severity: 'warn',
+          label_zh: '实时护栏：超过 180 天未推送',
+          label_en: 'Live guardrail: no push for 180+ days',
+          evidence: `已连续 ${activity.daysSincePush} 天未推送，健康分由历史 OpenDigger 校准分 ${historicalScore.toFixed(1)}（${verdictLabel(historicalVerdict)}）降级封顶至 ${score.toFixed(1)}（${verdictLabel(verdict)}）。`,
+        }
+      : null;
+    return {
+      score,
+      verdict,
+      liveGuardrail: {
+        rule: 'stale-180d',
+        capScore,
+        capVerdict,
+        downgraded,
+        historicalScore,
+        historicalVerdict,
+        reason_zh,
+        reason_en,
+      },
+      guardrailFlag,
+    };
+  }
+
+  return {
+    score: historicalScore,
+    verdict: historicalVerdict,
+    liveGuardrail: null,
+    guardrailFlag: null,
+  };
 }
 
 function sumWindow(metrics, field, window = WINDOW_MONTHS) {
@@ -631,9 +936,15 @@ export function buildHealthSummary(health, features) {
   }
 
   const parts = [];
-  parts.push(
-    `综合健康分 ${health.score.toFixed(1)}（${verdictText}，置信度${CONFIDENCE_LABELS_ZH[health.confidence]}）。`,
-  );
+  if (health.liveGuardrail?.downgraded && typeof health.historicalScore === 'number') {
+    parts.push(
+      `综合健康分 ${health.score.toFixed(1)}（${verdictText}，置信度${CONFIDENCE_LABELS_ZH[health.confidence]}；受实时活跃护栏限制，由历史 OpenDigger 分 ${health.historicalScore.toFixed(1)} 降级）。`,
+    );
+  } else {
+    parts.push(
+      `综合健康分 ${health.score.toFixed(1)}（${verdictText}，置信度${CONFIDENCE_LABELS_ZH[health.confidence]}）。`,
+    );
+  }
 
   const scored = DIMENSION_KEYS.map((key) => ({ key, score: health.dimensions[key] })).filter(
     (item) => item.score !== null && item.score !== undefined,
@@ -676,7 +987,10 @@ export function buildHealthSummary(health, features) {
 }
 
 /**
- * Compute transparent health scores for an entire catalog.
+ * Compute transparent Health Model v1.1 scores for an entire catalog:
+ * 1) 5 dimension percentile scores (0..100) + weighted average `rawScore`
+ * 2) Monotonic piecewise-quantile calibration `rawScore -> historicalScore`
+ * 3) Live GitHub activity summary + explicit guardrails `historicalScore -> score`
  * Returns { healthByKey: Map<lowercase full_name, health>, catalog: {...} }.
  */
 export function computeCatalogHealth(repos) {
@@ -703,14 +1017,9 @@ export function computeCatalogHealth(repos) {
     }
   }
 
-  const healthByKey = new Map();
-  const verdictCounts = Object.fromEntries(Object.keys(VERDICT_META).map((key) => [key, 0]));
-  const confidenceCounts = { high: 0, medium: 0, low: 0, insufficient: 0 };
-  const domainCounts = {};
-
-  for (const entry of entries) {
-    const { repo, key, features } = entry;
-    const dimensionDetails = buildDimensionScores(features, pools);
+  // Pass 1: dimension scores & pre-calibration rawScore for every repo.
+  const drafts = entries.map((entry) => {
+    const dimensionDetails = buildDimensionScores(entry.features, pools);
     const dimensions = {};
     for (const dimension of DIMENSION_KEYS) {
       dimensions[dimension] = dimensionDetails[dimension].score;
@@ -726,17 +1035,62 @@ export function computeCatalogHealth(repos) {
     }
     dataCoverage = roundTo(dataCoverage, 2);
 
-    const score =
+    const rawScore =
       dataCoverage >= MIN_OVERALL_COVERAGE
         ? roundTo(weightedSum / dataCoverage, 1)
         : null;
-    const confidence = confidenceFor(dataCoverage, features.seriesMonths);
-    const verdict = scoreToVerdict(score);
+    const confidence = confidenceFor(dataCoverage, entry.features.seriesMonths);
+    return { ...entry, dimensions, dataCoverage, rawScore, confidence };
+  });
+
+  const calibration = buildCalibration(
+    drafts.map((item) => item.rawScore).filter((value) => value !== null),
+  );
+  const referenceQuantiles = buildReferenceQuantiles(pools, REFERENCE_QUANTILE_STEPS);
+
+  const healthByKey = new Map();
+  const verdictCounts = Object.fromEntries(Object.keys(VERDICT_META).map((key) => [key, 0]));
+  const verdictsBeforeGuardrails = Object.fromEntries(
+    Object.keys(VERDICT_META).map((key) => [key, 0]),
+  );
+  const confidenceCounts = { high: 0, medium: 0, low: 0, insufficient: 0 };
+  const liveActivityCounts = { active: 0, quiet: 0, stale: 0, archived: 0, unknown: 0 };
+  const domainCounts = {};
+  let liveGuardrailTriggered = 0;
+  let liveGuardrailDowngraded = 0;
+
+  // Pass 2: calibrate rawScore -> historicalScore, apply live guardrails, emit flags & summaries.
+  for (const item of drafts) {
+    const { repo, key, features, dimensions, dataCoverage, rawScore, confidence } = item;
+    const historicalScore = rawScore !== null ? calibrateRawScore(rawScore, calibration) : null;
+    const historicalVerdict = scoreToVerdict(historicalScore);
+    verdictsBeforeGuardrails[historicalVerdict] += 1;
+
+    const liveActivity = computeLiveActivity(repo?.live ?? null);
+    liveActivityCounts[liveActivity.status] = (liveActivityCounts[liveActivity.status] ?? 0) + 1;
+
+    const { score, verdict, liveGuardrail, guardrailFlag } = applyLiveGuardrail(
+      historicalScore,
+      repo?.live ?? null,
+      liveActivity,
+    );
+    if (liveGuardrail) {
+      liveGuardrailTriggered += 1;
+      if (liveGuardrail.downgraded) liveGuardrailDowngraded += 1;
+    }
 
     const draft = { score, dimensions, dataCoverage };
     const flags = buildRiskFlags(repo, features, draft, { latestPeriod });
+    if (guardrailFlag) {
+      flags.push(guardrailFlag);
+      const order = { risk: 0, warn: 1, info: 2 };
+      flags.sort((a, b) => order[a.severity] - order[b.severity] || a.id.localeCompare(b.id));
+    }
+
     const health = {
       score,
+      rawScore,
+      historicalScore,
       verdict,
       verdictLabel: verdictLabel(verdict),
       confidence,
@@ -744,6 +1098,8 @@ export function computeCatalogHealth(repos) {
       dimensions,
       flags,
       summary: '',
+      liveActivity,
+      liveGuardrail,
     };
     health.summary = buildHealthSummary(health, features);
 
@@ -764,9 +1120,23 @@ export function computeCatalogHealth(repos) {
       total,
       withScore,
       verdictCounts,
+      verdictsBeforeGuardrails,
       confidenceCounts,
+      liveActivityCounts,
+      liveGuardrailTriggered,
+      liveGuardrailDowngraded,
       domainCounts,
+      calibration,
+      referenceQuantiles,
     },
+  };
+}
+
+export function buildHealthModelMeta(catalog = null) {
+  return {
+    ...HEALTH_MODEL,
+    calibration: catalog?.calibration ?? HEALTH_MODEL.calibration,
+    referenceQuantiles: catalog?.referenceQuantiles ?? HEALTH_MODEL.referenceQuantiles,
   };
 }
 
@@ -789,10 +1159,24 @@ export const HEALTH_MODEL = {
       },
     ]),
   ),
-  normalization: 'percentile within catalog (average rank for ties; 0-100)',
+  normalization: 'percentile within catalog (average rank for ties; 0-100) + piecewise-quantile calibration onto [20, 95]',
   windowMonths: WINDOW_MONTHS,
   dimensionMinConfidence: DIMENSION_MIN_CONFIDENCE,
   minOverallCoverage: MIN_OVERALL_COVERAGE,
+  calibration: {
+    method: 'piecewise-quantile-anchors',
+    range: CALIBRATION_RANGE,
+    sampleSize: 0,
+    anchors: [],
+  },
+  referenceQuantiles: {
+    steps: REFERENCE_QUANTILE_STEPS,
+    quantiles: Array.from({ length: REFERENCE_QUANTILE_STEPS }, (_, index) =>
+      roundTo(index / (REFERENCE_QUANTILE_STEPS - 1), 4),
+    ),
+    components: {},
+  },
+  liveGuardrails: LIVE_GUARDRAIL_THRESHOLDS,
   verdictThresholds: {
     excellent: 80,
     good: 65,
