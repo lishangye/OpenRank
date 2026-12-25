@@ -1,16 +1,13 @@
 import type { HealthInfo, RiskFlag, VerdictKey } from '../types';
 import {
-  CONFIDENCE_LABELS,
-  DIMENSION_LABELS,
   DIMENSION_ORDER,
   DIMENSION_WEIGHTS,
-  SEVERITY_LABELS,
-  VERDICT_LABELS,
   formatGuardrailNotice,
   formatScore,
   hasLiveGuardrailDowngrade,
   notableRiskCount,
 } from '../lib/health';
+import { useI18n } from '../lib/i18n';
 
 export function VerdictBadge({
   verdict,
@@ -21,9 +18,10 @@ export function VerdictBadge({
   label?: string;
   className?: string;
 }) {
+  const { t } = useI18n();
   return (
     <span className={`verdict-badge verdict-${verdict} ${className}`.trim()}>
-      {label ?? verdict}
+      {label ?? t(`verdict.${verdict}`)}
     </span>
   );
 }
@@ -35,19 +33,22 @@ export function HealthBadge({
   health: HealthInfo;
   large?: boolean;
 }) {
+  const { lang, t } = useI18n();
   const downgraded = hasLiveGuardrailDowngrade(health);
   return (
     <div
       className={`health-badge verdict-${health.verdict} ${large ? 'health-badge-large' : ''}`}
-      title={formatGuardrailNotice(health) ?? undefined}
+      title={formatGuardrailNotice(health, lang) ?? undefined}
     >
       <span className="health-score">{health.score === null ? '—' : formatScore(health.score)}</span>
       <span className="health-badge-text">
-        <span className="health-verdict">{health.verdictLabel}</span>
+        <span className="health-verdict">
+          {lang === 'en' ? t(`verdict.${health.verdict}`) : health.verdictLabel}
+        </span>
         <span className="health-sub">
           {downgraded && typeof health.historicalScore === 'number'
-            ? `实时护栏降级 · 历史 ${formatScore(health.historicalScore)}`
-            : `健康分 · 置信度${CONFIDENCE_LABELS[health.confidence]}`}
+            ? t('health.guardrailDowngraded', { score: formatScore(health.historicalScore) })
+            : t('health.healthScoreConfidence', { confidence: t(`confidence.${health.confidence}`) })}
         </span>
       </span>
     </div>
@@ -61,49 +62,71 @@ export function GuardrailCallout({
   health: HealthInfo;
   compact?: boolean;
 }) {
+  const { lang, t } = useI18n();
   const guardrail = health.liveGuardrail;
   if (!guardrail || !guardrail.downgraded) return null;
-  const histVerdict = VERDICT_LABELS[guardrail.historicalVerdict] ?? guardrail.historicalVerdict;
+  const verdictLabels = {
+    excellent: t('verdict.excellent'),
+    good: t('verdict.good'),
+    fair: t('verdict.fair'),
+    caution: t('verdict.caution'),
+    insufficient: t('verdict.insufficient'),
+  };
+  const histVerdict =
+    verdictLabels[guardrail.historicalVerdict] ?? guardrail.historicalVerdict;
+  const reason = lang === 'en' ? guardrail.reason_en : guardrail.reason_zh;
+  const finalVerdict =
+    lang === 'en' ? health.verdict : health.verdictLabel;
   if (compact) {
     return (
-      <p className="guardrail-inline" title={guardrail.reason_zh}>
-        <strong>实时护栏降级：</strong>
-        历史分 {formatScore(guardrail.historicalScore)}（{histVerdict}）→ {formatScore(health.score)}（{health.verdictLabel}）·{' '}
-        {guardrail.reason_zh}
+      <p className="guardrail-inline" title={reason}>
+        <strong>{t('health.guardrailCompactTitle')}</strong>
+        {t('health.guardrailCompactBody', {
+          hist: formatScore(guardrail.historicalScore),
+          histVerdict,
+          score: formatScore(health.score),
+          verdict: finalVerdict,
+          reason,
+        })}
       </p>
     );
   }
   return (
     <div className="guardrail-callout" role="note">
       <div className="guardrail-callout-head">
-        <strong>实时活跃护栏已生效（未隐藏 OpenDigger 历史分）</strong>
+        <strong>{t('health.guardrailEffective')}</strong>
         <span className="guardrail-score-diff">
-          历史 OpenDigger 校准分 {formatScore(guardrail.historicalScore)}（{histVerdict}）→ 最终健康分{' '}
-          {formatScore(health.score)}（{health.verdictLabel}）
+          {t('health.guardrailHist', {
+            hist: formatScore(guardrail.historicalScore),
+            histVerdict,
+            score: formatScore(health.score),
+            verdict: finalVerdict,
+          })}
         </span>
       </div>
-      <p>{guardrail.reason_zh}。</p>
+      <p>{reason}。</p>
     </div>
   );
 }
 
-const RADAR_SHORT_LABELS: Record<string, string> = {
-  activity: '活跃',
-  community: '社区',
-  growth: '增长',
-  sustainability: '可持续',
-  influence: '影响',
-};
-
 export function DimensionMiniBars({ health }: { health: HealthInfo }) {
+  const { t } = useI18n();
   return (
-    <div className="mini-bars" aria-label="五维健康分">
+    <div className="mini-bars" aria-label={t('health.miniBarsAria')}>
       {DIMENSION_ORDER.map((key) => {
         const score = health.dimensions?.[key] ?? null;
         const width = score === null ? 0 : Math.max(2, Math.min(100, score));
+        const label = t(`dimension.${key}`);
         return (
-          <div className="mini-bar-row" key={key} title={`${DIMENSION_LABELS[key]}：${score === null ? '数据不足' : formatScore(score)}`}>
-            <span className="mini-bar-label">{RADAR_SHORT_LABELS[key]}</span>
+          <div
+            className="mini-bar-row"
+            key={key}
+            title={t('health.dimensionTitle', {
+              label,
+              value: score === null ? t('health.dataInsufficient') : formatScore(score),
+            })}
+          >
+            <span className="mini-bar-label">{t(`dimension.short.${key}`)}</span>
             <span className="mini-bar-track">
               <span
                 className={`mini-bar-fill ${score === null ? 'is-missing' : ''}`}
@@ -119,6 +142,7 @@ export function DimensionMiniBars({ health }: { health: HealthInfo }) {
 }
 
 export function DimensionBars({ health }: { health: HealthInfo }) {
+  const { t } = useI18n();
   return (
     <div className="dimension-bars">
       {DIMENSION_ORDER.map((key) => {
@@ -127,9 +151,13 @@ export function DimensionBars({ health }: { health: HealthInfo }) {
         return (
           <div className="dimension-row" key={key}>
             <div className="dimension-row-head">
-              <span className="dimension-name">{DIMENSION_LABELS[key]}</span>
-              <span className="dimension-weight">权重 {Math.round(DIMENSION_WEIGHTS[key] * 100)}%</span>
-              <strong className="dimension-score">{score === null ? '数据不足' : formatScore(score)}</strong>
+              <span className="dimension-name">{t(`dimension.${key}`)}</span>
+              <span className="dimension-weight">
+                {t('health.weight', { weight: Math.round(DIMENSION_WEIGHTS[key] * 100) })}
+              </span>
+              <strong className="dimension-score">
+                {score === null ? t('health.dataInsufficient') : formatScore(score)}
+              </strong>
             </div>
             <div className="dimension-track" aria-hidden="true">
               <span
@@ -145,6 +173,7 @@ export function DimensionBars({ health }: { health: HealthInfo }) {
 }
 
 export function RadarChart({ health }: { health: HealthInfo }) {
+  const { t } = useI18n();
   const size = 240;
   const center = size / 2;
   const maxRadius = 82;
@@ -153,12 +182,17 @@ export function RadarChart({ health }: { health: HealthInfo }) {
   const angleFor = (index: number) => -Math.PI / 2 + (index * 2 * Math.PI) / count;
   const pointFor = (index: number, ratio: number) => {
     const angle = angleFor(index);
-    return [center + Math.cos(angle) * maxRadius * ratio, center + Math.sin(angle) * maxRadius * ratio] as const;
+    return [
+      center + Math.cos(angle) * maxRadius * ratio,
+      center + Math.sin(angle) * maxRadius * ratio,
+    ] as const;
   };
   const gridLevels = [0.25, 0.5, 0.75, 1];
   const values = DIMENSION_ORDER.map((key) => {
     const score = health.dimensions?.[key];
-    return typeof score === 'number' && Number.isFinite(score) ? Math.max(0, Math.min(100, score)) : 0;
+    return typeof score === 'number' && Number.isFinite(score)
+      ? Math.max(0, Math.min(100, score))
+      : 0;
   });
   const valuePoints = values
     .map((value, index) => {
@@ -168,7 +202,12 @@ export function RadarChart({ health }: { health: HealthInfo }) {
     .join(' ');
 
   return (
-    <svg className="radar-svg" viewBox={`0 0 ${size} ${size}`} role="img" aria-label="五维健康雷达图">
+    <svg
+      className="radar-svg"
+      viewBox={`0 0 ${size} ${size}`}
+      role="img"
+      aria-label={t('health.radarAria')}
+    >
       {gridLevels.map((level) => {
         const points = DIMENSION_ORDER.map((_, index) => {
           const [x, y] = pointFor(index, level);
@@ -222,7 +261,7 @@ export function RadarChart({ health }: { health: HealthInfo }) {
             dominantBaseline="middle"
             className="radar-label"
           >
-            {RADAR_SHORT_LABELS[key]}
+            {t(`dimension.short.${key}`)}
             <tspan className="radar-label-score"> {score === null ? '—' : Math.round(score)}</tspan>
           </text>
         );
@@ -232,8 +271,9 @@ export function RadarChart({ health }: { health: HealthInfo }) {
 }
 
 export function RiskFlagsList({ flags }: { flags: RiskFlag[] }) {
+  const { lang, t } = useI18n();
   if (flags.length === 0) {
-    return <p className="empty-note">未发现明显风险或预警信号。</p>;
+    return <p className="empty-note">{t('health.riskNone')}</p>;
   }
   return (
     <ul className="risk-list">
@@ -241,9 +281,9 @@ export function RiskFlagsList({ flags }: { flags: RiskFlag[] }) {
         <li key={flag.id} className={`risk-item severity-${flag.severity}`}>
           <div className="risk-item-head">
             <span className={`severity-badge severity-${flag.severity}`}>
-              {SEVERITY_LABELS[flag.severity]}
+              {t(`severity.${flag.severity}`)}
             </span>
-            <strong>{flag.label_zh}</strong>
+            <strong>{lang === 'en' ? flag.label_en : flag.label_zh}</strong>
             <span className="risk-id">{flag.id}</span>
           </div>
           <p className="risk-evidence">{flag.evidence}</p>
@@ -254,14 +294,15 @@ export function RiskFlagsList({ flags }: { flags: RiskFlag[] }) {
 }
 
 export function RiskCountBadge({ health }: { health: HealthInfo }) {
+  const { t } = useI18n();
   const count = notableRiskCount(health);
   const hasRisk = health.flags.some((flag) => flag.severity === 'risk');
   if (count === 0) {
-    return <span className="risk-count risk-count-clear">无明显风险</span>;
+    return <span className="risk-count risk-count-clear">{t('health.riskClear')}</span>;
   }
   return (
     <span className={`risk-count ${hasRisk ? 'risk-count-high' : 'risk-count-warn'}`}>
-      风险/预警 {count}
+      {t('health.riskCount', { count })}
     </span>
   );
 }

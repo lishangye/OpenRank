@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { badgeEndpointUrl, badgeMarkdown } from '../../scripts/lib/badges.mjs';
 import {
   DomainBadge,
   ForecastBadge,
@@ -30,10 +31,9 @@ import {
 } from '../lib/github';
 import {
   DIMENSION_DESCRIPTIONS,
-  DIMENSION_LABELS,
+  DIMENSION_DESCRIPTIONS_EN,
   DIMENSION_ORDER,
   DIMENSION_WEIGHTS,
-  DOMAIN_LABELS,
   HEALTH_MODEL_VERSION,
   buildEvidenceRows,
   buildMarkdownReport,
@@ -44,6 +44,7 @@ import {
   notableRiskCount,
   windowStats,
 } from '../lib/health';
+import { useI18n } from '../lib/i18n';
 import { OPENDIGGER_URL, REPO_REQUEST_URL, safeExternalUrl } from '../lib/links';
 import { runLiveRepoCheck, type LiveRepoResult } from '../lib/liveRepo';
 import {
@@ -52,7 +53,6 @@ import {
   generateRecommendations,
   PRIORITY_LABELS,
 } from '../lib/recommendations';
-import { SEGMENT_LABELS } from '../lib/repos';
 import { compareHash, repoHash } from '../lib/routes';
 import { computeTrend } from '../lib/trend';
 import type { DatasetMeta, IndexRepo, Repo, RepoSource } from '../types';
@@ -72,8 +72,6 @@ interface DetailViewProps {
   compare: ReadonlySet<string>;
   onToggleCompare: (fullName: string) => ToggleCompareResult;
 }
-
-const SHARD_LOAD_ERROR = '详情分片加载失败';
 
 const SOURCE_LABELS: Record<RepoSource, string> = {
   legacy: '历史基线（rankopen.sql 转换，已补充 OpenDigger 指标）',
@@ -97,9 +95,12 @@ export function DetailView({
   compare,
   onToggleCompare,
 }: DetailViewProps) {
+  const { lang, t } = useI18n();
   const [exportState, setExportState] = useState('');
   const [compareNotice, setCompareNotice] = useState('');
-  const [recLang, setRecLang] = useState<'zh' | 'en'>('zh');
+  const [badgeCopyState, setBadgeCopyState] = useState('');
+  const [manualRecLang, setManualRecLang] = useState<'zh' | 'en' | null>(null);
+  const recLang = manualRecLang ?? lang;
   const { actionPlan, toggleAction } = useActionPlan();
 
   const [shardRepo, setShardRepo] = useState<Repo | null>(null);
@@ -189,7 +190,7 @@ export function DetailView({
 
   const backLink = (
     <a className="back-link" href="#/">
-      ← 返回体检雷达
+      {t('common.backRadar')}
     </a>
   );
 
@@ -197,29 +198,29 @@ export function DetailView({
     saveGithubToken(window.sessionStorage, tokenDraft);
     const next = tokenDraft.trim();
     setHasToken(Boolean(next));
-    setTokenNotice(next ? 'Token 已保存到当前标签页 sessionStorage，仅会发送到 api.github.com。' : '已清除 Token，将使用匿名配额。');
+    setTokenNotice(next ? t('detail.token.saved') : t('detail.token.cleared'));
     setLiveRetryKey((key) => key + 1);
   }
 
   const tokenPanel = (
     <details className="panel dev-advanced">
-      <summary>高级选项：可选 GitHub Token（仅存当前标签页 sessionStorage）</summary>
+      <summary>{t('detail.token.summary')}</summary>
       <div className="dev-token-form">
         <div className="field">
-          <label htmlFor="live-token-input">GitHub Token（可选，password 输入）</label>
+          <label htmlFor="live-token-input">{t('detail.token.label')}</label>
           <input
             id="live-token-input"
             type="password"
             value={tokenDraft}
             onChange={(event) => setTokenDraft(event.target.value)}
-            placeholder="留空表示匿名请求（每小时 60 次）"
+            placeholder={t('detail.token.placeholder')}
             autoComplete="off"
             spellCheck={false}
           />
         </div>
         <div className="dev-token-actions">
           <button type="button" className="btn btn-primary" onClick={saveLiveToken} disabled={liveLoading}>
-            保存并重新体检
+            {t('detail.token.save')}
           </button>
           <button
             type="button"
@@ -228,11 +229,11 @@ export function DetailView({
               setTokenDraft('');
               saveGithubToken(window.sessionStorage, '');
               setHasToken(false);
-              setTokenNotice('已清除 Token。');
+              setTokenNotice(t('detail.token.cleared'));
             }}
             disabled={!hasToken && !tokenDraft}
           >
-            清除 Token
+            {t('detail.token.clear')}
           </button>
         </div>
       </div>
@@ -241,10 +242,7 @@ export function DetailView({
           {tokenNotice}
         </p>
       ) : null}
-      <p className="panel-note">
-        匿名 GitHub API 限制为每 IP 每小时 60 次；即时体检最多使用 2 次请求（仓库元数据 + 最新 Release）。Token
-        仅保存在本会话 sessionStorage，不会写入 localStorage、URL 或日志。
-      </p>
+      <p className="panel-note">{t('detail.token.note')}</p>
     </details>
   );
 
@@ -253,8 +251,8 @@ export function DetailView({
       <div className="detail-view">
         {backLink}
         <div className="state state-loading" aria-live="polite">
-          <p>正在按需加载 {indexRepo.full_name} 的详情分片…</p>
-          <p className="muted">仅请求当前仓库的分片，并在内存中缓存。</p>
+          <p>{t('detail.loadingShard', { name: indexRepo.full_name })}</p>
+          <p className="muted">{t('detail.loadingShardDesc')}</p>
         </div>
       </div>
     );
@@ -265,13 +263,13 @@ export function DetailView({
       <div className="detail-view">
         {backLink}
         <div className="state state-error" role="alert">
-          <p>{SHARD_LOAD_ERROR}：{shardError}</p>
+          <p>{t('detail.shardError')}：{shardError}</p>
           <div className="state-actions">
             <button type="button" className="btn" onClick={() => setShardRetryKey((key) => key + 1)}>
-              重试
+              {t('common.retry')}
             </button>
             <a className="btn" href="#/">
-              返回首页
+              {t('common.backHome')}
             </a>
           </div>
         </div>
@@ -284,7 +282,7 @@ export function DetailView({
       <div className="detail-view">
         {backLink}
         <div className="state state-loading" aria-live="polite">
-          <p>正在加载目录索引，确认 {owner}/{name} 是否已收录…</p>
+          <p>{t('detail.loadingIndex', { name: `${owner}/${name}` })}</p>
         </div>
       </div>
     );
@@ -295,10 +293,8 @@ export function DetailView({
       <div className="detail-view">
         {backLink}
         <div className="state state-loading" aria-live="polite" aria-busy="true">
-          <p>正在浏览器内实时体检 {owner}/{name}…</p>
-          <p className="muted">
-            最多 2 次 GitHub REST 请求（仓库元数据 + 最新 Release）与 10 项 OpenDigger 公共指标并发请求；结果缓存 6 小时。
-          </p>
+          <p>{t('detail.liveLoading', { name: `${owner}/${name}` })}</p>
+          <p className="muted">{t('detail.liveLoadingDesc')}</p>
         </div>
         {tokenPanel}
       </div>
@@ -309,21 +305,21 @@ export function DetailView({
     const reset = formatResetTime(liveError.rateLimit.resetAt);
     const title =
       liveError.kind === 'not_found'
-        ? `未找到 GitHub 仓库 ${owner}/${name}`
+        ? t('detail.liveError.notFoundTitle', { name: `${owner}/${name}` })
         : liveError.kind === 'rate_limit'
-          ? 'GitHub API 请求触发限流'
+          ? t('detail.liveError.rateLimitTitle')
           : liveError.kind === 'invalid_user'
-            ? '仓库名称格式不正确'
+            ? t('detail.liveError.invalidTitle')
             : liveError.kind === 'network'
-              ? '网络请求失败'
-              : 'GitHub 实时体检失败';
+              ? t('detail.liveError.networkTitle')
+              : t('detail.liveError.genericTitle');
     const body =
       liveError.kind === 'not_found'
-        ? '该仓库可能为私有、已改名或拼写有误；请检查 owner/repo 或 GitHub URL。'
+        ? t('detail.liveError.notFoundBody')
         : liveError.kind === 'rate_limit'
-          ? `GitHub 匿名 API 配额受限。预计重置时间：${reset}。可在下方高级选项中填写可选 GitHub Token 提高配额，或稍后重试。`
+          ? t('detail.liveError.rateLimitBody', { reset })
           : liveError.kind === 'network'
-            ? '无法连接 api.github.com，请检查网络、代理或浏览器拦截设置后重试。'
+            ? t('detail.liveError.networkBody')
             : liveError.message;
     return (
       <div className="detail-view">
@@ -333,13 +329,13 @@ export function DetailView({
           <p>{body}</p>
           <div className="state-actions">
             <button type="button" className="btn btn-primary" onClick={() => setLiveRetryKey((key) => key + 1)}>
-              重试
+              {t('common.retry')}
             </button>
             <a className="btn" href="#/">
-              返回首页
+              {t('common.backHome')}
             </a>
             <a className="btn" href={REPO_REQUEST_URL} target="_blank" rel="noopener noreferrer">
-              求体检 / 提交收录申请 ↗
+              {t('detail.liveError.request')}
             </a>
           </div>
         </div>
@@ -353,7 +349,7 @@ export function DetailView({
       <div className="detail-view">
         {backLink}
         <div className="state state-loading" aria-live="polite">
-          <p>正在准备 {owner}/{name} 的体检报告…</p>
+          <p>{t('detail.preparing', { name: `${owner}/${name}` })}</p>
         </div>
       </div>
     );
@@ -382,7 +378,6 @@ export function DetailView({
   const hasStarTrend = starPoints.some((point) => point.value !== null);
   const evidenceRows = buildEvidenceRows(repo);
   const openrankWindow = windowStats(metrics, 'openrank');
-  const segmentText = repo.segments.map((segment) => SEGMENT_LABELS[segment]).join(' / ');
   const compareChecked = compare.has(repo.full_name);
   const compareDisabled = !compareChecked && compare.size >= 3;
   const notableCount = notableRiskCount(health);
@@ -405,10 +400,10 @@ export function DetailView({
     const result = onToggleCompare(fullName);
     setCompareNotice(
       result.limitReached
-        ? '最多对比 3 个项目，请先在底部对比篮移除一个。'
+        ? t('detail.compareLimit')
         : result.added
-          ? '已加入对比篮，可继续选择或点击底部「对比」。'
-          : '已从对比篮移除。',
+          ? t('detail.compareAdded')
+          : t('detail.compareRemoved'),
     );
   }
 
@@ -425,10 +420,10 @@ export function DetailView({
     if (navigator.clipboard?.writeText) {
       navigator.clipboard
         .writeText(markdown)
-        .then(() => setExportState('已复制 Markdown 体检报告到剪贴板。'))
-        .catch(() => setExportState('复制失败，请改用下载 Markdown。'));
+        .then(() => setExportState(t('common.copied')))
+        .catch(() => setExportState(t('common.copyFailed')));
     } else {
-      setExportState('当前浏览器不支持剪贴板 API，请改用下载 Markdown。');
+      setExportState(t('common.copyFailed'));
     }
   }
 
@@ -443,7 +438,21 @@ export function DetailView({
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
-    setExportState('已导出 Markdown 体检报告。');
+    setExportState(t('detail.action.downloadMarkdown'));
+  }
+
+  async function handleCopyBadge() {
+    const snippet = badgeMarkdown(currentRepo.full_name);
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(snippet);
+        setBadgeCopyState(t('detail.badge.copied'));
+      } else {
+        setBadgeCopyState(t('common.copyFailed'));
+      }
+    } catch {
+      setBadgeCopyState(t('common.copyFailed'));
+    }
   }
 
   return (
@@ -451,7 +460,7 @@ export function DetailView({
       <div className="detail-topline">
         {backLink}
         <a className="back-link" href={compareHash(compareTargets)}>
-          去对比 →
+          {t('detail.goCompare')}
         </a>
       </div>
 
@@ -464,30 +473,26 @@ export function DetailView({
           <div className="panel-head">
             <h2 id="live-fetch-title">
               {liveResult.mode === 'live-only'
-                ? 'GitHub 实时活性诊断模式（OpenDigger 历史指标暂不可用）'
-                : '未收录仓库 · 浏览器实时体检'}
+                ? t('detail.liveBanner.liveOnlyTitle')
+                : t('detail.liveBanner.liveTitle')}
             </h2>
             <span className="muted">
               {liveResult.cached
-                ? `命中 6 小时本机缓存（${formatDateTime(liveResult.cachedAt)}）`
-                : `浏览器直连体检完成于 ${formatDateTime(liveResult.cachedAt)}`}
+                ? t('detail.liveBanner.cached', { date: formatDateTime(liveResult.cachedAt) })
+                : t('detail.liveBanner.fetched', { date: formatDateTime(liveResult.cachedAt) })}
             </span>
           </div>
           <p>{liveResult.opendiggerMessage}</p>
           {liveResult.mode === 'live-only' ? (
             <p>
-              仍展示完整的 GitHub 实时活性诊断：Stars / Forks / Open Issues / License / Topics / 最新 Release / 活跃状态与活跃分 /
-              风险标记 / 行动建议。历史月度趋势、五维健康分与预测暂不可用；如需纳入每日静态目录，欢迎{' '}
+              {t('detail.liveBanner.liveOnlyBody')}{' '}
               <a href={REPO_REQUEST_URL} target="_blank" rel="noopener noreferrer">
-                求体检 / 提交收录申请 ↗
+                {t('detail.liveError.request')}
               </a>
-              。
+              .
             </p>
           ) : (
-            <p className="muted">
-              已按 meta.json 导出的 healthModel.referenceQuantiles 与校准锚点做分位插值 + v1.1 校准，并叠加 GitHub 实时活跃护栏；结果仅存本机
-              6 小时缓存。
-            </p>
+            <p className="muted">{t('detail.liveBanner.fullBody')}</p>
           )}
         </section>
       ) : null}
@@ -505,7 +510,7 @@ export function DetailView({
           {repo.description ? (
             <p className="detail-desc">{repo.description}</p>
           ) : (
-            <p className="detail-desc muted">暂无仓库描述</p>
+            <p className="detail-desc muted">{t('common.noDescription')}</p>
           )}
           <div className="detail-links">
             <a
@@ -514,13 +519,13 @@ export function DetailView({
               target="_blank"
               rel="noreferrer noopener"
             >
-              GitHub 仓库 ↗
+              {t('detail.link.github')}
             </a>
             <a className="external-link" href={OPENDIGGER_URL} target="_blank" rel="noreferrer noopener">
               OpenDigger ↗
             </a>
             <a className="external-link" href={`https://github.com/${repo.full_name}/issues`} target="_blank" rel="noreferrer noopener">
-              Issue 列表 ↗
+              {t('detail.link.issues')}
             </a>
           </div>
         </div>
@@ -537,9 +542,9 @@ export function DetailView({
               className="btn btn-primary"
               onClick={() => handleToggleCompare(repo.full_name)}
               disabled={compareDisabled}
-              title={compareDisabled ? '最多对比 3 个项目' : undefined}
+              title={compareDisabled ? t('home.card.compareLimitTitle') : undefined}
             >
-              {compareChecked ? '✓ 已在对比篮' : '+ 加入对比'}
+              {compareChecked ? t('detail.action.inCompare') : t('detail.action.addCompare')}
             </button>
             <button
               type="button"
@@ -547,13 +552,13 @@ export function DetailView({
               aria-pressed={favorite}
               onClick={() => onToggleFavorite(repo.full_name)}
             >
-              {favorite ? '★ 已关注' : '☆ 关注'}
+              {favorite ? t('detail.action.favorite') : t('detail.action.addFavorite')}
             </button>
             <button type="button" className="btn" onClick={handleCopyMarkdown}>
-              复制 Markdown
+              {t('detail.action.copyMarkdown')}
             </button>
             <button type="button" className="btn" onClick={handleDownloadMarkdown}>
-              导出 Markdown
+              {t('detail.action.downloadMarkdown')}
             </button>
           </div>
           {compareNotice ? <p className="compare-notice" role="status">{compareNotice}</p> : null}
@@ -563,9 +568,9 @@ export function DetailView({
 
       <section className="panel summary-panel" aria-labelledby="summary-title">
         <div className="panel-head">
-          <h2 id="summary-title">数据化体检摘要</h2>
+          <h2 id="summary-title">{t('detail.summary.title')}</h2>
           <span className="muted">
-            数据覆盖 {Math.round(health.dataCoverage * 100)}% · 月度序列 {metrics.length} 期
+            {t('detail.summary.meta', { coverage: Math.round(health.dataCoverage * 100), months: metrics.length })}
           </span>
         </div>
         <p className="health-summary-full">{health.summary}</p>
@@ -575,18 +580,55 @@ export function DetailView({
             <p>{repo.review}</p>
             <footer>
               <ReviewSourceBadge source="llm" />
-              <span>由离线脚本调用 LLM 生成，仅使用真实字段，仅供参考。</span>
+              <span>{t('detail.summary.llmNote')}</span>
             </footer>
           </blockquote>
         ) : null}
       </section>
 
+      {indexRepo ? (
+        <section className="panel readme-badge-panel" aria-labelledby="readme-badge-title">
+          <div className="panel-head">
+            <h2 id="readme-badge-title">{t('detail.badge.title')}</h2>
+            <a
+              className="external-link"
+              href={`https://lishangye.github.io/OpenRank/#/repo/${repo.full_name}`}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
+              {t('detail.badge.openReport')}
+            </a>
+          </div>
+          <p className="panel-note">{t('detail.badge.desc')}</p>
+          <div className="readme-badge-preview">
+            <img
+              src={badgeEndpointUrl(repo.full_name)}
+              alt={t('detail.badge.previewAlt', { name: repo.full_name })}
+              loading="lazy"
+            />
+          </div>
+          <div className="readme-badge-snippet">
+            <code>{badgeMarkdown(repo.full_name)}</code>
+            <button type="button" className="btn" onClick={handleCopyBadge}>
+              {t('detail.badge.copy')}
+            </button>
+          </div>
+          {badgeCopyState ? (
+            <p className="compare-notice" role="status">
+              {badgeCopyState}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+
       <div className="detail-grid">
         <div className="detail-main">
           <section className="panel" aria-labelledby="health-title">
             <div className="panel-head">
-              <h2 id="health-title">五维健康画像</h2>
-              <span className="muted">目录内百分位 0–100 · 置信度{health.confidence}</span>
+              <h2 id="health-title">{t('detail.health.title')}</h2>
+              <span className="muted">
+                {t('detail.health.meta', { confidence: t(`confidence.${health.confidence}`) })}
+              </span>
             </div>
             <div className="health-profile">
               <div className="radar-wrap">
@@ -595,15 +637,21 @@ export function DetailView({
               <div className="health-bars-wrap">
                 <DimensionBars health={health} />
                 <p className="panel-note">
-                  最终健康分（v{HEALTH_MODEL_VERSION}）：
-                  {health.score === null ? '数据不足（未评分）' : `${formatScore(health.score)} / 100`}
-                  {typeof health.historicalScore === 'number'
-                    ? ` · OpenDigger 历史校准分 ${formatScore(health.historicalScore)}`
-                    : ''}
-                  {typeof health.rawScore === 'number'
-                    ? `（五维原始均分 ${formatScore(health.rawScore)}）`
-                    : ''}
-                  。各维度按目录内百分位归一化后加权并单调校准，再叠加 GitHub 实时活跃护栏，缺失指标会降低维度置信度并在覆盖不足时显示「数据不足」。
+                  {t('detail.health.note', {
+                    version: HEALTH_MODEL_VERSION,
+                    score:
+                      health.score === null
+                        ? t('common.insufficient')
+                        : `${formatScore(health.score)} / 100`,
+                    historical:
+                      typeof health.historicalScore === 'number'
+                        ? t('detail.health.historical', { score: formatScore(health.historicalScore) })
+                        : '',
+                    raw:
+                      typeof health.rawScore === 'number'
+                        ? t('detail.health.raw', { score: formatScore(health.rawScore) })
+                        : '',
+                  })}
                 </p>
               </div>
             </div>
@@ -611,10 +659,10 @@ export function DetailView({
               {DIMENSION_ORDER.map((key) => (
                 <div className="dimension-doc" key={key}>
                   <span className="dimension-doc-head">
-                    <strong>{DIMENSION_LABELS[key]}</strong>
-                    <span>权重 {Math.round(DIMENSION_WEIGHTS[key] * 100)}%</span>
+                    <strong>{t(`dimension.${key}`)}</strong>
+                    <span>{t('health.weight', { weight: Math.round(DIMENSION_WEIGHTS[key] * 100) })}</span>
                   </span>
-                  <p>{DIMENSION_DESCRIPTIONS[key]}</p>
+                  <p>{lang === 'en' ? DIMENSION_DESCRIPTIONS_EN[key] : DIMENSION_DESCRIPTIONS[key]}</p>
                 </div>
               ))}
             </div>
@@ -622,57 +670,58 @@ export function DetailView({
 
           <section className="panel" aria-labelledby="risk-title">
             <div className="panel-head">
-              <h2 id="risk-title">风险信号与数据提示</h2>
-              <span className="muted">共 {health.flags.length} 条（风险/预警 {notableCount} 条）</span>
+              <h2 id="risk-title">{t('detail.risk.title')}</h2>
+              <span className="muted">
+                {t('detail.risk.meta', { total: health.flags.length, notable: notableCount })}
+              </span>
             </div>
             <RiskFlagsList flags={health.flags} />
-            <p className="panel-note">
-              风险信号均由存储的月度指标自动计算并附真实数值证据；OpenDigger 数据滞后、覆盖不足会单独提示。
-            </p>
+            <p className="panel-note">{t('detail.risk.note')}</p>
           </section>
 
           <section className="panel live-panel" aria-labelledby="live-title">
             <div className="panel-head">
-              <h2 id="live-title">实时信号 / Live signals</h2>
+              <h2 id="live-title">{t('detail.live.title')}</h2>
               <span className="muted">
                 {repo.live
-                  ? `GitHub REST 抓取于 ${formatDateTime(repo.live.fetchedAt)}`
-                  : '本次未获取实时 GitHub 元数据'}
+                  ? t('detail.live.fetchedAt', { date: formatDateTime(repo.live.fetchedAt) })
+                  : t('detail.live.noLive')}
               </span>
             </div>
             {repo.live ? (
               <>
                 <p className="live-freshness">
-                  <strong>口径与护栏说明：</strong>实时字段来自 GitHub REST API（{formatDateTime(repo.live.fetchedAt)} 抓取），
-                  OpenDigger 月度指标最新采样月为 {repo.period ?? '—'}。健康模型 v{HEALTH_MODEL_VERSION}{' '}
-                  保留 OpenDigger 历史五维校准分透明展示，并对已归档/禁用（≤39 需谨慎）、≥365 天未推送（≤45 需谨慎）与
-                  ≥180 天未推送（≤62 一般）应用显式实时护栏，防止停更项目被高估。
+                  {t('detail.live.freshness', {
+                    date: formatDateTime(repo.live.fetchedAt),
+                    period: repo.period ?? '—',
+                    version: HEALTH_MODEL_VERSION,
+                  })}
                 </p>
                 <dl className="live-grid">
                   {liveActivity ? (
                     <div>
-                      <dt>近 90 天活跃状态 / 活跃分</dt>
+                      <dt>{t('detail.live.activityStatus')}</dt>
                       <dd>
-                        {liveActivityLabel(liveActivity.status)}
+                        {liveActivityLabel(liveActivity.status, lang)}
                         {liveActivity.activityScore !== null
                           ? ` · ${liveActivity.activityScore} / 100`
                           : ''}
                         {liveActivity.daysSincePush !== null
-                          ? `（距推送 ${liveActivity.daysSincePush} 天）`
+                          ? t('detail.live.daysSincePush', { days: liveActivity.daysSincePush })
                           : ''}
                       </dd>
                     </div>
                   ) : null}
                   <div>
-                    <dt>最近推送</dt>
+                    <dt>{t('detail.live.lastPush')}</dt>
                     <dd>{formatDateOnly(repo.live.pushedAt)}</dd>
                   </div>
                   <div>
-                    <dt>最近更新</dt>
+                    <dt>{t('detail.live.lastUpdate')}</dt>
                     <dd>{formatDateOnly(repo.live.updatedAt)}</dd>
                   </div>
                   <div>
-                    <dt>最新 Release</dt>
+                    <dt>{t('detail.live.latestRelease')}</dt>
                     <dd>
                       {repo.live.latestRelease ? (
                         <>
@@ -691,14 +740,14 @@ export function DetailView({
                             : ''}
                         </>
                       ) : repo.live.releaseStatus === 'none' ? (
-                        '未发现 GitHub Release'
+                        t('detail.live.noRelease')
                       ) : (
-                        '本次未查询'
+                        t('detail.live.notChecked')
                       )}
                     </dd>
                   </div>
                   <div>
-                    <dt>未关闭 Issue</dt>
+                    <dt>{t('detail.live.openIssues')}</dt>
                     <dd>{formatInteger(repo.live.openIssues)}</dd>
                   </div>
                   <div>
@@ -706,17 +755,17 @@ export function DetailView({
                     <dd>{formatInteger(repo.live.forks)}</dd>
                   </div>
                   <div>
-                    <dt>归档 / 禁用</dt>
+                    <dt>{t('detail.live.archived')}</dt>
                     <dd>
-                      {repo.live.archived ? '已归档' : '未归档'} / {repo.live.disabled ? '已禁用' : '正常'}
+                      {repo.live.archived ? t('detail.live.archivedYes') : t('detail.live.archivedNo')} / {repo.live.disabled ? t('detail.live.disabledYes') : t('detail.live.disabledNo')}
                     </dd>
                   </div>
                   <div>
-                    <dt>License</dt>
-                    <dd>{repo.live.license ?? '未识别'}</dd>
+                    <dt>{t('detail.live.license')}</dt>
+                    <dd>{repo.live.license ?? t('detail.live.unrecognized')}</dd>
                   </div>
                   <div>
-                    <dt>默认分支</dt>
+                    <dt>{t('detail.live.defaultBranch')}</dt>
                     <dd>{repo.live.defaultBranch ?? '—'}</dd>
                   </div>
                   <div>
@@ -747,35 +796,31 @@ export function DetailView({
                 ) : null}
                 {repo.live.flags.length > 0 ? (
                   <div className="live-flags">
-                    <h3>实时风险标记</h3>
+                    <h3>{t('detail.live.flagsTitle')}</h3>
                     <RiskFlagsList flags={repo.live.flags} />
                   </div>
                 ) : (
-                  <p className="empty-note live-empty-flags">
-                    实时元数据未发现归档、禁用、长期未推送或 Release 缺失等标记。
-                  </p>
+                  <p className="empty-note live-empty-flags">{t('detail.live.noFlags')}</p>
                 )}
               </>
             ) : (
-              <p className="empty-note">
-                暂无实时 GitHub 信号（本次同步未设置 GITHUB_TOKEN 且没有上次缓存）；以下健康分、风险与趋势仍基于已存储的 OpenDigger 月度数据。
-              </p>
+              <p className="empty-note">{t('detail.live.noLiveNote')}</p>
             )}
           </section>
 
           <section className="panel" aria-labelledby="evidence-title">
             <div className="panel-head">
-              <h2 id="evidence-title">关键指标与证据</h2>
-              <span className="muted">最新周期 {repo.period ?? '—'}</span>
+              <h2 id="evidence-title">{t('detail.evidence.title')}</h2>
+              <span className="muted">{t('detail.evidence.meta', { period: repo.period ?? '—' })}</span>
             </div>
             <div className="table-wrap">
               <table className="metrics-table evidence-table">
                 <thead>
                   <tr>
-                    <th scope="col">指标</th>
-                    <th scope="col">最新</th>
-                    <th scope="col">近 3 月均值 / 合计</th>
-                    <th scope="col">近 3 月环比</th>
+                    <th scope="col">{t('detail.evidence.columnMetric')}</th>
+                    <th scope="col">{t('detail.evidence.columnLatest')}</th>
+                    <th scope="col">{t('detail.evidence.columnRecent')}</th>
+                    <th scope="col">{t('detail.evidence.columnChange')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -806,22 +851,18 @@ export function DetailView({
             </div>
             {openrankWindow?.changePct !== null && openrankWindow?.changePct !== undefined ? (
               <p className="panel-note">
-                OpenRank 近 3 个月（{openrankWindow.recentRange}）均值 {formatOpenrank(openrankWindow.recentAvg)}，较此前 3
-                个月（{openrankWindow.priorRange}）{formatOpenrank(openrankWindow.priorAvg)} 变化{' '}
-                {formatSignedPercent(openrankWindow.changePct)}。
+                {formatOpenrank(openrankWindow.recentAvg)} ({openrankWindow.recentRange}) → {formatOpenrank(openrankWindow.priorAvg)} ({openrankWindow.priorRange}) · {formatSignedPercent(openrankWindow.changePct)}
               </p>
             ) : null}
           </section>
 
           <section className="panel" aria-labelledby="trend-title">
             <div className="panel-head">
-              <h2 id="trend-title">OpenRank / Activity / Stars 月度趋势</h2>
+              <h2 id="trend-title">{t('detail.trend.title')}</h2>
               <TrendBadge trend={trend} />
             </div>
             {metrics.length === 0 ? (
-              <p className="empty-note">
-                该仓库暂无 OpenDigger 月度序列（可能是新项目尚未被覆盖，或上游暂无数据），无法绘制趋势图。
-              </p>
+              <p className="empty-note">{t('detail.trend.noSeries')}</p>
             ) : (
               <>
                 {hasOpenrankTrend || hasActivityTrend || hasStarTrend ? (
@@ -844,7 +885,7 @@ export function DetailView({
                     ) : null}
                     {hasStarTrend ? (
                       <TrendChart
-                        title="月度新增 Stars"
+                        title={t('common.starsMonthly')}
                         color="#d97706"
                         points={starPoints}
                         formatValue={(value) => formatInteger(value)}
@@ -853,19 +894,19 @@ export function DetailView({
                   </div>
                 ) : null}
                 <details className="monthly-details">
-                  <summary>查看完整月度数据表（最近 {metrics.length} 期）</summary>
+                  <summary>{t('detail.trend.showTable', { count: metrics.length })}</summary>
                   <div className="table-wrap">
                     <table className="metrics-table">
                       <thead>
                         <tr>
-                          <th scope="col">周期</th>
-                          <th scope="col">OpenRank</th>
-                          <th scope="col">Activity</th>
-                          <th scope="col">月度 Stars</th>
-                          <th scope="col">参与者</th>
-                          <th scope="col">新增贡献者</th>
-                          <th scope="col">Issue 新增/关闭</th>
-                          <th scope="col">7 天响应率</th>
+                          <th scope="col">{t('common.periodColumn')}</th>
+                          <th scope="col">{t('common.openrank')}</th>
+                          <th scope="col">{t('common.activity')}</th>
+                          <th scope="col">{t('common.starsMonthly')}</th>
+                          <th scope="col">{t('common.participants')}</th>
+                          <th scope="col">{t('common.newContributors')}</th>
+                          <th scope="col">{t('common.issuesNewClosed')}</th>
+                          <th scope="col">{t('common.response7d')}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -891,33 +932,33 @@ export function DetailView({
                     </table>
                   </div>
                 </details>
-                <p className="panel-note">
-                  月度序列来自 OpenDigger 公共数据文件，保留最近 {metrics.length} 期；OpenDigger 的 stars
-                  指标表示当月新增 Stars，并非 GitHub 总 Stars。
-                </p>
+                <p className="panel-note">{t('detail.trend.note', { count: metrics.length })}</p>
               </>
             )}
           </section>
 
           <section className="panel forecast-panel" aria-labelledby="forecast-title">
             <div className="panel-head">
-              <h2 id="forecast-title">趋势预测 / Forecast</h2>
+              <h2 id="forecast-title">{t('detail.forecast.title')}</h2>
               <ForecastBadge forecast={forecast} />
             </div>
             {forecast ? (
               <>
                 <p className="forecast-conclusion">
-                  预计未来 {forecast.horizonMonths} 个月 OpenRank 自最新采样月 {forecast.sourcePeriod} 的{' '}
-                  {formatOpenrank(forecast.sourceValue)} 变化至{' '}
-                  {forecast.points[forecast.points.length - 1].month} 约{' '}
-                  {formatOpenrank(forecast.points[forecast.points.length - 1].openrank)}（
-                  {forecast.direction === 'rising' ? '上升' : forecast.direction === 'falling' ? '下降' : '平稳'}
-                  {forecast.changePct === null ? '' : ` ${formatSignedPercent(forecast.changePct)}`}），置信度{' '}
-                  {forecast.confidence}
-                  {forecast.backtestMape === null
-                    ? '，回测样本不足'
-                    : `，滚动回测 MAPE ${forecast.backtestMape.toFixed(1)}%`}
-                  。
+                  {t('detail.forecast.conclusion', {
+                    horizon: forecast.horizonMonths,
+                    sourcePeriod: forecast.sourcePeriod,
+                    sourceValue: formatOpenrank(forecast.sourceValue),
+                    targetPeriod: forecast.points[forecast.points.length - 1].month,
+                    targetValue: formatOpenrank(forecast.points[forecast.points.length - 1].openrank),
+                    direction: t(`direction.${forecast.direction}`),
+                    pct: forecast.changePct === null ? '' : ` ${formatSignedPercent(forecast.changePct)}`,
+                    confidence: t(`confidence.${forecast.confidence}`),
+                    mape:
+                      forecast.backtestMape === null
+                        ? t('detail.forecast.mapeInsufficient')
+                        : t('detail.forecast.mape', { mape: forecast.backtestMape.toFixed(1) }),
+                  })}
                 </p>
                 <ForecastChart
                   historical={openrankPoints}
@@ -928,42 +969,46 @@ export function DetailView({
                   liveActivity={liveActivity}
                 />
                 <p className="panel-note">
-                  方法：{forecast.method}（最近 ≤12 个月 log(1+OpenRank) 线性趋势 + 0.7 阻尼，外推{' '}
-                  {forecast.horizonMonths} 个月；区间 ±{forecast.bandPct}% 随步长扩大）。预测锚定最新采样月{' '}
-                  {forecast.sourcePeriod} 而非今天；OpenDigger 公共数据可能滞后（当前快照约至 2024-10），预测仅作趋势参考，不构成保证。实时 GitHub 信号见上节。
+                  {t('detail.forecast.methodNote', {
+                    method: forecast.method,
+                    horizon: forecast.horizonMonths,
+                    band: forecast.bandPct,
+                    period: forecast.sourcePeriod,
+                  })}
                 </p>
               </>
             ) : (
               <p className="empty-note">
-                暂不提供预测：
-                {repo.forecastReason === 'missing_series'
-                  ? '缺少 OpenDigger OpenRank 月度序列'
-                  : repo.forecastReason === 'too_few_points'
-                    ? '有效 OpenRank 月度样本少于 3 期'
-                    : '模型无法给出有效结果'}
-                （不会虚构数据）。
+                {t('detail.forecast.unavailable', {
+                  reason:
+                    repo.forecastReason === 'missing_series'
+                      ? t('detail.forecast.reasonMissing')
+                      : repo.forecastReason === 'too_few_points'
+                        ? t('detail.forecast.reasonFew')
+                        : t('detail.forecast.reasonModel'),
+                })}
               </p>
             )}
           </section>
 
           <section className="panel action-plan-panel" aria-labelledby="action-title">
             <div className="panel-head">
-              <h2 id="action-title">行动建议 / Action plan</h2>
+              <h2 id="action-title">{t('detail.actionPlan.title')}</h2>
               <div className="action-plan-tools">
                 <span className="muted">
-                  已完成 {completedActionCount}/{recommendations.length} · 进度存于本机 localStorage
+                  {t('detail.actionPlan.progress', { done: completedActionCount, total: recommendations.length })}
                 </span>
                 <button
                   type="button"
                   className="btn-link"
-                  onClick={() => setRecLang((lang) => (lang === 'zh' ? 'en' : 'zh'))}
+                  onClick={() => setManualRecLang(recLang === 'zh' ? 'en' : 'zh')}
                 >
                   {recLang === 'zh' ? 'English' : '中文'}
                 </button>
               </div>
             </div>
             {audienceHints.length > 0 ? (
-              <div className="audience-row" aria-label="适合谁">
+              <div className="audience-row" aria-label={t('detail.actionPlan.audienceAria')}>
                 {audienceHints.map((hint) => (
                   <div className={`audience-hint audience-${hint.tone}`} key={hint.key}>
                     <strong>{recLang === 'zh' ? hint.label_zh : hint.label_en}</strong>
@@ -973,7 +1018,7 @@ export function DetailView({
               </div>
             ) : null}
             {recommendations.length === 0 ? (
-              <p className="empty-note">暂无额外行动建议。</p>
+              <p className="empty-note">{t('detail.actionPlan.empty')}</p>
             ) : (
               <ol className="action-list">
                 {recommendations.map((rec) => {
@@ -998,7 +1043,7 @@ export function DetailView({
                         <span className="action-id">{rec.id}</span>
                       </div>
                       <p className="action-why">
-                        <strong>{recLang === 'zh' ? '依据' : 'Why'}：</strong>
+                        <strong>{t('detail.actionPlan.why')}：</strong>
                         {recLang === 'zh' ? rec.why_zh : rec.why_en}
                       </p>
                       <ul className="action-steps">
@@ -1026,18 +1071,16 @@ export function DetailView({
                 })}
               </ol>
             )}
-            <p className="panel-note">
-              建议由规则基于风险信号、弱维度、结论、实时信号与预测生成，每条附存储的真实证据，不构成保证；勾选进度仅保存在当前浏览器 localStorage，不跨设备同步。
-            </p>
+            <p className="panel-note">{t('detail.actionPlan.note')}</p>
           </section>
 
           <section className="panel" aria-labelledby="similar-title">
             <div className="panel-head">
-              <h2 id="similar-title">同类项目</h2>
-              <span className="muted">同领域优先，其次同语言，按健康分排序</span>
+              <h2 id="similar-title">{t('detail.similar.title')}</h2>
+              <span className="muted">{t('detail.similar.meta')}</span>
             </div>
             {similar.length === 0 ? (
-              <p className="empty-note">暂未找到同领域或同语言的同类项目。</p>
+              <p className="empty-note">{t('detail.similar.empty')}</p>
             ) : (
               <div className="similar-grid">
                 {similar.map((item) => {
@@ -1050,8 +1093,13 @@ export function DetailView({
                         <VerdictBadge verdict={item.health.verdict} label={item.health.verdictLabel} />
                       </div>
                       <p className="similar-meta">
-                        {item.language ?? '未标注语言'} · 健康分{' '}
-                        {item.health.score === null ? '数据不足' : formatScore(item.health.score)}
+                        {t('detail.similar.score', {
+                          language: item.language ?? t('common.notLabeledLanguage'),
+                          score:
+                            item.health.score === null
+                              ? t('common.insufficient')
+                              : formatScore(item.health.score),
+                        })}
                       </p>
                       <label className="compare-check compare-check-small">
                         <input
@@ -1060,7 +1108,7 @@ export function DetailView({
                           disabled={disabled}
                           onChange={() => handleToggleCompare(item.full_name)}
                         />
-                        <span>{checked ? '已加入对比' : '加入对比'}</span>
+                        <span>{checked ? t('detail.similar.added') : t('detail.similar.add')}</span>
                       </label>
                     </div>
                   );
@@ -1070,32 +1118,31 @@ export function DetailView({
           </section>
 
           <section className="panel" aria-labelledby="caveat-title">
-            <h2 id="caveat-title">维度说明与使用注意</h2>
+            <h2 id="caveat-title">{t('detail.caveat.title')}</h2>
             <ul className="about-list">
               <li>
-                <strong>百分位归一化：</strong>每个细分指标在本目录内按平均值排名换算为 0–100
-                分（并列取平均排名），因此健康分是「在目录中的相对位置」，会随目录变化。
+                <strong>{t('detail.caveat.percentileTitle')}</strong>
+                {t('detail.caveat.percentile')}
               </li>
               <li>
-                <strong>Issue 响应率：</strong>OpenDigger <code>issue_response_time</code> 的 avg
-                字段经核查为负值且量纲不可靠，本项目改用其 <code>levels</code> 分桶（≤3 天 / ≤7 天 / ≤15 天 /
-                &gt;15 天，未响应计入末桶）计算 7 天内响应率，数值越高越好。
+                <strong>{t('detail.caveat.responseTitle')}</strong>
+                {t('detail.caveat.response')}
               </li>
               <li>
-                <strong>未使用 bus_factor：</strong>其公开语义与数值口径未能可靠核对，因此用 participants
-                规模与 new_contributors 占比间接反映贡献者结构。
+                <strong>{t('detail.caveat.busTitle')}</strong>
+                {t('detail.caveat.bus')}
               </li>
               <li>
-                <strong>OpenRank 不等于质量：</strong>OpenRank、Stars、Activity
-                反映关注度与协作活跃，不代表代码质量、安全性或文档完整度；请结合代码审查、Issue
-                讨论与实际试用做决策。
+                <strong>{t('detail.caveat.qualityTitle')}</strong>
+                {t('detail.caveat.quality')}
               </li>
               <li>
-                <strong>数据滞后与实时活跃护栏：</strong>OpenDigger 公共月度数据最新采样月为 {repo.period ?? '—'}{' '}
-                附近；静态站点每日同步，但上游不更新时月度指标与预测不会变化。GitHub
-                实时信号（最近推送、Release、归档、License 等）展示于「实时信号 / Live signals」，抓取时间为{' '}
-                {repo.live ? formatDateTime(repo.live.fetchedAt) : '暂无'}，并在健康模型 v{HEALTH_MODEL_VERSION}{' '}
-                中作为显式护栏约束归档/长期停更仓库的最终结论（同时完整保留历史 OpenDigger 校准分）。
+                <strong>{t('detail.caveat.lagTitle')}</strong>
+                {t('detail.caveat.lag', {
+                  period: repo.period ?? '—',
+                  date: repo.live ? formatDateTime(repo.live.fetchedAt) : t('common.noData'),
+                  version: HEALTH_MODEL_VERSION,
+                })}
               </li>
             </ul>
           </section>
@@ -1103,44 +1150,44 @@ export function DetailView({
 
         <aside className="detail-side">
           <section className="panel">
-            <h2>仓库信息</h2>
+            <h2>{t('detail.aside.infoTitle')}</h2>
             <dl className="meta-list">
               <div>
-                <dt>领域</dt>
-                <dd>{DOMAIN_LABELS[repo.domain] ?? repo.domain}</dd>
+                <dt>{t('detail.aside.domain')}</dt>
+                <dd>{t(`domain.${repo.domain}`)}</dd>
               </div>
               <div>
-                <dt>分类</dt>
-                <dd>{segmentText}</dd>
+                <dt>{t('detail.aside.segment')}</dt>
+                <dd>{repo.segments.map((segment) => t(`segment.${segment}`)).join(' / ')}</dd>
               </div>
               <div>
-                <dt>GitHub Stars</dt>
+                <dt>{t('detail.aside.stars')}</dt>
                 <dd>{formatInteger(repo.stars)}</dd>
               </div>
               <div>
-                <dt>最新 OpenRank</dt>
+                <dt>{t('detail.aside.openrank')}</dt>
                 <dd>
                   {formatOpenrank(repo.openrank)} <TrendBadge trend={trend} />
                 </dd>
               </div>
               <div>
-                <dt>指标周期</dt>
+                <dt>{t('detail.aside.period')}</dt>
                 <dd>{repo.period ?? '—'}</dd>
               </div>
               <div>
-                <dt>月度序列</dt>
-                <dd>{metrics.length > 0 ? `${metrics.length} 期` : '暂无'}</dd>
+                <dt>{t('detail.aside.series')}</dt>
+                <dd>{metrics.length > 0 ? t('detail.aside.seriesValue', { count: metrics.length }) : t('common.noData')}</dd>
               </div>
               <div>
-                <dt>数据覆盖</dt>
+                <dt>{t('detail.aside.coverage')}</dt>
                 <dd>{Math.round(health.dataCoverage * 100)}%</dd>
               </div>
               <div>
-                <dt>数据来源</dt>
+                <dt>{t('detail.aside.source')}</dt>
                 <dd>{SOURCE_LABELS[repo.source]}</dd>
               </div>
               <div>
-                <dt>入库时间</dt>
+                <dt>{t('detail.aside.addedAt')}</dt>
                 <dd>
                   {repo.addedAt && !repo.addedAt.includes('T')
                     ? formatDateOnly(repo.addedAt)
@@ -1148,23 +1195,23 @@ export function DetailView({
                 </dd>
               </div>
               <div>
-                <dt>最近推送</dt>
+                <dt>{t('detail.aside.lastPush')}</dt>
                 <dd>{formatDateOnly(repo.pushedAt)}</dd>
               </div>
               <div>
-                <dt>创建日期</dt>
+                <dt>{t('detail.aside.createdAt')}</dt>
                 <dd>{formatDateOnly(repo.createdAt)}</dd>
               </div>
               <div>
-                <dt>实时信号抓取</dt>
-                <dd>{repo.live ? formatDateTime(repo.live.fetchedAt) : '暂无'}</dd>
+                <dt>{t('detail.aside.liveFetched')}</dt>
+                <dd>{repo.live ? formatDateTime(repo.live.fetchedAt) : t('common.noData')}</dd>
               </div>
               <div>
-                <dt>OpenRank 预测</dt>
+                <dt>{t('detail.aside.forecast')}</dt>
                 <dd>
                   {forecast
-                    ? `${forecast.direction === 'rising' ? '上升' : forecast.direction === 'falling' ? '下降' : '平稳'} · ${forecast.changePct === null ? '—' : formatSignedPercent(forecast.changePct)}`
-                    : '数据不足'}
+                    ? `${t(`direction.${forecast.direction}`)} · ${forecast.changePct === null ? '—' : formatSignedPercent(forecast.changePct)}`
+                    : t('common.insufficient')}
                 </dd>
               </div>
             </dl>
@@ -1180,20 +1227,18 @@ export function DetailView({
           </section>
 
           <section className="panel note-panel">
-            <h2>我的笔记</h2>
+            <h2>{t('detail.aside.noteTitle')}</h2>
             <textarea
               id="personal-note"
-              aria-label="个人笔记"
+              aria-label={t('detail.aside.noteAria')}
               value={note}
               rows={6}
               maxLength={1000}
-              placeholder="记录你对这个项目的想法、适用场景或待验证事项…"
+              placeholder={t('detail.aside.notePlaceholder')}
               onChange={(event) => onNoteChange(repo.full_name, event.target.value)}
             />
             <p className="panel-note">
-              {note.trim()
-                ? '已保存在当前浏览器 localStorage，不会上传或跨设备同步。'
-                : '仅保存在当前浏览器 localStorage，不会上传或跨设备同步。'}
+              {note.trim() ? t('detail.aside.noteSaved') : t('detail.aside.noteUnsaved')}
             </p>
           </section>
         </aside>

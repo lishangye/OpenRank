@@ -1,10 +1,10 @@
 import type {
   ConfidenceKey,
-  IndexRepo,
   DimensionKey,
   Domain,
   ForecastInfo,
   HealthInfo,
+  IndexRepo,
   LiveActivity,
   LiveActivityStatus,
   Repo,
@@ -12,7 +12,19 @@ import type {
   RiskSeverity,
   VerdictKey,
 } from '../types';
-import { LIVE_ACTIVITY_STATUS_LABELS } from './live';
+import {
+  CONFIDENCE_LABELS_ZH,
+  DIMENSION_KEYS,
+  DIMENSION_META,
+  HEALTH_MODEL_VERSION,
+  OVERALL_WEIGHTS,
+  VERDICT_META,
+  applyLiveGuardrail,
+  calibrateRawScore,
+  scoreFromQuantiles,
+  windowStats as sharedWindowStats,
+  type WindowStats,
+} from '../../scripts/lib/health.mjs';
 import {
   buildAudienceHints,
   generateRecommendations,
@@ -21,51 +33,32 @@ import {
   type Recommendation,
 } from './recommendations';
 
-export const HEALTH_MODEL_VERSION = '1.1';
-
-export const DIMENSION_ORDER: DimensionKey[] = [
-  'activity',
-  'community',
-  'growth',
-  'sustainability',
-  'influence',
-];
-
-export const DIMENSION_LABELS: Record<DimensionKey, string> = {
-  activity: '活跃度',
-  community: '社区与响应',
-  growth: '增长趋势',
-  sustainability: '可持续性 / 风险',
-  influence: '影响力',
+export {
+  HEALTH_MODEL_VERSION,
+  applyLiveGuardrail,
+  calibrateRawScore,
+  scoreFromQuantiles,
 };
 
-export const DIMENSION_LABELS_EN: Record<DimensionKey, string> = {
-  activity: 'Activity',
-  community: 'Community & Responsiveness',
-  growth: 'Growth',
-  sustainability: 'Sustainability & Risk',
-  influence: 'Influence',
-};
+export const DIMENSION_ORDER: DimensionKey[] = [...DIMENSION_KEYS];
 
-export const DIMENSION_DESCRIPTIONS: Record<DimensionKey, string> = {
-  activity:
-    '近 3 个月 OpenDigger 活跃度水平（35%）、活跃度环比（30%）与 OpenRank 环比（35%）。',
-  community:
-    '近 3 个月参与者规模（35%）、Issue 7 天内响应率（35%）与 Issue 关闭率（30%）。',
-  growth:
-    'OpenRank 环比（30%）、Stars 月度增速（25%）、新增贡献者规模（25%）与新增贡献者环比（20%）。',
-  sustainability:
-    '参与者环比（35%）、新增贡献者占参与者比例（35%）与 Issue 积压改善（30%）。',
-  influence: 'OpenRank 近 3 个月水平（40%）、GitHub 总 Stars（30%）与 Attention 水平（30%）。',
-};
+export const DIMENSION_LABELS = Object.fromEntries(
+  DIMENSION_KEYS.map((key) => [key, DIMENSION_META[key].labelZh]),
+) as Record<DimensionKey, string>;
 
-export const DIMENSION_WEIGHTS: Record<DimensionKey, number> = {
-  activity: 0.25,
-  community: 0.25,
-  growth: 0.2,
-  sustainability: 0.15,
-  influence: 0.15,
-};
+export const DIMENSION_LABELS_EN = Object.fromEntries(
+  DIMENSION_KEYS.map((key) => [key, DIMENSION_META[key].labelEn]),
+) as Record<DimensionKey, string>;
+
+export const DIMENSION_DESCRIPTIONS = Object.fromEntries(
+  DIMENSION_KEYS.map((key) => [key, DIMENSION_META[key].descriptionZh]),
+) as Record<DimensionKey, string>;
+
+export const DIMENSION_DESCRIPTIONS_EN = Object.fromEntries(
+  DIMENSION_KEYS.map((key) => [key, DIMENSION_META[key].descriptionEn]),
+) as Record<DimensionKey, string>;
+
+export const DIMENSION_WEIGHTS: Record<DimensionKey, number> = OVERALL_WEIGHTS;
 
 export const DOMAIN_ORDER: Domain[] = [
   'ai',
@@ -91,25 +84,45 @@ export const DOMAIN_LABELS: Record<Domain, string> = {
   other: '其他',
 };
 
-export const VERDICT_LABELS: Record<VerdictKey, string> = {
-  excellent: '优秀',
-  good: '良好',
-  fair: '一般',
-  caution: '需谨慎',
-  insufficient: '数据不足',
+export const DOMAIN_LABELS_EN: Record<Domain, string> = {
+  ai: 'AI / LLM',
+  frontend: 'Frontend',
+  backend: 'Backend',
+  database: 'Database',
+  devops: 'DevOps / Systems',
+  mobile: 'Mobile',
+  learning: 'Learning / Resources',
+  tools: 'Developer Tools',
+  other: 'Other',
 };
 
-export const CONFIDENCE_LABELS: Record<ConfidenceKey, string> = {
-  high: '高',
-  medium: '中',
-  low: '低',
-  insufficient: '不足',
+export const VERDICT_LABELS = Object.fromEntries(
+  (Object.keys(VERDICT_META) as VerdictKey[]).map((key) => [key, VERDICT_META[key].labelZh]),
+) as Record<VerdictKey, string>;
+
+export const VERDICT_LABELS_EN = Object.fromEntries(
+  (Object.keys(VERDICT_META) as VerdictKey[]).map((key) => [key, VERDICT_META[key].labelEn]),
+) as Record<VerdictKey, string>;
+
+export const CONFIDENCE_LABELS: Record<ConfidenceKey, string> = CONFIDENCE_LABELS_ZH;
+
+export const CONFIDENCE_LABELS_EN: Record<ConfidenceKey, string> = {
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
+  insufficient: 'Insufficient',
 };
 
 export const SEVERITY_LABELS: Record<RiskSeverity, string> = {
   risk: '风险',
   warn: '预警',
   info: '提示',
+};
+
+export const SEVERITY_LABELS_EN: Record<RiskSeverity, string> = {
+  risk: 'Risk',
+  warn: 'Warn',
+  info: 'Info',
 };
 
 export type MetricField = Exclude<keyof RepoMetric, 'period'>;
@@ -127,23 +140,19 @@ export const METRIC_LABELS: Record<MetricField, string> = {
   newContributors: '新增贡献者',
 };
 
-export interface MetricWindowStats {
-  latest: number | null;
-  latestPeriod: string | null;
-  recentAvg: number | null;
-  priorAvg: number | null;
-  changePct: number | null;
-  recentRange: string | null;
-  priorRange: string | null;
+export type MetricWindowStats = WindowStats;
+
+/** Same window semantics as scripts/lib/health.mjs: recent 3 months vs prior 3 months. */
+export function windowStats(
+  metrics: RepoMetric[] | null | undefined,
+  field: MetricField,
+  window = 3,
+): MetricWindowStats | null {
+  return sharedWindowStats(metrics, field, window);
 }
 
 function toFinite(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-function round(value: number, digits = 1): number {
-  const factor = 10 ** digits;
-  return Math.round((value + Number.EPSILON) * factor) / factor;
 }
 
 function sortedMetrics(metrics: RepoMetric[] | null | undefined): RepoMetric[] {
@@ -152,64 +161,6 @@ function sortedMetrics(metrics: RepoMetric[] | null | undefined): RepoMetric[] {
     .filter((metric) => metric && /^\d{4}-\d{2}$/.test(metric.period))
     .slice()
     .sort((a, b) => a.period.localeCompare(b.period));
-}
-
-function rangeOf(rows: RepoMetric[]): string | null {
-  if (rows.length === 0) return null;
-  const first = rows[0].period;
-  const last = rows[rows.length - 1].period;
-  return first === last ? first : `${first}~${last}`;
-}
-
-/** Same window semantics as scripts/lib/health.mjs: recent 3 months vs prior 3 months. */
-export function windowStats(
-  metrics: RepoMetric[] | null | undefined,
-  field: MetricField,
-  window = 3,
-): MetricWindowStats | null {
-  const rows = sortedMetrics(metrics);
-  if (rows.length === 0) return null;
-  const slice = rows.slice(-window * 2);
-  const recentRows = slice.slice(-window);
-  const priorRows = slice.slice(0, Math.max(0, slice.length - window));
-  const valuesOf = (windowRows: RepoMetric[]) =>
-    windowRows.map((row) => toFinite(row[field])).filter((value): value is number => value !== null);
-
-  const recentValues = valuesOf(recentRows);
-  const priorValues = valuesOf(priorRows);
-  const allValues = rows.map((row) => toFinite(row[field])).filter((value): value is number => value !== null);
-  const latest = allValues.length ? allValues[allValues.length - 1] : null;
-  const latestPeriod = rows[rows.length - 1]?.period ?? null;
-
-  if (recentValues.length === 0) {
-    return {
-      latest,
-      latestPeriod,
-      recentAvg: null,
-      priorAvg: null,
-      changePct: null,
-      recentRange: rangeOf(recentRows),
-      priorRange: rangeOf(priorRows),
-    };
-  }
-
-  const recentAvg = recentValues.reduce((sum, value) => sum + value, 0) / recentValues.length;
-  const priorAvg =
-    priorValues.length > 0 ? priorValues.reduce((sum, value) => sum + value, 0) / priorValues.length : null;
-  const changePct =
-    priorAvg !== null && priorValues.length >= 2 && priorAvg > 0
-      ? round(((recentAvg - priorAvg) / priorAvg) * 100, 1)
-      : null;
-
-  return {
-    latest,
-    latestPeriod,
-    recentAvg: round(recentAvg, 2),
-    priorAvg: priorAvg === null ? null : round(priorAvg, 2),
-    changePct,
-    recentRange: rangeOf(recentRows),
-    priorRange: rangeOf(priorRows),
-  };
 }
 
 export function latestMetricValue(
@@ -224,9 +175,15 @@ export function latestMetricValue(
   return null;
 }
 
-export function recentSum(metrics: RepoMetric[] | null | undefined, field: MetricField, window = 3): number | null {
+export function recentSum(
+  metrics: RepoMetric[] | null | undefined,
+  field: MetricField,
+  window = 3,
+): number | null {
   const rows = sortedMetrics(metrics).slice(-window);
-  const values = rows.map((row) => toFinite(row[field])).filter((value): value is number => value !== null);
+  const values = rows
+    .map((row) => toFinite(row[field]))
+    .filter((value): value is number => value !== null);
   if (values.length === 0) return null;
   return values.reduce((sum, value) => sum + value, 0);
 }
@@ -256,7 +213,14 @@ export function formatMetricValue(value: number | null | undefined, field: Metri
   if (field === 'openrank') {
     return value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
-  if (field === 'attention' || field === 'participants' || field === 'issuesNew' || field === 'issuesClosed' || field === 'newContributors' || field === 'changeRequests') {
+  if (
+    field === 'attention' ||
+    field === 'participants' ||
+    field === 'issuesNew' ||
+    field === 'issuesClosed' ||
+    field === 'newContributors' ||
+    field === 'changeRequests'
+  ) {
     return Math.round(value).toLocaleString('en-US');
   }
   if (Math.abs(value) >= 100) return Math.round(value).toLocaleString('en-US');
@@ -292,7 +256,10 @@ export function buildEvidenceRows(repo: Repo): EvidenceRow[] {
   ): EvidenceRow => ({
     key,
     label,
-    latest: stats?.latest !== null && stats?.latest !== undefined ? formatMetricValue(stats.latest, field) : '—',
+    latest:
+      stats?.latest !== null && stats?.latest !== undefined
+        ? formatMetricValue(stats.latest, field)
+        : '—',
     recent:
       stats?.recentAvg !== null && stats?.recentAvg !== undefined
         ? formatMetricValue(stats.recentAvg, field)
@@ -383,22 +350,54 @@ export function hasLiveGuardrailDowngrade(health: HealthInfo | null | undefined)
   return Boolean(health?.liveGuardrail?.downgraded);
 }
 
-export function formatGuardrailNotice(health: HealthInfo | null | undefined): string | null {
+export function formatGuardrailNotice(
+  health: HealthInfo | null | undefined,
+  lang: 'zh' | 'en' = 'zh',
+): string | null {
   const g = health?.liveGuardrail;
   if (!g) return null;
   const histScore = formatScore(g.historicalScore);
-  const histVerdict = VERDICT_LABELS[g.historicalVerdict] ?? g.historicalVerdict;
+  const verdictLabels = lang === 'en' ? VERDICT_LABELS_EN : VERDICT_LABELS;
+  const histVerdict = verdictLabels[g.historicalVerdict] ?? g.historicalVerdict;
   const finalScore = formatScore(health?.score);
-  const finalVerdict = health?.verdictLabel ?? VERDICT_LABELS[g.capVerdict];
-  if (g.downgraded) {
-    return `实时活跃护栏已生效：历史 OpenDigger 校准分 ${histScore}（${histVerdict}）→ 封顶后 ${finalScore}（${finalVerdict}）。${g.reason_zh}。`;
+  const finalVerdict = health?.verdictLabel ?? verdictLabels[g.capVerdict];
+  const reason = lang === 'en' ? g.reason_en : g.reason_zh;
+  if (lang === 'en') {
+    if (g.downgraded) {
+      return `Live activity guardrail applied: historical OpenDigger calibrated score ${histScore} (${histVerdict}) → capped ${finalScore} (${finalVerdict}). ${reason}.`;
+    }
+    return `Live activity guardrail triggered (historical score ${histScore} did not exceed cap ${g.capScore}): ${reason}.`;
   }
-  return `实时活跃护栏已触发（历史分 ${histScore} 未高于封顶 ${g.capScore}）：${g.reason_zh}。`;
+  if (g.downgraded) {
+    return `实时活跃护栏已生效：历史 OpenDigger 校准分 ${histScore}（${histVerdict}）→ 封顶后 ${finalScore}（${finalVerdict}）。${reason}。`;
+  }
+  return `实时活跃护栏已触发（历史分 ${histScore} 未高于封顶 ${g.capScore}）：${reason}。`;
 }
 
-export function liveActivityLabel(status: LiveActivityStatus | null | undefined): string {
-  if (!status) return LIVE_ACTIVITY_STATUS_LABELS.unknown;
-  return LIVE_ACTIVITY_STATUS_LABELS[status] ?? LIVE_ACTIVITY_STATUS_LABELS.unknown;
+const LIVE_ACTIVITY_LABELS_EN: Record<LiveActivityStatus, string> = {
+  active: 'Active in 90d',
+  quiet: 'Quiet',
+  stale: 'Stale',
+  archived: 'Archived',
+  unknown: 'Unknown',
+};
+
+export function liveActivityLabel(
+  status: LiveActivityStatus | null | undefined,
+  lang: 'zh' | 'en' = 'zh',
+): string {
+  const labels =
+    lang === 'en'
+      ? LIVE_ACTIVITY_LABELS_EN
+      : {
+          active: '近 90 天活跃',
+          quiet: '近期安静',
+          stale: '停更警告',
+          archived: '已归档',
+          unknown: '状态未知',
+        };
+  if (!status) return labels.unknown;
+  return labels[status] ?? labels.unknown;
 }
 
 /**
@@ -422,6 +421,7 @@ export interface ForecastLagNotice {
   fetchedDate: string;
   lagMonths: number;
   messageZh: string;
+  messageEn: string;
 }
 
 /**
@@ -447,11 +447,16 @@ export function buildForecastLagNotice(
     options.liveActivity && options.liveActivity.status !== 'unknown'
       ? `（当前近 90 天 GitHub 实时活跃状态：${liveActivityLabel(options.liveActivity.status)}${options.liveActivity.daysSincePush !== null ? `，最近推送距抓取 ${options.liveActivity.daysSincePush} 天` : ''}）`
       : '';
+  const activityTextEn =
+    options.liveActivity && options.liveActivity.status !== 'unknown'
+      ? ` (Current 90-day live GitHub activity: ${liveActivityLabel(options.liveActivity.status, 'en')}${options.liveActivity.daysSincePush !== null ? `, last push ${options.liveActivity.daysSincePush} days before fetch` : ''})`
+      : '';
   return {
     sourcePeriod,
     fetchedDate,
     lagMonths,
     messageZh: `口径提示：OpenDigger 最新周期（${sourcePeriod}）距最近 GitHub 实时抓取（${fetchedDate}）已滞后约 ${lagMonths} 个月。本预测锚定于 ${sourcePeriod} 而非今天，请务必结合近 90 天 GitHub 实时活跃信号共同判断${activityText}。`,
+    messageEn: `Data-lag note: the latest OpenDigger period (${sourcePeriod}) lags the latest live GitHub fetch (${fetchedDate}) by about ${lagMonths} months. This forecast is anchored to ${sourcePeriod}, not today; judge it together with the 90-day live GitHub activity signal${activityTextEn}.`,
   };
 }
 
@@ -498,7 +503,9 @@ export function buildMarkdownReport(
   lines.push(`# ${repo.full_name} · 开源项目体检报告`);
   lines.push('');
   lines.push(`- 结论：**${health.verdictLabel}**（${health.verdict}）`);
-  lines.push(`- 综合健康分：${health.score === null ? '数据不足（未评分）' : `${health.score.toFixed(1)} / 100`}`);
+  lines.push(
+    `- 综合健康分：${health.score === null ? '数据不足（未评分）' : `${health.score.toFixed(1)} / 100`}`,
+  );
   if (typeof health.historicalScore === 'number' && typeof health.rawScore === 'number') {
     lines.push(
       `- OpenDigger 历史校准分：${health.historicalScore.toFixed(1)} / 100（校准前五维均分 ${health.rawScore.toFixed(1)}，健康模型 v${HEALTH_MODEL_VERSION}）`,
@@ -507,7 +514,9 @@ export function buildMarkdownReport(
   if (health.liveGuardrail) {
     lines.push(`- 实时活跃护栏：${formatGuardrailNotice(health)}`);
   }
-  lines.push(`- 置信度：${CONFIDENCE_LABELS[health.confidence]}（数据覆盖 ${Math.round(health.dataCoverage * 100)}%）`);
+  lines.push(
+    `- 置信度：${CONFIDENCE_LABELS[health.confidence]}（数据覆盖 ${Math.round(health.dataCoverage * 100)}%）`,
+  );
   lines.push(`- 领域 / 语言：${DOMAIN_LABELS[repo.domain] ?? repo.domain} / ${repo.language ?? '未标注'}`);
   lines.push(`- 指标周期：${repo.period ?? '—'} · 月度序列 ${repo.metrics.length} 期`);
   lines.push('');
@@ -520,7 +529,9 @@ export function buildMarkdownReport(
   lines.push('| 维度 | 分数 | 权重 |');
   lines.push('| --- | --- | --- |');
   for (const bar of dimensionBars(health)) {
-    lines.push(`| ${bar.label} | ${bar.score === null ? '数据不足' : bar.score.toFixed(1)} | ${Math.round(bar.weight * 100)}% |`);
+    lines.push(
+      `| ${bar.label} | ${bar.score === null ? '数据不足' : bar.score.toFixed(1)} | ${Math.round(bar.weight * 100)}% |`,
+    );
   }
   lines.push('');
   lines.push('## 风险与提示');
@@ -545,16 +556,22 @@ export function buildMarkdownReport(
       );
     }
     lines.push(`- 最近推送：${live.pushedAt ? live.pushedAt.slice(0, 10) : '—'}`);
-    lines.push(`- 最新 Release：${live.latestRelease ? `${live.latestRelease.tag}（${live.latestRelease.publishedAt?.slice(0, 10) ?? '日期未知'}）` : live.releaseStatus === 'none' ? '未发现' : '未查询'}`);
+    lines.push(
+      `- 最新 Release：${live.latestRelease ? `${live.latestRelease.tag}（${live.latestRelease.publishedAt?.slice(0, 10) ?? '日期未知'}）` : live.releaseStatus === 'none' ? '未发现' : '未查询'}`,
+    );
     lines.push(`- 未关闭 Issue：${live.openIssues ?? '—'} · Forks：${live.forks ?? '—'}`);
-    lines.push(`- 归档 / 禁用：${live.archived ? '是' : '否'} / ${live.disabled ? '是' : '否'} · License：${live.license ?? '未识别'}`);
+    lines.push(
+      `- 归档 / 禁用：${live.archived ? '是' : '否'} / ${live.disabled ? '是' : '否'} · License：${live.license ?? '未识别'}`,
+    );
     if (live.topics.length > 0) lines.push(`- Topics：${live.topics.join(', ')}`);
     if (live.flags.length > 0) {
       for (const flag of live.flags) {
         lines.push(`- [实时/${SEVERITY_LABELS[flag.severity]}] ${flag.label_zh}：${flag.evidence}`);
       }
     }
-    lines.push(`- 说明：健康模型 v${HEALTH_MODEL_VERSION} 保留 OpenDigger 历史五维校准分，并对已归档/禁用（≤39 需谨慎）、≥365 天未推送（≤45 需谨慎）、≥180 天未推送（≤62 一般）应用显式实时护栏；OpenDigger 最新采样月为 ${repo.period ?? '—'}。`);
+    lines.push(
+      `- 说明：健康模型 v${HEALTH_MODEL_VERSION} 保留 OpenDigger 历史五维校准分，并对已归档/禁用（≤39 需谨慎）、≥365 天未推送（≤45 需谨慎）、≥180 天未推送（≤62 一般）应用显式实时护栏；OpenDigger 最新采样月为 ${repo.period ?? '—'}。`,
+    );
     lines.push('');
   }
   if (repo.forecast) {
@@ -562,15 +579,25 @@ export function buildMarkdownReport(
     const finalPoint = forecast.points[forecast.points.length - 1];
     lines.push('## 趋势预测 / Forecast');
     lines.push('');
-    lines.push(`- 预测期：${forecast.horizonMonths} 个月（锚定最新采样月 ${forecast.sourcePeriod}，并非相对今天）`);
-    lines.push(`- 方向：${forecast.direction} · 预计变化：${forecast.changePct === null ? '—' : formatSignedPercent(forecast.changePct)} · 置信度：${forecast.confidence}`);
-    lines.push(`- 终点预测：${finalPoint.month} 约 ${finalPoint.openrank.toFixed(2)}（${forecast.sourcePeriod} 为 ${forecast.sourceValue.toFixed(2)}）`);
-    lines.push(`- 回测 MAPE：${forecast.backtestMape === null ? '样本不足' : `${forecast.backtestMape.toFixed(1)}%`} · 方法：${forecast.method}`);
+    lines.push(
+      `- 预测期：${forecast.horizonMonths} 个月（锚定最新采样月 ${forecast.sourcePeriod}，并非相对今天）`,
+    );
+    lines.push(
+      `- 方向：${forecast.direction} · 预计变化：${forecast.changePct === null ? '—' : formatSignedPercent(forecast.changePct)} · 置信度：${forecast.confidence}`,
+    );
+    lines.push(
+      `- 终点预测：${finalPoint.month} 约 ${finalPoint.openrank.toFixed(2)}（${forecast.sourcePeriod} 为 ${forecast.sourceValue.toFixed(2)}）`,
+    );
+    lines.push(
+      `- 回测 MAPE：${forecast.backtestMape === null ? '样本不足' : `${forecast.backtestMape.toFixed(1)}%`} · 方法：${forecast.method}`,
+    );
     lines.push('');
   } else if (repo.forecastReason) {
     lines.push('## 趋势预测 / Forecast');
     lines.push('');
-    lines.push(`- 暂不提供预测：${repo.forecastReason}（OpenDigger 历史月度序列不足或缺失，不虚构数据）。`);
+    lines.push(
+      `- 暂不提供预测：${repo.forecastReason}（OpenDigger 历史月度序列不足或缺失，不虚构数据）。`,
+    );
     lines.push('');
   }
   lines.push('## 关键指标');
@@ -605,7 +632,9 @@ export function buildMarkdownReport(
         lines.push(`  - 步骤：${step}`);
       }
       if (rec.links.length > 0) {
-        lines.push(`  - 链接：${rec.links.map((link) => `[${link.label}](${link.url})`).join(' · ')}`);
+        lines.push(
+          `  - 链接：${rec.links.map((link) => `[${link.label}](${link.url})`).join(' · ')}`,
+        );
       }
     }
   }
@@ -614,7 +643,10 @@ export function buildMarkdownReport(
     lines.push('## 同类项目');
     lines.push('');
     for (const item of similar) {
-      const score = item.health?.score === null || item.health?.score === undefined ? '数据不足' : item.health.score.toFixed(1);
+      const score =
+        item.health?.score === null || item.health?.score === undefined
+          ? '数据不足'
+          : item.health.score.toFixed(1);
       lines.push(`- ${item.full_name}（健康分 ${score}，${item.health?.verdictLabel ?? '—'}）`);
     }
     lines.push('');
@@ -623,8 +655,12 @@ export function buildMarkdownReport(
   lines.push('');
   lines.push(`- GitHub：https://github.com/${repo.full_name}`);
   lines.push(`- OpenDigger：https://open-digger.cn/`);
-  lines.push(`- 健康分（v${HEALTH_MODEL_VERSION}）基于 OpenDigger 公开月度指标在目录内做百分位归一化与单调分位校准，并叠加 GitHub 实时活跃护栏（保留历史分透明展示）；OpenRank 不等于代码质量。`);
-  lines.push('- 趋势预测为基于最新采样月的统计外推，不构成保证；若 OpenDigger 采样月滞后，请结合近 90 天 GitHub 实时活跃信号一起判断。');
+  lines.push(
+    `- 健康分（v${HEALTH_MODEL_VERSION}）基于 OpenDigger 公开月度指标在目录内做百分位归一化与单调分位校准，并叠加 GitHub 实时活跃护栏（保留历史分透明展示）；OpenRank 不等于代码质量。`,
+  );
+  lines.push(
+    '- 趋势预测为基于最新采样月的统计外推，不构成保证；若 OpenDigger 采样月滞后，请结合近 90 天 GitHub 实时活跃信号一起判断。',
+  );
   lines.push('- 数据由静态站点在构建时离线生成，仅供参考，请结合实际使用体验与代码审查。');
   return lines.join('\n');
 }

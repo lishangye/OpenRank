@@ -22,6 +22,7 @@ import {
 } from '../lib/devProfile';
 import { matchReposForDeveloper, type DevMatch } from '../lib/devMatch';
 import { DOMAIN_LABELS, formatScore } from '../lib/health';
+import { useI18n } from '../lib/i18n';
 import { safeExternalUrl } from '../lib/links';
 import { devHash, repoHash } from '../lib/routes';
 import type { IndexRepo } from '../types';
@@ -39,13 +40,14 @@ export function DevView({ username, repos }: DevViewProps) {
 }
 
 function DevLanding() {
+  const { t } = useI18n();
   const [input, setInput] = useState('');
   const [error, setError] = useState('');
 
   function go(raw: string) {
     const login = normalizeGithubLogin(raw);
     if (!login) {
-      setError('请输入合法的 GitHub 用户名（字母、数字或连字符，最长 39 个字符，例如 antfu）。');
+      setError(t('dev.landing.error'));
       return;
     }
     setError('');
@@ -55,12 +57,9 @@ function DevLanding() {
   return (
     <div className="dev-view">
       <section className="hero dev-hero">
-        <p className="eyebrow">Developer Persona &amp; Project Match</p>
-        <h1>开发者侧写 · GitHub 账号画像与项目匹配</h1>
-        <p className="hero-sub">
-          输入一个 GitHub 用户名，仅用 2–3 次公开 REST 请求在浏览器内聚合公开仓库，生成六维画像、中文侧写、任务侧写，并结合 OpenRank
-          静态目录推荐匹配项目。全部计算在本机浏览器完成，不上传任何数据。
-        </p>
+        <p className="eyebrow">{t('dev.landing.eyebrow')}</p>
+        <h1>{t('dev.landing.title')}</h1>
+        <p className="hero-sub">{t('dev.landing.desc')}</p>
         <form
           className="dev-search-form"
           onSubmit={(event) => {
@@ -69,12 +68,12 @@ function DevLanding() {
           }}
         >
           <label htmlFor="dev-login-input" className="sr-only">
-            GitHub 用户名
+            {t('dev.landing.label')}
           </label>
           <input
             id="dev-login-input"
             type="text"
-            placeholder="GitHub 用户名，如 antfu / torvalds / sindresorhus"
+            placeholder={t('dev.landing.placeholder')}
             value={input}
             onChange={(event) => {
               setInput(event.target.value);
@@ -84,7 +83,7 @@ function DevLanding() {
             spellCheck={false}
           />
           <button type="submit" className="btn btn-primary">
-            生成开发者侧写
+            {t('dev.landing.button')}
           </button>
         </form>
         {error ? (
@@ -92,57 +91,37 @@ function DevLanding() {
             {error}
           </p>
         ) : null}
-        <div className="dev-examples" aria-label="示例账号">
-          <span>试试示例：</span>
+        <div className="dev-examples" aria-label={t('dev.landing.examplesAria')}>
+          <span>{t('dev.landing.examples')}</span>
           {EXAMPLES.map((name) => (
             <a className="dev-example-chip" href={devHash(name)} key={name}>
               @{name}
             </a>
           ))}
         </div>
-        <p className="dev-privacy">
-          隐私说明：GitHub 公开数据请求仅发往 api.github.com；画像与匹配全部在浏览器内计算，不上传、不存储到服务器；结果按用户名缓存在本机
-          localStorage 6 小时；可选 Token 仅存 sessionStorage。
-        </p>
+        <p className="dev-privacy">{t('dev.landing.privacy')}</p>
       </section>
 
-      <section className="dev-landing-grid" aria-label="功能说明">
+      <section className="dev-landing-grid" aria-label={t('dev.landing.notesTitle')}>
         <article className="panel dev-feature-card">
-          <h2>六维公开画像</h2>
-          <p>
-            基于公开仓库聚合 Stars、Forks、语言、领域、Topics、近期推送与元信息完整度，按透明公式计算社区影响力、项目产出、维护活跃、技术广度、工程规范、协作开放度六维分数（0–100）。
-          </p>
+          <h2>{t('dev.landing.feature1Title')}</h2>
+          <p>{t('dev.landing.feature1Desc')}</p>
         </article>
         <article className="panel dev-feature-card">
-          <h2>开发者侧写 &amp; 任务侧写</h2>
-          <p>
-            只用真实聚合数据生成确定性中文叙述、角色标签、经验阶段、优势与注意事项，并推断适合参与的协作任务类型及其数据证据，不编造经历。
-          </p>
+          <h2>{t('dev.landing.feature2Title')}</h2>
+          <p>{t('dev.landing.feature2Desc')}</p>
         </article>
         <article className="panel dev-feature-card">
-          <h2>结合目录的项目匹配</h2>
-          <p>
-            将你的语言、领域与 Topics 同 OpenRank 目录 263 个项目的领域/语言/标签比对，结合目录健康分、实时活跃与预测信号做多样性推荐，并链接到体检报告。
-          </p>
+          <h2>{t('dev.landing.feature3Title')}</h2>
+          <p>{t('dev.landing.feature3Desc')}</p>
         </article>
       </section>
 
       <section className="panel dev-landing-notes">
-        <h2>使用说明与边界</h2>
+        <h2>{t('dev.landing.notesTitle')}</h2>
         <ul className="about-list">
-          <li>
-            GitHub 匿名 API 限制为每 IP 每小时 60 次；每次查询最多 3 次请求（用户信息 + 最多 2 页仓库），命中 6
-            小时本机缓存时不重复请求。限流时会显示重置时间，并优先回退到旧缓存。
-          </li>
-          <li>
-            使用 fork 的仓库只统计数量，不进入原创项目的语言/领域/健康类指标；所有分数采用对数或封顶尺度，仅反映公开信号，不代表代码质量或真实资历。
-          </li>
-          <li>
-            项目匹配只把目录健康分/实时信号作为平手参考与推荐理由，不把它们当作你的技能水平；推荐结果固定确定性排序，可复现。
-          </li>
-          <li>
-            这是纯静态前端功能，不需要登录、后端或密钥；输入任意公开 GitHub 用户名即可生成可分享的 <code>#/dev/&lt;username&gt;</code> 链接。
-          </li>
+          <li>{t('dev.landing.notes')}</li>
+          <li>{t('dev.landing.shareNote')}</li>
         </ul>
       </section>
     </div>
@@ -239,6 +218,7 @@ function downloadTextFile(filename: string, content: string): void {
 }
 
 function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: IndexRepo[] }) {
+  const { t } = useI18n();
   const loginResult = useMemo(() => normalizeGithubLogin(rawUsername), [rawUsername]);
   const login = loginResult ?? rawUsername.trim();
   const [profile, setProfile] = useState<LoadedProfile | null>(null);
@@ -246,9 +226,10 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
   const [error, setError] = useState<GithubApiError | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
   const [request, setRequest] = useState<{ nonce: number; force: boolean }>({ nonce: 0, force: false });
-  const tokenRef = useRef(readGithubToken(window.sessionStorage));
-  const [hasToken, setHasToken] = useState(() => Boolean(tokenRef.current));
-  const [tokenDraft, setTokenDraft] = useState(() => tokenRef.current);
+  const [initialToken] = useState(() => readGithubToken(window.sessionStorage));
+  const tokenRef = useRef(initialToken);
+  const [hasToken, setHasToken] = useState(() => Boolean(initialToken));
+  const [tokenDraft, setTokenDraft] = useState(initialToken);
   const [tokenNotice, setTokenNotice] = useState('');
   const [exportNotice, setExportNotice] = useState('');
   const [newLogin, setNewLogin] = useState('');
@@ -364,7 +345,7 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
     event.preventDefault();
     const next = normalizeGithubLogin(newLogin);
     if (!next) {
-      setNewLoginError('请输入合法的 GitHub 用户名，例如 antfu。');
+      setNewLoginError(t('dev.landing.error'));
       return;
     }
     setNewLoginError('');
@@ -376,11 +357,7 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
     const nextToken = tokenDraft.trim();
     tokenRef.current = nextToken;
     setHasToken(Boolean(nextToken));
-    setTokenNotice(
-      nextToken
-        ? 'Token 已保存到当前标签页的 sessionStorage（关闭标签页即失效），仅会发送到 api.github.com。'
-        : '已清除会话 Token，将使用匿名 GitHub API 配额。',
-    );
+    setTokenNotice(nextToken ? t('detail.token.saved') : t('detail.token.cleared'));
     retry(true);
   }
 
@@ -389,23 +366,23 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
     saveGithubToken(window.sessionStorage, '');
     tokenRef.current = '';
     setHasToken(false);
-    setTokenNotice('已清除会话 Token，将使用匿名 GitHub API 配额。');
+    setTokenNotice(t('detail.token.cleared'));
   }
 
   async function handleCopyMarkdown() {
     const ok = await copyToClipboard(markdown);
-    setExportNotice(ok ? '已复制 Markdown 画像到剪贴板。' : '复制失败，请使用「下载 .md」或手动选择文本。');
+    setExportNotice(ok ? t('common.copied') : t('common.copyFailed'));
   }
 
   function handleDownloadMarkdown() {
     const name = `openrank-dev-${profile?.payload.user.login ?? login}.md`;
     downloadTextFile(name, markdown);
-    setExportNotice(`已生成 ${name}。`);
+    setExportNotice(t('common.download'));
   }
 
   async function handleCopyLink() {
     const ok = await copyToClipboard(profileUrl);
-    setExportNotice(ok ? '已复制分享链接。' : '复制失败，请手动复制地址栏链接。');
+    setExportNotice(ok ? t('dev.profile.copiedLink') : t('common.copyFailed'));
   }
 
   const errorInfo = error ? describeError(error, login) : null;
@@ -414,16 +391,16 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
     <div className="dev-view dev-profile-view">
       <div className="dev-topbar">
         <a className="back-link" href="#/dev">
-          ← 开发者侧写首页
+          {t('dev.profile.back')}
         </a>
         <form className="dev-compact-form" onSubmit={handleNewLogin}>
           <label htmlFor="dev-switch-input" className="sr-only">
-            分析另一个 GitHub 用户
+            {t('dev.landing.label')}
           </label>
           <input
             id="dev-switch-input"
             type="text"
-            placeholder="换一个 GitHub 用户名"
+            placeholder={t('dev.profile.switchPlaceholder')}
             value={newLogin}
             onChange={(event) => {
               setNewLogin(event.target.value);
@@ -433,7 +410,7 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
             spellCheck={false}
           />
           <button type="submit" className="btn">
-            分析
+            {t('dev.profile.analysis')}
           </button>
         </form>
       </div>
@@ -447,7 +424,7 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
         <div>
           <p className="eyebrow">Developer Profile</p>
           <h1>
-            @{login} · 开发者侧写
+            @{login} · {t('dev.profile.narrativeTitle')}
           </h1>
           <p className="muted">
             公开数据画像 · 六维透明公式 · 任务侧写 · OpenRank 目录项目匹配
@@ -455,10 +432,10 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
         </div>
         <div className="dev-head-actions">
           <button type="button" className="btn btn-primary" disabled={loading} onClick={() => retry(true)}>
-            {loading ? '分析中…' : '重新分析'}
+            {loading ? `${t('dev.profile.analysis')}…` : t('dev.profile.analyze')}
           </button>
           <button type="button" className="btn" onClick={handleCopyLink} disabled={!profile}>
-            复制分享链接
+            {t('dev.profile.copyLink')}
           </button>
         </div>
       </div>
@@ -486,7 +463,7 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
           <p>{warning}</p>
           <div className="state-actions">
             <button type="button" className="btn" onClick={() => retry(true)}>
-              重试
+              {t('common.retry')}
             </button>
             <button
               type="button"
@@ -498,7 +475,7 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
                 }
               }}
             >
-              打开高级选项（可选 Token）
+              {t('dev.profile.tokenSummary')}
             </button>
           </div>
         </div>
@@ -512,10 +489,10 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
           <p>{errorInfo.body}</p>
           <div className="state-actions">
             <button type="button" className="btn btn-primary" onClick={() => retry(true)}>
-              重试
+              {t('common.retry')}
             </button>
             <a className="btn" href="#/dev">
-              换一个用户名
+              {t('dev.profile.switchPlaceholder')}
             </a>
             {error?.kind === 'rate_limit' ? (
               <button
@@ -528,7 +505,7 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
                   }
                 }}
               >
-                填写可选 Token
+                {t('dev.profile.tokenLabel')}
               </button>
             ) : null}
           </div>
@@ -543,7 +520,7 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
               </p>
               <div className="state-actions">
                 <button type="button" className="btn btn-primary" onClick={() => retry(true)}>
-                  重试
+                  {t('common.retry')}
                 </button>
               </div>
             </div>
@@ -561,26 +538,26 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
       ) : null}
 
       <details className="panel dev-advanced" ref={advancedRef}>
-        <summary>高级选项：可选 GitHub Token（仅保存在本会话 sessionStorage）</summary>
+        <summary>{t('dev.profile.tokenSummary')}</summary>
         <div className="dev-token-form">
           <div className="field">
-            <label htmlFor="dev-token-input">GitHub Token（可选，password 输入）</label>
+            <label htmlFor="dev-token-input">{t('dev.profile.tokenLabel')}</label>
             <input
               id="dev-token-input"
               type="password"
               value={tokenDraft}
               onChange={(event) => setTokenDraft(event.target.value)}
-              placeholder="ghp_… / github_pat_…（留空表示匿名请求）"
+              placeholder={t('dev.profile.tokenPlaceholder')}
               autoComplete="off"
               spellCheck={false}
             />
           </div>
           <div className="dev-token-actions">
             <button type="button" className="btn btn-primary" onClick={saveTokenAndMaybeAnalyze} disabled={loading}>
-              保存并重新分析
+              {t('dev.profile.tokenSave')}
             </button>
             <button type="button" className="btn" onClick={clearToken} disabled={!hasToken && !tokenDraft}>
-              清除 Token
+              {t('dev.profile.tokenClear')}
             </button>
           </div>
         </div>
@@ -589,10 +566,7 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
             {tokenNotice}
           </p>
         ) : null}
-        <p className="panel-note">
-          可选：匿名 GitHub API 限制为每 IP 每小时 60 次；填写 Token 可提高配额。Token 仅保存在当前标签页的 sessionStorage，不会写入
-          localStorage、URL 或日志，也只会发送到 api.github.com；关闭标签页即失效。建议使用只读/细粒度 Token，或保持匿名。
-        </p>
+        <p className="panel-note">{t('dev.profile.tokenNote')}</p>
         <p className="panel-note">当前状态：{hasToken ? '已设置会话 Token（不会显示或记录）' : '未设置（匿名请求）'}</p>
       </details>
     </div>
@@ -600,11 +574,12 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
 }
 
 function DevLoading({ login }: { login: string }) {
+  const { t } = useI18n();
   return (
     <div className="dev-loading" aria-live="polite" aria-busy="true">
       <div className="state state-loading">
-        <p>正在获取 @{login} 的 GitHub 公开数据并生成侧写…</p>
-        <p className="muted">通常只需要 2–3 次 GitHub API 请求；命中 6 小时本机缓存时不会重复请求。</p>
+        <p>{t('dev.profile.loading', { login })}</p>
+        <p className="muted">{t('dev.landing.notes')}</p>
       </div>
       <div className="dev-skeleton-grid" aria-hidden="true">
         <div className="dev-skeleton-block dev-skeleton-wide" />
@@ -658,6 +633,7 @@ function DevProfileContent({
   onCopyMarkdown: () => void;
   onDownloadMarkdown: () => void;
 }) {
+  const { lang, t } = useI18n();
   const { stats, dimensions, narrative, taskPersona } = analysis;
   const avatarUrl = /^https?:\/\//i.test(stats.avatarUrl) ? stats.avatarUrl : '';
   const blogUrl = safeExternalUrl(stats.blog);
@@ -717,10 +693,10 @@ function DevProfileContent({
           </div>
           <div className="dev-export-actions">
             <button type="button" className="btn" onClick={onCopyMarkdown}>
-              复制 Markdown
+              {t('dev.profile.copyMarkdown')}
             </button>
             <button type="button" className="btn" onClick={onDownloadMarkdown}>
-              下载 .md
+              {t('dev.profile.downloadMarkdown')}
             </button>
           </div>
         </div>
@@ -768,7 +744,7 @@ function DevProfileContent({
 
       <section className="panel" aria-labelledby="dev-narrative-title">
         <div className="panel-head">
-          <h2 id="dev-narrative-title">开发者侧写</h2>
+          <h2 id="dev-narrative-title">{t('dev.profile.narrativeTitle')}</h2>
           <span className="dev-section-note">仅用公开数据规则生成，不含推测性事实</span>
         </div>
         <p className="dev-narrative">{narrative.narrative}</p>
@@ -776,7 +752,7 @@ function DevProfileContent({
         <p className="dev-stage-note">{narrative.stage.reason}</p>
         <div className="dev-strength-caution">
           <div className="dev-strength">
-            <h3>优势信号</h3>
+            <h3>{lang === 'en' ? 'Strengths' : '优势信号'}</h3>
             <ul>
               {narrative.strengths.map((item) => (
                 <li key={item}>{item}</li>
@@ -784,7 +760,7 @@ function DevProfileContent({
             </ul>
           </div>
           <div className="dev-caution">
-            <h3>注意事项 / 数据边界</h3>
+            <h3>{lang === 'en' ? 'Caveats / data boundaries' : '注意事项 / 数据边界'}</h3>
             <ul>
               {narrative.cautions.map((item) => (
                 <li key={item}>{item}</li>
@@ -796,7 +772,7 @@ function DevProfileContent({
 
       <section className="panel" aria-labelledby="dev-radar-title">
         <div className="panel-head">
-          <h2 id="dev-radar-title">六维公开画像（0–100）</h2>
+          <h2 id="dev-radar-title">{t('dev.profile.radarTitle')}</h2>
           <span className="dev-section-note">悬停维度条可查看公式；对数/封顶尺度，不代表代码质量</span>
         </div>
         <div className="dev-radar-layout">
@@ -806,7 +782,7 @@ function DevProfileContent({
           <DimBars dimensions={dimensions} />
         </div>
         <details className="dev-formula-details">
-          <summary>查看六维公式与口径说明</summary>
+          <summary>{lang === 'en' ? 'View six-dimension formulas and notes' : '查看六维公式与口径说明'}</summary>
           <div className="dimension-docs">
             {dimensions.map((dimension) => (
               <div className="dimension-doc" key={dimension.key}>
@@ -824,7 +800,7 @@ function DevProfileContent({
 
       <div className="dev-two-col">
         <section className="panel" aria-labelledby="dev-lang-title">
-          <h2 id="dev-lang-title">语言与领域分布</h2>
+          <h2 id="dev-lang-title">{t('dev.profile.languagesTitle')}</h2>
           <p className="panel-note">基于非 fork 原创仓库；占比分母为原创仓库总数。</p>
           <h3 className="dev-subhead">主要语言</h3>
           {stats.languages.length === 0 ? (
@@ -852,7 +828,7 @@ function DevProfileContent({
             <div className="dev-share-list">
               {stats.domains.map((item) => (
                 <div className="dev-share-row" key={item.domain}>
-                  <span className="dev-share-name">{DOMAIN_LABELS[item.domain] ?? item.domain}</span>
+                  <span className="dev-share-name">{lang === 'en' ? t(`domain.${item.domain}`) : DOMAIN_LABELS[item.domain] ?? item.domain}</span>
                   <span className="dev-share-track" aria-hidden="true">
                     <span style={{ width: `${Math.max(2, Math.round(item.repoShare * 100))}%` }} />
                   </span>
@@ -878,7 +854,7 @@ function DevProfileContent({
         </section>
 
         <section className="panel" aria-labelledby="dev-tasks-title">
-          <h2 id="dev-tasks-title">任务侧写 · 适合参与的协作任务类型</h2>
+          <h2 id="dev-tasks-title">{t('dev.profile.tasksTitle')}</h2>
           <p className="panel-note">由语言、领域、Topics 与元信息完整度规则推断，附数据证据；契合度仅供参考。</p>
           <div className="dev-task-list">
             {taskPersona.map((task) => (
@@ -900,7 +876,7 @@ function DevProfileContent({
 
       <section className="panel" aria-labelledby="dev-repos-title">
         <div className="panel-head">
-          <h2 id="dev-repos-title">代表仓库（Top 6）</h2>
+          <h2 id="dev-repos-title">{t('dev.profile.reposTitle')}</h2>
           <span className="dev-section-note">按 Stars 排序（并列按最近推送）；全部为 fork 时展示 fork</span>
         </div>
         {stats.topRepos.length === 0 ? (
@@ -915,8 +891,8 @@ function DevProfileContent({
                   </a>
                   <div className="badge-row">
                     {repo.fork ? <span className="pill">fork</span> : null}
-                    {repo.archived ? <span className="pill dev-pill-archived">已归档</span> : null}
-                    <span className="pill pill-domain">{DOMAIN_LABELS[repo.domain] ?? repo.domain}</span>
+                    {repo.archived ? <span className="pill dev-pill-archived">{t('detail.live.archivedYes')}</span> : null}
+                    <span className="pill pill-domain">{t(`domain.${repo.domain}`)}</span>
                   </div>
                 </div>
                 {repo.description ? (
@@ -948,7 +924,7 @@ function DevProfileContent({
 
       <section className="panel" aria-labelledby="dev-match-title">
         <div className="panel-head">
-          <h2 id="dev-match-title">项目匹配 · 来自 OpenRank 目录</h2>
+          <h2 id="dev-match-title">{t('dev.profile.matchTitle')}</h2>
           <span className="dev-section-note">
             {catalogCount > 0
               ? `已基于 ${formatInteger(catalogCount)} 个静态目录项目匹配，多样性惩罚避免同领域扎堆`
@@ -992,7 +968,7 @@ function DevProfileContent({
                 </ul>
                 <div className="dev-match-foot">
                   <span className="muted">目录 Stars {formatInteger(match.repo.stars)}</span>
-                  <a href={repoHash(match.repo.full_name)}>查看体检报告 →</a>
+                  <a href={repoHash(match.repo.full_name)}>{t('common.viewReport')}</a>
                 </div>
               </article>
             ))}
@@ -1005,7 +981,7 @@ function DevProfileContent({
       </section>
 
       <section className="panel" aria-labelledby="dev-suggest-title">
-        <h2 id="dev-suggest-title">任务 / 学习建议</h2>
+        <h2 id="dev-suggest-title">{t('dev.profile.suggestTitle')}</h2>
         {suggestions.length === 0 ? (
           <p className="empty-note">暂无建议。</p>
         ) : (
@@ -1022,13 +998,13 @@ function DevProfileContent({
 
       <section className="panel dev-markdown-panel">
         <div className="panel-head">
-          <h2>Markdown 导出 / 分享</h2>
+          <h2>{t('dev.profile.exportTitle')}</h2>
           <div className="dev-export-actions">
             <button type="button" className="btn" onClick={onCopyMarkdown}>
-              复制 Markdown
+              {t('dev.profile.copyMarkdown')}
             </button>
             <button type="button" className="btn" onClick={onDownloadMarkdown}>
-              下载 .md
+              {t('dev.profile.downloadMarkdown')}
             </button>
           </div>
         </div>
@@ -1037,7 +1013,7 @@ function DevProfileContent({
           包含侧写、六维分数、代表仓库、任务侧写与项目匹配，全部在浏览器内生成。
         </p>
         <details className="dev-markdown-preview">
-          <summary>预览 Markdown（{markdown.length} 字符）</summary>
+          <summary>{lang === 'en' ? `Preview Markdown (${markdown.length} chars)` : `预览 Markdown（${markdown.length} 字符）`}</summary>
           <pre>{markdown}</pre>
         </details>
       </section>

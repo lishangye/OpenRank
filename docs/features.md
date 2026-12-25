@@ -6,10 +6,13 @@
 
 ## 当前功能与路由
 
+- **全站中英 UI 切换**
+  - 顶部导航提供 `中文 / EN` 切换按钮，语言持久化于 `localStorage`（`openrank:lang`）；启动时支持 URL query / hash 中的 `?lang=en` 或 `?lang=zh`（优先级高于本地存储）；同步更新 `document.documentElement.lang` 与 `document.title`；详情页行动建议语言默认跟随全局语言。
 - **首页 `#/`**
   - 标题「OpenRank · 开源项目体检与选型雷达」、大搜索框、数据更新时间/实时抓取时间与覆盖率；
   - 「本周异动雷达」：`上升最快` / `值得关注的新项目` / `风险预警` / `预测上升` 四组卡片（来自 `insights.json`，每条附数据化理由）；
   - 关注项目变化提示：自上次访问以来收藏项目健康分/结论/OpenRank 变化（保存于本机 localStorage）；
+  - **本地用户数据导出 / 导入**：收藏/关注区提供紧凑按钮，可将 favorites、notes、compare 与 action-plan 导出为 JSON，并按「合并 / 覆盖」模式导入；导入会严格校验版本、字段类型、仓库名格式与对比篮上限，拒绝格式异常的 payload；
   - 主列表：健康分徽章、结论、五维迷你进度条、风险/预警计数、小号实时状态徽章（最近活跃/半年未更新/停更 >1 年/已归档）与预测方向徽章、领域/语言筛选、排序（健康分 / OpenRank / 活跃 / 增长）、加载更多；
   - **即时体检任意 GitHub 仓库**入口：输入 `owner/repo` 或 GitHub URL，提交后跳转 `#/repo/<owner>/<repo>`；未收录仓库会在浏览器内直连 GitHub + OpenDigger 实时体检；
   - 勾选最多 3 个项目加入对比篮，底部固定「对比」栏；求体检入口。
@@ -23,7 +26,8 @@
   - 关键指标与证据表（最新 / 近 3 月均值或合计 / 近 3 月环比）；
   - OpenRank / Activity / 月度 Stars 趋势图 + 可展开的最近 12 期完整月度表；
   - **趋势预测 / Forecast**：历史实线 + 预测虚线 + 不确定性区间图表、一句话结论、方法/回测 MAPE/置信度与口径说明；短序列/缺失时显示不可用原因而不虚构数据；
-  - **行动建议 / Action plan**：中英切换、适合谁提示、按优先级排序的规则建议（依据/步骤/链接），可勾选完成并保存在本机 localStorage；
+  - **行动建议 / Action plan**：中英切换（默认跟随全局语言）、适合谁提示、按优先级排序的规则建议（依据/步骤/链接），可勾选完成并保存在本机 localStorage；
+  - **README 健康徽章**（仅目录内仓库）：展示 shields.io endpoint 徽章预览与可一键复制的 Markdown 片段，指向 `https://img.shields.io/endpoint?url=https://lishangye.github.io/OpenRank/badges/<slug>.json` 并跳转到 `#/repo/<owner>/<repo>`；
   - 同类项目推荐（同领域优先，其次同语言），可一键加入对比；
   - 关注按钮、个人笔记、复制 Markdown 报告、下载 `.md` 报告（含实时信号、预测、行动建议与勾选状态）、GitHub / OpenDigger 外链；
   - 每个维度的指标构成、权重与数据口径说明。
@@ -54,6 +58,7 @@
 | `openrank:action-plan` | 详情页行动建议勾选进度（按仓库保存） |
 | `openrank:dev-cache:<login>` | 开发者侧写 GitHub 公开数据缓存（TTL 6 小时，支持限流旧缓存回退） |
 | `openrank:live-repo-cache:<owner>/<repo>` | 浏览器即时体检结果缓存（TTL 6 小时） |
+| `openrank:lang` | 界面语言（`zh` / `en`） |
 
 `sessionStorage`（关闭标签页即清除）：
 

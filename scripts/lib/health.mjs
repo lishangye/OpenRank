@@ -51,31 +51,46 @@ export const DIMENSION_META = {
     labelZh: '活跃度',
     labelEn: 'Activity',
     weight: 0.25,
-    descriptionZh: '近 3 个月 OpenDigger 活跃度水平，以及活跃度与 OpenRank 的环比变化。',
+    descriptionZh:
+      '近 3 个月 OpenDigger 活跃度水平（35%）、活跃度环比（30%）与 OpenRank 环比（35%）。',
+    descriptionEn:
+      'OpenDigger activity level over the last 3 months (35%), activity change (30%), and OpenRank change (35%).',
   },
   community: {
     labelZh: '社区与响应',
     labelEn: 'Community & Responsiveness',
     weight: 0.25,
-    descriptionZh: '参与者规模、Issue 7 天内响应率与 Issue 关闭率，反映社区互动与维护响应。',
+    descriptionZh:
+      '近 3 个月参与者规模（35%）、Issue 7 天内响应率（35%）与 Issue 关闭率（30%）。',
+    descriptionEn:
+      'Participant scale over the last 3 months (35%), 7-day issue response rate (35%), and issue close rate (30%).',
   },
   growth: {
     labelZh: '增长趋势',
     labelEn: 'Growth',
     weight: 0.2,
-    descriptionZh: 'OpenRank 与 Stars 月度增速，以及新增贡献者规模与变化。',
+    descriptionZh:
+      'OpenRank 环比（30%）、Stars 月度增速（25%）、新增贡献者规模（25%）与新增贡献者环比（20%）。',
+    descriptionEn:
+      'OpenRank change (30%), monthly star growth (25%), new contributor scale (25%), and new contributor change (20%).',
   },
   sustainability: {
     labelZh: '可持续性 / 风险',
     labelEn: 'Sustainability & Risk',
     weight: 0.15,
-    descriptionZh: '参与者变化、新增贡献者占比与 Issue 积压改善情况，反映项目维护是否可持续。',
+    descriptionZh:
+      '参与者环比（35%）、新增贡献者占参与者比例（35%）与 Issue 积压改善（30%）。',
+    descriptionEn:
+      'Participant change (35%), new contributor ratio (35%), and issue backlog improvement (30%).',
   },
   influence: {
     labelZh: '影响力',
     labelEn: 'Influence',
     weight: 0.15,
-    descriptionZh: 'OpenRank 与 Attention 近 3 个月水平，以及 GitHub 总 Stars 规模。',
+    descriptionZh:
+      'OpenRank 近 3 个月水平（40%）、GitHub 总 Stars（30%）与 Attention 水平（30%）。',
+    descriptionEn:
+      'OpenRank level over the last 3 months (40%), total GitHub stars (30%), and Attention level (30%).',
   },
 };
 
@@ -412,11 +427,54 @@ export function buildReferenceQuantiles(pools, steps = REFERENCE_QUANTILE_STEPS)
 }
 
 /**
+ * Invert a reference quantile array to a 0..100 percentile score (linear interpolation).
+ * Shared by the browser-direct health check and tests.
+ */
+export function scoreFromQuantiles(value, quantiles) {
+  if (value === null || value === undefined || !Number.isFinite(value)) return null;
+  const q = (Array.isArray(quantiles) ? quantiles : []).filter(
+    (item) => typeof item === 'number' && Number.isFinite(item),
+  );
+  if (q.length === 0) return null;
+  if (q.length === 1) return 50;
+  const last = q.length - 1;
+  if (value <= q[0]) return 0;
+  if (value >= q[last]) return 100;
+  for (let i = 0; i < last; i += 1) {
+    if (value >= q[i] && value <= q[i + 1]) {
+      const span = q[i + 1] - q[i];
+      const t = span <= 0 ? 1 : (value - q[i]) / span;
+      const percentile = ((i + t) / last) * 100;
+      return roundTo(Math.max(0, Math.min(100, percentile)), 2);
+    }
+  }
+  return null;
+}
+
+/** Merge meta.json guardrail overrides with shared defaults. */
+export function resolveGuardrails(meta) {
+  const raw = meta?.healthModel?.liveGuardrails;
+  if (!raw) return LIVE_GUARDRAIL_THRESHOLDS;
+  return {
+    archived: raw.archived ?? LIVE_GUARDRAIL_THRESHOLDS.archived,
+    disabled: raw.disabled ?? LIVE_GUARDRAIL_THRESHOLDS.disabled,
+    inactive365d: raw.inactive365d ?? LIVE_GUARDRAIL_THRESHOLDS.inactive365d,
+    stale180d: raw.stale180d ?? LIVE_GUARDRAIL_THRESHOLDS.stale180d,
+  };
+}
+
+/**
  * Apply explicit live GitHub activity guardrails to a calibrated historical OpenDigger score.
  * Preserves historicalScore transparently and explains any cap or downgrade.
  */
-export function applyLiveGuardrail(historicalScore, live, liveActivity = null) {
+export function applyLiveGuardrail(
+  historicalScore,
+  live,
+  liveActivity = null,
+  thresholds = LIVE_GUARDRAIL_THRESHOLDS,
+) {
   const activity = liveActivity ?? computeLiveActivity(live);
+  const guardrails = { ...LIVE_GUARDRAIL_THRESHOLDS, ...(thresholds ?? {}) };
   if (typeof historicalScore !== 'number' || !Number.isFinite(historicalScore)) {
     return {
       score: null,
@@ -428,8 +486,8 @@ export function applyLiveGuardrail(historicalScore, live, liveActivity = null) {
   const historicalVerdict = scoreToVerdict(historicalScore);
 
   if (live?.archived) {
-    const capScore = LIVE_GUARDRAIL_THRESHOLDS.archived.capScore;
-    const capVerdict = LIVE_GUARDRAIL_THRESHOLDS.archived.capVerdict;
+    const capScore = guardrails.archived.capScore;
+    const capVerdict = guardrails.archived.capVerdict;
     const score = roundTo(Math.min(historicalScore, capScore), 1);
     const verdict = capVerdict;
     const downgraded = score < historicalScore || verdict !== historicalVerdict;
@@ -462,8 +520,8 @@ export function applyLiveGuardrail(historicalScore, live, liveActivity = null) {
   }
 
   if (live?.disabled) {
-    const capScore = LIVE_GUARDRAIL_THRESHOLDS.disabled.capScore;
-    const capVerdict = LIVE_GUARDRAIL_THRESHOLDS.disabled.capVerdict;
+    const capScore = guardrails.disabled.capScore;
+    const capVerdict = guardrails.disabled.capVerdict;
     const score = roundTo(Math.min(historicalScore, capScore), 1);
     const verdict = capVerdict;
     const downgraded = score < historicalScore || verdict !== historicalVerdict;
@@ -495,9 +553,9 @@ export function applyLiveGuardrail(historicalScore, live, liveActivity = null) {
     };
   }
 
-  if (activity.daysSincePush !== null && activity.daysSincePush >= LIVE_STALE_DAYS) {
-    const capScore = LIVE_GUARDRAIL_THRESHOLDS.inactive365d.capScore;
-    const capVerdict = LIVE_GUARDRAIL_THRESHOLDS.inactive365d.capVerdict;
+  if (activity.daysSincePush !== null && activity.daysSincePush >= guardrails.inactive365d.minDays) {
+    const capScore = guardrails.inactive365d.capScore;
+    const capVerdict = guardrails.inactive365d.capVerdict;
     const score = roundTo(Math.min(historicalScore, capScore), 1);
     const verdict = capVerdict;
     const downgraded = score < historicalScore || verdict !== historicalVerdict;
@@ -529,9 +587,9 @@ export function applyLiveGuardrail(historicalScore, live, liveActivity = null) {
     };
   }
 
-  if (activity.daysSincePush !== null && activity.daysSincePush >= LIVE_HALF_YEAR_DAYS) {
-    const capScore = LIVE_GUARDRAIL_THRESHOLDS.stale180d.capScore;
-    const capVerdict = LIVE_GUARDRAIL_THRESHOLDS.stale180d.capVerdict;
+  if (activity.daysSincePush !== null && activity.daysSincePush >= guardrails.stale180d.minDays) {
+    const capScore = guardrails.stale180d.capScore;
+    const capVerdict = guardrails.stale180d.capVerdict;
     const score = roundTo(Math.min(historicalScore, capScore), 1);
     const verdict = scoreToVerdict(score);
     const downgraded = score < historicalScore || verdict !== historicalVerdict;
@@ -624,7 +682,6 @@ export function computeFeatures(repo) {
     stats[field] = windowStats(metrics, field, WINDOW_MONTHS);
   }
 
-  const recentRows = metrics.slice(-WINDOW_MONTHS);
   const issuesNew = sumWindow(metrics, 'issuesNew', WINDOW_MONTHS);
   const issuesClosed = sumWindow(metrics, 'issuesClosed', WINDOW_MONTHS);
   const closeRatio =
@@ -731,7 +788,7 @@ export function confidenceFor(dataCoverage, seriesMonths) {
   return 'low';
 }
 
-function buildDimensionScores(features, pools) {
+export function buildDimensionScores(features, pools) {
   const dimensions = {};
   for (const dimension of DIMENSION_KEYS) {
     const components = COMPONENT_DEFINITIONS[dimension];
@@ -757,7 +814,7 @@ function buildDimensionScores(features, pools) {
   return dimensions;
 }
 
-function buildRiskFlags(repo, features, healthDraft, { latestPeriod }) {
+export function buildRiskFlags(repo, features, healthDraft, { latestPeriod }) {
   const flags = [];
   const add = (id, severity, labelZh, labelEn, evidence) => {
     flags.push({ id, severity, label_zh: labelZh, label_en: labelEn, evidence });

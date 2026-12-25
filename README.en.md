@@ -16,6 +16,9 @@ OpenRank is a 100% static frontend that turns OpenDigger metrics and GitHub meta
 - **Live GitHub signals**: latest push, release, archived/disabled state, open issues, license, topics, and live risk flags, shown separately from OpenDigger monthly metrics and excluded from the health score.
 - **6-month forecast**: damped log-linear trend over up to 12 months of OpenRank, with direction, backtest MAPE, confidence, and uncertainty band; anchored to the latest sampled month, not today, and never fabricated when data is missing.
 - **Action plans**: bilingual Evidence → Prescription → Track suggestions with evidence, steps, links, local checklist tracking, and Markdown export.
+- **ZH / EN UI toggle**: switch languages from the top navigation (`中文 / EN`); the choice persists in `localStorage` (`openrank:lang`) and `?lang=en` / `?lang=zh` URL parameters are honored on startup. Navigation, search/filters, radar cards, guardrail notices, and forecast lag notices are localized.
+- **README health badge**: catalog repository detail pages show a shields.io health badge preview and a copyable Markdown snippet backed by `public/badges/<slug>.json`.
+- **Local data export / import**: export favorites, notes, compare basket, and action-plan progress as JSON from the home favorites area, then import with strict validation in merge or overwrite mode.
 - **Developer profile** `#/dev`: public GitHub profile → six-dimension profile, role/task narrative, and project matching entirely in the browser, with `#/dev/<username>` sharing and Markdown export.
 - **Request a checkup**: recommend a repository via the [issue template](.github/ISSUE_TEMPLATE/repo_request.md); this is a static site with no backend.
 
@@ -27,7 +30,7 @@ npm run dev     # http://localhost:5173
 npm run build   # outputs the static site to dist/
 ```
 
-Requires Node.js 22+. `npm run typecheck`, `npm test`, and `npm run preview` are available; `npm run sync` refreshes GitHub/OpenDigger data into `public/data/`, and `npm run summarize -- --limit 10` optionally generates LLM reviews (falls back to rule-based text without secrets).
+Requires Node.js 22+. `npm run typecheck`, `npm run lint`, `npm test`, and `npm run preview` are available; `npm run sync` refreshes GitHub/OpenDigger data into `public/data/`, and `npm run summarize -- --limit 10` optionally generates LLM reviews (falls back to rule-based text without secrets).
 
 ## Documentation
 

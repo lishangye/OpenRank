@@ -1,0 +1,371 @@
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { App } from '../src/App';
+import {
+  DIMENSION_DESCRIPTIONS,
+  DIMENSION_LABELS,
+  DIMENSION_ORDER,
+  DIMENSION_WEIGHTS,
+  HEALTH_MODEL_VERSION,
+  applyLiveGuardrail,
+  calibrateRawScore,
+  scoreFromQuantiles,
+  windowStats,
+} from '../src/lib/health';
+import {
+  applyLiveGuardrail as liveRepoApplyLiveGuardrail,
+  calibrateRawScore as liveRepoCalibrateRawScore,
+  computeLiveActivity as liveRepoComputeLiveActivity,
+  forecastOpenrank,
+  scoreFromQuantiles as liveRepoScoreFromQuantiles,
+} from '../src/lib/liveRepo';
+import {
+  detectInitialLang,
+  LANG_STORAGE_KEY,
+  useI18n,
+} from '../src/lib/i18n';
+import { dictionary, en, isLang, translate, zh, type TranslationKey } from '../src/lib/i18nDict';
+import {
+  COMPONENT_DEFINITIONS,
+  DIMENSION_KEYS,
+  DIMENSION_META,
+  HEALTH_MODEL_VERSION as SERVER_HEALTH_MODEL_VERSION,
+  OVERALL_WEIGHTS,
+  VERDICT_META,
+  applyLiveGuardrail as serverApplyLiveGuardrail,
+  calibrateRawScore as serverCalibrateRawScore,
+  scoreFromQuantiles as serverScoreFromQuantiles,
+  windowStats as serverWindowStats,
+} from '../scripts/lib/health.mjs';
+import { forecastOpenrank as serverForecastOpenrank } from '../scripts/lib/forecast.mjs';
+import { computeLiveActivity as serverComputeLiveActivity } from '../scripts/lib/live.mjs';
+import {
+  BADGE_COLORS,
+  BADGE_LABEL,
+  badgeColorFor,
+  badgeEndpointUrl,
+  badgeMarkdown,
+  badgeRepoUrl,
+  buildHealthBadge,
+} from '../scripts/lib/badges.mjs';
+import { repoShardSlug } from '../scripts/lib/shard.mjs';
+import {
+  USER_DATA_VERSION,
+  exportUserData,
+  importUserData,
+  parseUserDataImport,
+  serializeUserData,
+  validateUserDataPayload,
+} from '../src/hooks/useLocalUserData';
+import type { RepoMetric } from '../src/types';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function metric(period: string, openrank: number): RepoMetric {
+  return {
+    period,
+    openrank,
+    stars: 10,
+    activity: 30,
+    attention: 20,
+    participants: 8,
+    issueResponse7d: 0.8,
+    issuesNew: 8,
+    issuesClosed: 6,
+    changeRequests: 4,
+    newContributors: 2,
+  };
+}
+
+function memoryStorage() {
+  const map = new Map<string, string>();
+  return {
+    map,
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      map.set(key, value);
+    },
+  };
+}
+
+test('shared health/live/forecast modules are the single source of truth for the frontend', () => {
+  assert.equal(HEALTH_MODEL_VERSION, SERVER_HEALTH_MODEL_VERSION);
+  assert.deepEqual(DIMENSION_ORDER, DIMENSION_KEYS);
+  assert.equal(DIMENSION_WEIGHTS, OVERALL_WEIGHTS);
+  assert.equal(calibrateRawScore, serverCalibrateRawScore);
+  assert.equal(applyLiveGuardrail, serverApplyLiveGuardrail);
+  assert.equal(scoreFromQuantiles, serverScoreFromQuantiles);
+  assert.equal(liveRepoCalibrateRawScore, serverCalibrateRawScore);
+  assert.equal(liveRepoApplyLiveGuardrail, serverApplyLiveGuardrail);
+  assert.equal(liveRepoScoreFromQuantiles, serverScoreFromQuantiles);
+  assert.equal(liveRepoComputeLiveActivity, serverComputeLiveActivity);
+
+  for (const key of DIMENSION_KEYS) {
+    assert.equal(DIMENSION_LABELS[key], DIMENSION_META[key].labelZh);
+    assert.equal(DIMENSION_DESCRIPTIONS[key], DIMENSION_META[key].descriptionZh);
+    assert.equal(DIMENSION_WEIGHTS[key], DIMENSION_META[key].weight);
+    const weightSum = COMPONENT_DEFINITIONS[key].reduce((sum, item) => sum + item.weight, 0);
+    assert.ok(Math.abs(weightSum - 1) < 1e-9);
+  }
+  assert.equal(Object.keys(VERDICT_META).length, 5);
+
+  const metrics = Array.from({ length: 12 }, (_, i) =>
+    metric(`2024-${String(i + 1).padStart(2, '0')}`, 20 + i * 3 + (i % 2)),
+  );
+  const clientWindow = windowStats(metrics, 'openrank');
+  const serverWindow = serverWindowStats(metrics, 'openrank');
+  assert.equal(clientWindow?.recentAvg, serverWindow?.recentAvg);
+  assert.equal(clientWindow?.priorAvg, serverWindow?.priorAvg);
+  assert.equal(clientWindow?.changePct, serverWindow?.changePct);
+
+  const clientForecast = forecastOpenrank(metrics);
+  const serverForecast = serverForecastOpenrank(metrics);
+  assert.deepEqual(clientForecast, serverForecast);
+
+  const live = {
+    fetchedAt: '2026-12-25T00:00:00.000Z',
+    pushedAt: '2026-05-01T00:00:00.000Z',
+    updatedAt: null,
+    createdAt: null,
+    archived: false,
+    disabled: false,
+    forks: 10,
+    openIssues: 5,
+    defaultBranch: 'main',
+    license: 'MIT',
+    topics: [],
+    homepage: null,
+    releaseStatus: 'ok' as const,
+    latestRelease: { tag: 'v1.0.0', publishedAt: '2026-11-25T00:00:00.000Z', url: null },
+    flags: [],
+  };
+  assert.deepEqual(
+    liveRepoComputeLiveActivity(live),
+    serverComputeLiveActivity(live),
+  );
+  assert.deepEqual(
+    liveRepoApplyLiveGuardrail(74.5, live, null),
+    serverApplyLiveGuardrail(74.5, live, null),
+  );
+});
+
+test('i18n dictionary keys are 100% aligned between zh and en', () => {
+  const zhKeys = Object.keys(zh).sort();
+  const enKeys = Object.keys(en).sort();
+  assert.deepEqual(zhKeys, enKeys);
+  assert.equal(zhKeys.length, enKeys.length);
+  assert.deepEqual(Object.keys(dictionary.zh).sort(), Object.keys(dictionary.en).sort());
+  assert.ok(zhKeys.length >= 100);
+  for (const key of zhKeys as TranslationKey[]) {
+    assert.ok(zh[key].trim().length > 0, `empty zh value for ${key}`);
+    assert.ok(en[key].trim().length > 0, `empty en value for ${key}`);
+  }
+  assert.equal(isLang('zh'), true);
+  assert.equal(isLang('en'), true);
+  assert.equal(isLang('fr'), false);
+  assert.equal(translate('en', 'home.results.count', { count: 12 }), '12 result(s)');
+  assert.equal(translate('zh', 'home.results.count', { count: 12 }), '共 12 个结果');
+  assert.equal(translate('zh', 'missing.key' as TranslationKey), 'missing.key');
+});
+
+test('i18n startup reads URL query/hash ?lang= then localStorage and renders English UI', () => {
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  const storage = memoryStorage();
+  const stub: {
+    location: { hash: string; search: string; href: string; origin: string; pathname: string };
+    localStorage: ReturnType<typeof memoryStorage>;
+    sessionStorage: ReturnType<typeof memoryStorage>;
+    scrollTo: () => void;
+    addEventListener: () => void;
+    removeEventListener: () => void;
+  } = {
+    location: { hash: '#/', search: '', href: 'http://localhost/', origin: 'http://localhost', pathname: '/' },
+    localStorage: storage,
+    sessionStorage: memoryStorage(),
+    scrollTo: () => undefined,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  };
+  (globalThis as { window?: unknown }).window = stub;
+  try {
+    assert.equal(detectInitialLang(), 'zh');
+    stub.location.search = '?lang=en';
+    assert.equal(detectInitialLang(), 'en');
+    stub.location.search = '';
+    stub.location.hash = '#/compare?repos=a/b,c/d&lang=zh';
+    assert.equal(detectInitialLang(), 'zh');
+    stub.location.hash = '#/';
+    storage.setItem(LANG_STORAGE_KEY, 'en');
+    assert.equal(detectInitialLang(), 'en');
+    stub.location.search = '?lang=zh';
+    assert.equal(detectInitialLang(), 'zh');
+
+    stub.location.search = '?lang=en';
+    const markup = renderToStaticMarkup(createElement(App));
+    assert.match(markup, /Loading static catalog index/);
+    assert.match(markup, /lang-switch/);
+    assert.match(markup, />EN</);
+    assert.match(markup, />中文</);
+    assert.doesNotMatch(markup, /正在加载静态目录索引/);
+  } finally {
+    (globalThis as { window?: unknown }).window = originalWindow;
+  }
+  assert.equal(typeof useI18n, 'function');
+});
+
+test('shields.io health badge schema and color mapping match the contract', () => {
+  const expected: Record<string, string> = {
+    excellent: 'brightgreen',
+    good: 'green',
+    fair: 'yellow',
+    caution: 'orange',
+    insufficient: 'lightgrey',
+  };
+  assert.deepEqual(BADGE_COLORS, expected);
+  assert.equal(BADGE_LABEL, 'OpenRank Health');
+  for (const [verdict, color] of Object.entries(expected)) {
+    assert.equal(badgeColorFor(verdict), color);
+    assert.equal(badgeColorFor(verdict, { archived: true, disabled: false }), 'red');
+    assert.equal(badgeColorFor(verdict, { archived: false, disabled: true }), 'red');
+  }
+  assert.deepEqual(
+    buildHealthBadge({ health: { score: 82.46, verdict: 'excellent' }, live: { archived: false, disabled: false } }),
+    {
+      schemaVersion: 1,
+      label: 'OpenRank Health',
+      message: '82.5 · Excellent',
+      color: 'brightgreen',
+    },
+  );
+  assert.deepEqual(
+    buildHealthBadge({ health: { score: 39, verdict: 'caution' }, live: { archived: true, disabled: false } }),
+    { schemaVersion: 1, label: 'OpenRank Health', message: '39.0 · Caution', color: 'red' },
+  );
+  assert.deepEqual(
+    buildHealthBadge({ health: { score: null, verdict: 'insufficient' }, live: null }),
+    { schemaVersion: 1, label: 'OpenRank Health', message: 'N/A · Insufficient', color: 'lightgrey' },
+  );
+  assert.equal(
+    badgeEndpointUrl('astral-sh/uv'),
+    'https://img.shields.io/endpoint?url=https://lishangye.github.io/OpenRank/badges/astral-sh__uv.json',
+  );
+  assert.equal(badgeRepoUrl('astral-sh/uv'), 'https://lishangye.github.io/OpenRank/#/repo/astral-sh/uv');
+  assert.match(
+    badgeMarkdown('astral-sh/uv'),
+    /^\[!\[OpenRank Health\]\(https:\/\/img\.shields\.io\/endpoint\?url=https:\/\/lishangye\.github\.io\/OpenRank\/badges\/astral-sh__uv\.json\)\]\(https:\/\/lishangye\.github\.io\/OpenRank\/#\/repo\/astral-sh\/uv\)$/,
+  );
+});
+
+test('generated public/badges has one valid shields.io endpoint JSON per catalog repo', () => {
+  const index = JSON.parse(readFileSync(path.join(ROOT, 'public/data/index.json'), 'utf8')) as {
+    repos: Array<{ full_name: string }>;
+  };
+  const badgesDir = path.join(ROOT, 'public/badges');
+  assert.equal(existsSync(badgesDir), true);
+  const files = readdirSync(badgesDir).filter((name) => name.endsWith('.json'));
+  assert.equal(files.length, 263);
+  assert.equal(index.repos.length, 263);
+  const allowedColors = new Set(Object.values(BADGE_COLORS).concat('red'));
+  const expectedNames = new Set(index.repos.map((repo) => `${repoShardSlug(repo.full_name)}.json`));
+  for (const file of files) {
+    assert.ok(expectedNames.has(file), `unexpected badge file ${file}`);
+    const badge = JSON.parse(readFileSync(path.join(badgesDir, file), 'utf8')) as Record<string, unknown>;
+    assert.deepEqual(Object.keys(badge).sort(), ['color', 'label', 'message', 'schemaVersion']);
+    assert.equal(badge.schemaVersion, 1);
+    assert.equal(badge.label, 'OpenRank Health');
+    assert.equal(typeof badge.message, 'string');
+    assert.match(badge.message as string, /^(.+ · (Excellent|Good|Fair|Caution|Insufficient))$/);
+    assert.ok(allowedColors.has(badge.color as string), `invalid color ${String(badge.color)}`);
+  }
+  const sample = JSON.parse(readFileSync(path.join(badgesDir, 'astral-sh__uv.json'), 'utf8')) as {
+    message: string;
+    color: string;
+  };
+  assert.match(sample.message, / · /);
+  assert.equal(typeof sample.color, 'string');
+});
+
+test('local user data export/import validates payloads and supports merge and overwrite modes', () => {
+  const storage = memoryStorage();
+  storage.setItem('openrank:favorites', JSON.stringify(['alpha/one', 'beta/two']));
+  storage.setItem('openrank:notes', JSON.stringify({ 'alpha/one': 'keep an eye on releases' }));
+  storage.setItem('openrank:compare', JSON.stringify(['alpha/one', 'beta/two']));
+  storage.setItem('openrank:action-plan', JSON.stringify({ 'alpha/one': ['risk-1'] }));
+
+  const exported = exportUserData(storage);
+  assert.equal(exported.version, USER_DATA_VERSION);
+  assert.deepEqual(exported.favorites, ['alpha/one', 'beta/two']);
+  assert.deepEqual(exported.notes, { 'alpha/one': 'keep an eye on releases' });
+  assert.deepEqual(exported.compare, ['alpha/one', 'beta/two']);
+  assert.deepEqual(exported.actionPlan, { 'alpha/one': ['risk-1'] });
+  const serialized = serializeUserData(storage);
+  assert.equal(JSON.parse(serialized).version, 1);
+
+  const incoming = {
+    version: 1,
+    exportedAt: '2026-12-25T00:00:00.000Z',
+    favorites: ['beta/two', 'gamma/three'],
+    notes: { 'gamma/three': 'imported note' },
+    compare: ['gamma/three'],
+    actionPlan: { 'alpha/one': ['risk-2'], 'gamma/three': ['growth-1'] },
+  };
+  const merged = importUserData(incoming, 'merge', storage);
+  assert.equal(merged.ok, true);
+  assert.deepEqual(exportUserData(storage).favorites, ['alpha/one', 'beta/two', 'gamma/three']);
+  assert.deepEqual(exportUserData(storage).compare, ['alpha/one', 'beta/two', 'gamma/three']);
+  assert.deepEqual(exportUserData(storage).notes, {
+    'alpha/one': 'keep an eye on releases',
+    'gamma/three': 'imported note',
+  });
+  assert.deepEqual(exportUserData(storage).actionPlan, {
+    'alpha/one': ['risk-1', 'risk-2'],
+    'gamma/three': ['growth-1'],
+  });
+
+  const overwritten = importUserData(
+    JSON.stringify({ ...incoming, favorites: ['only/one'], compare: ['only/one'] }),
+    'overwrite',
+    storage,
+  );
+  assert.equal(overwritten.ok, true);
+  assert.deepEqual(exportUserData(storage).favorites, ['only/one']);
+  assert.deepEqual(exportUserData(storage).notes, { 'gamma/three': 'imported note' });
+  assert.deepEqual(exportUserData(storage).actionPlan, {
+    'alpha/one': ['risk-2'],
+    'gamma/three': ['growth-1'],
+  });
+
+  const invalidJson = parseUserDataImport('{not json');
+  assert.equal(invalidJson.ok, false);
+  assert.equal(!invalidJson.ok && invalidJson.errorKey, 'userData.invalidJson');
+
+  const badPayloads: unknown[] = [
+    null,
+    [],
+    { version: 2, favorites: [], notes: {}, compare: [], actionPlan: {} },
+    { version: 1, favorites: 'alpha/one', notes: {}, compare: [], actionPlan: {} },
+    { version: 1, favorites: ['not a repo'], notes: {}, compare: [], actionPlan: {} },
+    { version: 1, favorites: ['../evil'], notes: {}, compare: [], actionPlan: {} },
+    { version: 1, favorites: [], notes: { 'alpha/one': 123 }, compare: [], actionPlan: {} },
+    { version: 1, favorites: [], notes: {}, compare: ['a/b', 'c/d', 'e/f', 'g/h'], actionPlan: {} },
+    { version: 1, favorites: [], notes: {}, compare: [], actionPlan: { 'alpha/one': 'x' } },
+    { version: 1, favorites: [], notes: {}, compare: [], actionPlan: { bad: ['x'] } },
+  ];
+  for (const payload of badPayloads) {
+    const result = validateUserDataPayload(payload);
+    assert.equal(result.ok, false, `should reject ${JSON.stringify(payload)}`);
+  }
+  const before = exportUserData(storage);
+  const rejected = importUserData('{"version":1,"favorites":["bad"]}', 'overwrite', storage);
+  assert.equal(rejected.ok, false);
+  const after = exportUserData(storage);
+  assert.deepEqual(
+    { favorites: after.favorites, notes: after.notes, compare: after.compare, actionPlan: after.actionPlan },
+    { favorites: before.favorites, notes: before.notes, compare: before.compare, actionPlan: before.actionPlan },
+  );
+});

@@ -1,7 +1,9 @@
+// Award annotation wording: OpenSODA 2025 (localized copy lives in i18nDict).
 import { useEffect, useMemo, useState } from 'react';
 import { CompareBar } from './components/CompareBar';
 import { useCompare, useFavorites, useNotes } from './hooks/useLocalUserData';
 import { loadIndex } from './lib/data';
+import { I18nProvider, useI18n } from './lib/i18n';
 import { OPEN_SODA_AWARD_URL, OPEN_SODA_TEAM_URL, REPO_REQUEST_URL } from './lib/links';
 import { compareHash } from './lib/routes';
 import { parseHashRoute, type Route } from './lib/routes';
@@ -12,6 +14,15 @@ import { HomeView } from './views/HomeView';
 import { DevView } from './views/DevView';
 
 export function App() {
+  return (
+    <I18nProvider>
+      <AppShell />
+    </I18nProvider>
+  );
+}
+
+function AppShell() {
+  const { lang, setLang, t } = useI18n();
   const [route, setRoute] = useState<Route>(() => parseHashRoute(window.location.hash));
   const [repos, setRepos] = useState<IndexRepo[] | null>(null);
   const [meta, setMeta] = useState<DatasetMeta | null>(null);
@@ -46,11 +57,11 @@ export function App() {
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return;
-        setError(err instanceof Error ? err.message : '数据加载失败');
+        setError(err instanceof Error ? err.message : t('app.error'));
         setLoading(false);
       });
     return () => controller.abort();
-  }, [reloadKey]);
+  }, [reloadKey, t]);
 
   const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
   const repoMap = useMemo(() => {
@@ -60,18 +71,19 @@ export function App() {
   }, [repos]);
 
   useEffect(() => {
+    if (typeof document === 'undefined') return;
     if (route.name === 'repo') {
-      document.title = `${route.owner}/${route.repo} · 体检报告 · OpenRank`;
+      document.title = t('title.repo', { repo: `${route.owner}/${route.repo}` });
     } else if (route.name === 'compare') {
-      document.title = '项目对比 · OpenRank 体检雷达';
+      document.title = t('title.compare');
     } else if (route.name === 'dev') {
       document.title = route.username
-        ? `@${route.username} · 开发者侧写 · OpenRank`
-        : '开发者侧写 · GitHub 账号画像与项目匹配 · OpenRank';
+        ? t('title.devUser', { user: route.username })
+        : t('title.dev');
     } else {
-      document.title = 'OpenRank · 开源项目体检与选型雷达';
+      document.title = t('title.home');
     }
-  }, [route]);
+  }, [route, lang, t]);
 
   const selectedRepo =
     route.name === 'repo' ? repoMap.get(`${route.owner}/${route.repo}`.toLowerCase()) : undefined;
@@ -104,7 +116,7 @@ export function App() {
   } else if (loading) {
     content = (
       <div className="state state-loading" aria-live="polite">
-        <p>正在加载静态目录索引…</p>
+        <p>{t('app.loading')}</p>
       </div>
     );
   } else if (error) {
@@ -112,7 +124,7 @@ export function App() {
       <div className="state state-error" role="alert">
         <p>{error}</p>
         <button type="button" className="btn" onClick={() => setReloadKey((key) => key + 1)}>
-          重试
+          {t('app.retry')}
         </button>
       </div>
     );
@@ -149,17 +161,38 @@ export function App() {
             <span className="brand-mark" aria-hidden="true">
               ✚
             </span>
-            <span>OpenRank 体检雷达</span>
+            <span>{t('app.brand')}</span>
           </a>
-          <nav className="site-nav" aria-label="主导航">
-            <a href="#/">首页</a>
-            <a href="#/dev">开发者侧写</a>
-            <a href={compare.length >= 2 ? compareHash(compare) : '#/compare'}>对比</a>
+          <nav className="site-nav" aria-label={t('app.nav.aria')}>
+            <a href="#/">{t('app.nav.home')}</a>
+            <a href="#/dev">{t('app.nav.dev')}</a>
+            <a href={compare.length >= 2 ? compareHash(compare) : '#/compare'}>
+              {t('app.nav.compare')}
+            </a>
             <a href={REPO_REQUEST_URL} target="_blank" rel="noopener noreferrer">
-              求体检
+              {t('app.nav.request')}
             </a>
           </nav>
-          <span className="header-note">开源项目体检 · 选型对比 · 异动雷达</span>
+          <div className="lang-switch" role="group" aria-label={t('lang.label')}>
+            <button
+              type="button"
+              className={`lang-btn ${lang === 'zh' ? 'is-active' : ''}`}
+              aria-pressed={lang === 'zh'}
+              onClick={() => setLang('zh')}
+            >
+              {t('lang.zh')}
+            </button>
+            <span aria-hidden="true">/</span>
+            <button
+              type="button"
+              className={`lang-btn ${lang === 'en' ? 'is-active' : ''}`}
+              aria-pressed={lang === 'en'}
+              onClick={() => setLang('en')}
+            >
+              {t('lang.en')}
+            </button>
+          </div>
+          <span className="header-note">{t('app.header.note')}</span>
         </div>
       </header>
 
@@ -172,23 +205,23 @@ export function App() {
       <footer className="site-footer">
         <div className="site-footer-inner">
           <span className="site-footer-award">
-            🏆 2025 “OpenRank杯”开源数字生态分析与应用创新赛（OpenSODA 2025）三等奖 ·{' '}
+            {t('app.footer.award')}{' '}
             <a href={OPEN_SODA_AWARD_URL} target="_blank" rel="noopener noreferrer">
-              官方赛事页 ↗
+              {t('app.footer.awardLink')}
             </a>{' '}
             ·{' '}
             <a href={OPEN_SODA_TEAM_URL} target="_blank" rel="noopener noreferrer">
-              团队仓库 ↗
+              {t('app.footer.teamLink')}
             </a>
           </span>
           <span>
-            数据来源：GitHub API · OpenDigger · 旧版 rankopen.sql 基线 ·{' '}
-            <a href="#/dev">开发者侧写 / 项目匹配</a> ·{' '}
+            {t('app.footer.sources')}{' '}
+            <a href="#/dev">{t('app.footer.devLink')}</a> ·{' '}
             <a href={REPO_REQUEST_URL} target="_blank" rel="noopener noreferrer">
-              求体检 / 推荐仓库
+              {t('app.footer.requestLink')}
             </a>
           </span>
-          <span>健康分与开发者画像仅供参考 · 收藏、对比与笔记仅存本机浏览器</span>
+          <span>{t('app.footer.privacy')}</span>
         </div>
       </footer>
     </div>

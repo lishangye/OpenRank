@@ -6,14 +6,18 @@ import {
   saveActionPlan,
   toggleActionPlanItem,
   type ActionPlanState,
+  type StorageLike,
 } from '../lib/recommendations';
 import type { WatchSnapshot, WatchSnapshotEntry } from '../lib/watchlist';
 import type { VerdictKey } from '../types';
 
-const FAVORITES_KEY = 'openrank:favorites';
-const NOTES_KEY = 'openrank:notes';
-const COMPARE_KEY = 'openrank:compare';
-const SNAPSHOT_KEY = 'openrank:favorites-snapshot';
+export const FAVORITES_KEY = 'openrank:favorites';
+export const NOTES_KEY = 'openrank:notes';
+export const COMPARE_KEY = 'openrank:compare';
+export const SNAPSHOT_KEY = 'openrank:favorites-snapshot';
+export const USER_DATA_VERSION = 1;
+export const USER_DATA_EVENT = 'openrank:user-data-changed';
+const MAX_COMPARE_ITEMS = 3;
 
 function readStringArray(key: string): string[] {
   try {
@@ -46,8 +50,15 @@ export function useFavorites() {
     function onStorage(event: StorageEvent) {
       if (event.key === FAVORITES_KEY) setFavorites(readFavorites());
     }
+    function onUserData() {
+      setFavorites(readFavorites());
+    }
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener(USER_DATA_EVENT, onUserData);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(USER_DATA_EVENT, onUserData);
+    };
   }, []);
 
   const toggleFavorite = useCallback((fullName: string) => {
@@ -75,8 +86,15 @@ export function useActionPlan() {
     function onStorage(event: StorageEvent) {
       if (event.key === ACTION_PLAN_KEY) setActionPlan(readActionPlan());
     }
+    function onUserData() {
+      setActionPlan(readActionPlan());
+    }
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener(USER_DATA_EVENT, onUserData);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(USER_DATA_EVENT, onUserData);
+    };
   }, []);
 
   const toggleAction = useCallback((fullName: string, itemId: string) => {
@@ -101,8 +119,15 @@ export function useCompare() {
     function onStorage(event: StorageEvent) {
       if (event.key === COMPARE_KEY) setCompare(readCompare());
     }
+    function onUserData() {
+      setCompare(readCompare());
+    }
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener(USER_DATA_EVENT, onUserData);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(USER_DATA_EVENT, onUserData);
+    };
   }, []);
 
   const toggleCompare = useCallback(
@@ -156,8 +181,15 @@ export function useNotes() {
     function onStorage(event: StorageEvent) {
       if (event.key === NOTES_KEY) setNotes(readNotes());
     }
+    function onUserData() {
+      setNotes(readNotes());
+    }
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    window.addEventListener(USER_DATA_EVENT, onUserData);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(USER_DATA_EVENT, onUserData);
+    };
   }, []);
 
   const setNote = useCallback((fullName: string, text: string) => {
@@ -210,4 +242,343 @@ export function writeWatchSnapshot(snapshot: WatchSnapshot): void {
   } catch {
     // localStorage 不可用时忽略
   }
+}
+
+
+// ---------------------------------------------------------------------------
+// Portable local user data export / import (favorites, notes, compare, action plan)
+// ---------------------------------------------------------------------------
+
+export interface UserDataExport {
+  version: typeof USER_DATA_VERSION;
+  exportedAt: string;
+  favorites: string[];
+  notes: Record<string, string>;
+  compare: string[];
+  actionPlan: ActionPlanState;
+}
+
+export type UserDataImportMode = 'merge' | 'overwrite';
+
+export interface UserDataValidationOk {
+  ok: true;
+  data: UserDataExport;
+}
+
+export interface UserDataValidationError {
+  ok: false;
+  error: string;
+  errorKey:
+    | 'userData.invalidPayload'
+    | 'userData.invalidField'
+    | 'userData.invalidRepo'
+    | 'userData.tooManyCompare'
+    | 'userData.invalidJson';
+  field?: string;
+}
+
+export type UserDataValidationResult = UserDataValidationOk | UserDataValidationError;
+
+const REPO_NAME_PATTERN = /^[^/\s]+\/[^/\s]+$/;
+
+function isValidRepoName(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (trimmed !== value || !REPO_NAME_PATTERN.test(value)) return false;
+  const [owner, repo] = value.split('/');
+  return Boolean(owner && repo && owner !== '.' && owner !== '..' && repo !== '.' && repo !== '..');
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function validateRepoList(value: unknown, field: string): string[] | UserDataValidationError {
+  if (!Array.isArray(value)) {
+    return { ok: false, error: `${field} must be an array`, errorKey: 'userData.invalidField', field };
+  }
+  const seen = new Set<string>();
+  const list: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') {
+      return { ok: false, error: `${field} entries must be strings`, errorKey: 'userData.invalidField', field };
+    }
+    if (!isValidRepoName(item)) {
+      return {
+        ok: false,
+        error: `Invalid repository name in ${field}: ${item}`,
+        errorKey: 'userData.invalidRepo',
+        field,
+      };
+    }
+    if (!seen.has(item)) {
+      seen.add(item);
+      list.push(item);
+    }
+  }
+  return list;
+}
+
+/** Strictly validate an imported user-data payload. Rejects malformed shapes and unsafe repo names. */
+export function validateUserDataPayload(input: unknown): UserDataValidationResult {
+  if (!isPlainObject(input)) {
+    return { ok: false, error: 'Payload must be a JSON object', errorKey: 'userData.invalidPayload' };
+  }
+  if (input.version !== USER_DATA_VERSION) {
+    return {
+      ok: false,
+      error: `Unsupported user data version: ${String(input.version)}`,
+      errorKey: 'userData.invalidField',
+      field: 'version',
+    };
+  }
+  if (input.exportedAt !== undefined && typeof input.exportedAt !== 'string') {
+    return {
+      ok: false,
+      error: 'exportedAt must be a string',
+      errorKey: 'userData.invalidField',
+      field: 'exportedAt',
+    };
+  }
+  const favoritesResult = validateRepoList(input.favorites, 'favorites');
+  if (!Array.isArray(favoritesResult)) return favoritesResult;
+  const compareResult = validateRepoList(input.compare, 'compare');
+  if (!Array.isArray(compareResult)) return compareResult;
+  if (compareResult.length > MAX_COMPARE_ITEMS) {
+    return {
+      ok: false,
+      error: `compare can contain at most ${MAX_COMPARE_ITEMS} repositories`,
+      errorKey: 'userData.tooManyCompare',
+      field: 'compare',
+    };
+  }
+  if (!isPlainObject(input.notes)) {
+    return {
+      ok: false,
+      error: 'notes must be an object',
+      errorKey: 'userData.invalidField',
+      field: 'notes',
+    };
+  }
+  const notes: Record<string, string> = {};
+  for (const [key, value] of Object.entries(input.notes)) {
+    if (!isValidRepoName(key)) {
+      return {
+        ok: false,
+        error: `Invalid repository name in notes: ${key}`,
+        errorKey: 'userData.invalidRepo',
+        field: 'notes',
+      };
+    }
+    if (typeof value !== 'string') {
+      return {
+        ok: false,
+        error: `notes.${key} must be a string`,
+        errorKey: 'userData.invalidField',
+        field: 'notes',
+      };
+    }
+    if (value.length > 10000) {
+      return {
+        ok: false,
+        error: `notes.${key} is too long`,
+        errorKey: 'userData.invalidField',
+        field: 'notes',
+      };
+    }
+    if (value.length > 0) notes[key] = value;
+  }
+  if (!isPlainObject(input.actionPlan)) {
+    return {
+      ok: false,
+      error: 'actionPlan must be an object',
+      errorKey: 'userData.invalidField',
+      field: 'actionPlan',
+    };
+  }
+  const actionPlan: ActionPlanState = {};
+  for (const [key, value] of Object.entries(input.actionPlan)) {
+    if (!isValidRepoName(key)) {
+      return {
+        ok: false,
+        error: `Invalid repository name in actionPlan: ${key}`,
+        errorKey: 'userData.invalidRepo',
+        field: 'actionPlan',
+      };
+    }
+    if (!Array.isArray(value) || value.some((item) => typeof item !== 'string' || !item.trim())) {
+      return {
+        ok: false,
+        error: `actionPlan.${key} must be an array of non-empty strings`,
+        errorKey: 'userData.invalidField',
+        field: 'actionPlan',
+      };
+    }
+    const ids = Array.from(new Set(value as string[]));
+    if (ids.length > 0) actionPlan[key.toLowerCase()] = ids;
+  }
+  return {
+    ok: true,
+    data: {
+      version: USER_DATA_VERSION,
+      exportedAt: typeof input.exportedAt === 'string' ? input.exportedAt : new Date().toISOString(),
+      favorites: favoritesResult,
+      notes,
+      compare: compareResult,
+      actionPlan,
+    },
+  };
+}
+
+function currentStorage(): StorageLike | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function readStringArrayFrom(storage: StorageLike | null, key: string): string[] {
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(key);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === 'string');
+  } catch {
+    return [];
+  }
+}
+
+function readNotesFrom(storage: StorageLike | null): Record<string, string> {
+  if (!storage) return {};
+  try {
+    const raw = storage.getItem(NOTES_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainObject(parsed)) return {};
+    const result: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === 'string') result[key] = value;
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+/** Collect current local user data into a portable JSON object. */
+export function exportUserData(storage: StorageLike | null = currentStorage()): UserDataExport {
+  const actionPlan = loadActionPlan(storage);
+  return {
+    version: USER_DATA_VERSION,
+    exportedAt: new Date().toISOString(),
+    favorites: readStringArrayFrom(storage, FAVORITES_KEY),
+    notes: readNotesFrom(storage),
+    compare: readStringArrayFrom(storage, COMPARE_KEY),
+    actionPlan,
+  };
+}
+
+export function serializeUserData(storage: StorageLike | null = currentStorage()): string {
+  return `${JSON.stringify(exportUserData(storage), null, 2)}\n`;
+}
+
+/** Parse and validate raw JSON text for import. */
+export function parseUserDataImport(raw: string): UserDataValidationResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { ok: false, error: 'Invalid JSON', errorKey: 'userData.invalidJson' };
+  }
+  return validateUserDataPayload(parsed);
+}
+
+export function mergeUserData(
+  existing: UserDataExport,
+  incoming: UserDataExport,
+): UserDataExport {
+  const favorites = Array.from(new Set([...existing.favorites, ...incoming.favorites]));
+  const compare = Array.from(new Set([...existing.compare, ...incoming.compare])).slice(
+    0,
+    MAX_COMPARE_ITEMS,
+  );
+  const notes = { ...existing.notes, ...incoming.notes };
+  const actionPlan: ActionPlanState = { ...existing.actionPlan };
+  for (const [key, ids] of Object.entries(incoming.actionPlan)) {
+    actionPlan[key] = Array.from(new Set([...(actionPlan[key] ?? []), ...ids]));
+  }
+  return {
+    version: USER_DATA_VERSION,
+    exportedAt: new Date().toISOString(),
+    favorites,
+    notes,
+    compare,
+    actionPlan,
+  };
+}
+
+function notifyUserDataChanged(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.dispatchEvent(new Event(USER_DATA_EVENT));
+  } catch {
+    // Ignore environments without Event support.
+  }
+}
+
+export interface UserDataImportResult {
+  ok: boolean;
+  mode: UserDataImportMode;
+  error?: string;
+  errorKey?: UserDataValidationError['errorKey'];
+  data?: UserDataExport;
+}
+
+/**
+ * Validate and apply a user data payload (JSON text or parsed object).
+ * `merge` unions favorites/compare/action-plan and merges notes (imported wins);
+ * `overwrite` replaces all four local stores.
+ */
+export function importUserData(
+  payload: string | unknown,
+  mode: UserDataImportMode = 'merge',
+  storage: StorageLike | null = currentStorage(),
+): UserDataImportResult {
+  if (mode !== 'merge' && mode !== 'overwrite') {
+    return {
+      ok: false,
+      mode,
+      error: 'mode must be merge or overwrite',
+      errorKey: 'userData.invalidField',
+    };
+  }
+  const validation =
+    typeof payload === 'string' ? parseUserDataImport(payload) : validateUserDataPayload(payload);
+  if (!validation.ok) {
+    return {
+      ok: false,
+      mode,
+      error: validation.error,
+      errorKey: validation.errorKey,
+    };
+  }
+  const incoming = validation.data;
+  const next =
+    mode === 'overwrite'
+      ? incoming
+      : mergeUserData(exportUserData(storage), incoming);
+  try {
+    storage?.setItem(FAVORITES_KEY, JSON.stringify(next.favorites));
+    storage?.setItem(NOTES_KEY, JSON.stringify(next.notes));
+    storage?.setItem(COMPARE_KEY, JSON.stringify(next.compare.slice(0, MAX_COMPARE_ITEMS)));
+    saveActionPlan(storage, next.actionPlan);
+  } catch {
+    return { ok: false, mode, error: 'localStorage unavailable', errorKey: 'userData.invalidPayload' };
+  }
+  notifyUserDataChanged();
+  return { ok: true, mode, data: next };
 }

@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-25T03:08:04.398Z",
+  "generatedAt": "2026-12-25T03:28:24.405Z",
   "latestPeriod": "2024-10",
-  "liveFetchedAt": "2026-12-25T03:08:04.398Z",
+  "liveFetchedAt": "2026-12-25T03:28:24.405Z",
   "counts": {
     "total": 263,
     "legacy": 106,
@@ -125,7 +125,7 @@
       "repoRequests": 263,
       "releaseRequests": 262,
       "requests": 525,
-      "remaining": 4719,
+      "remaining": 4426,
       "resetAt": "2026-12-25T04:02:34.000Z"
     },
     "partialFailure": true
@@ -144,7 +144,7 @@
         "labelZh": "活跃度",
         "labelEn": "Activity",
         "weight": 0.25,
-        "descriptionZh": "近 3 个月 OpenDigger 活跃度水平，以及活跃度与 OpenRank 的环比变化。",
+        "descriptionZh": "近 3 个月 OpenDigger 活跃度水平（35%）、活跃度环比（30%）与 OpenRank 环比（35%）。",
         "components": [
           {
             "key": "activityLevel",
@@ -167,7 +167,7 @@
         "labelZh": "社区与响应",
         "labelEn": "Community & Responsiveness",
         "weight": 0.25,
-        "descriptionZh": "参与者规模、Issue 7 天内响应率与 Issue 关闭率，反映社区互动与维护响应。",
+        "descriptionZh": "近 3 个月参与者规模（35%）、Issue 7 天内响应率（35%）与 Issue 关闭率（30%）。",
         "components": [
           {
             "key": "participantsLevel",
@@ -190,7 +190,7 @@
         "labelZh": "增长趋势",
         "labelEn": "Growth",
         "weight": 0.2,
-        "descriptionZh": "OpenRank 与 Stars 月度增速，以及新增贡献者规模与变化。",
+        "descriptionZh": "OpenRank 环比（30%）、Stars 月度增速（25%）、新增贡献者规模（25%）与新增贡献者环比（20%）。",
         "components": [
           {
             "key": "openrankGrowth",
@@ -218,7 +218,7 @@
         "labelZh": "可持续性 / 风险",
         "labelEn": "Sustainability & Risk",
         "weight": 0.15,
-        "descriptionZh": "参与者变化、新增贡献者占比与 Issue 积压改善情况，反映项目维护是否可持续。",
+        "descriptionZh": "参与者环比（35%）、新增贡献者占参与者比例（35%）与 Issue 积压改善（30%）。",
         "components": [
           {
             "key": "participantsChange",
@@ -241,7 +241,7 @@
         "labelZh": "影响力",
         "labelEn": "Influence",
         "weight": 0.15,
-        "descriptionZh": "OpenRank 与 Attention 近 3 个月水平，以及 GitHub 总 Stars 规模。",
+        "descriptionZh": "OpenRank 近 3 个月水平（40%）、GitHub 总 Stars（30%）与 Attention 水平（30%）。",
         "components": [
           {
             "key": "openrankLevel",
@@ -652,7 +652,7 @@
           11,
           11995.2,
           18246,
-          19979.2,
+          19978.5,
           26717.4,
           33177.5,
           37479.6,

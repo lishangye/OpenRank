@@ -1,5 +1,6 @@
 import { formatCompact } from '../lib/format';
 import { buildForecastLagNotice } from '../lib/health';
+import { useI18n } from '../lib/i18n';
 import type { ForecastInfo, LiveActivity } from '../types';
 import type { TrendPoint } from './TrendChart';
 
@@ -26,6 +27,7 @@ export function ForecastChart({
   latestPeriod = null,
   liveActivity = null,
 }: ForecastChartProps) {
+  const { lang, t } = useI18n();
   const lagNotice = buildForecastLagNotice(forecast, {
     liveFetchedAt,
     latestPeriod,
@@ -134,27 +136,27 @@ export function ForecastChart({
   return (
     <div className="chart-card forecast-chart-card">
       <div className="chart-head">
-        <h3>OpenRank 历史 + 预测</h3>
+        <h3>{t('forecast.chart.title')}</h3>
         <span className="chart-latest" style={{ color }}>
-          预测 {formatValue(finalPoint.openrank)}
+          {t('forecast.chart.forecast', { value: formatValue(finalPoint.openrank) })}
           <span className="chart-period"> · {lastPeriod}</span>
         </span>
       </div>
       <div className="forecast-legend" aria-hidden="true">
-        <span><i className="legend-solid" />历史月度（OpenDigger，截至 {lastHistory.period}）</span>
-        <span><i className="legend-dashed" />预测 {forecast.horizonMonths} 个月（自 {forecast.sourcePeriod} 起，非相对今天）</span>
-        <span><i className="legend-band" />不确定性区间（±{bandPct}%，随步长扩大）</span>
+        <span><i className="legend-solid" />{t('forecast.chart.historyLegend', { period: lastHistory.period })}</span>
+        <span><i className="legend-dashed" />{t('forecast.chart.forecastLegend', { months: forecast.horizonMonths, period: forecast.sourcePeriod })}</span>
+        <span><i className="legend-band" />{t('forecast.chart.bandLegend', { band: bandPct })}</span>
       </div>
       {lagNotice ? (
         <div className="forecast-lag-callout" role="note">
-          {lagNotice.messageZh}
+          {lang === 'en' ? lagNotice.messageEn : lagNotice.messageZh}
         </div>
       ) : null}
       <svg
         className="trend-svg"
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         role="img"
-        aria-label={`OpenRank 预测图：历史截至 ${lastHistory.period}，预测至 ${lastPeriod}`}
+        aria-label={t('forecast.chart.aria', { historyPeriod: lastHistory.period, lastPeriod })}
       >
         {ticks.map((tick, index) => {
           const y = yOf(tick);
@@ -231,7 +233,7 @@ export function ForecastChart({
           textAnchor="end"
           className="chart-axis-label forecast-marker"
         >
-          历史截至 {lastHistory.period}
+          {t('forecast.chart.historyUntil', { period: lastHistory.period })}
         </text>
       </svg>
     </div>

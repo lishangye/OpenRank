@@ -79,7 +79,7 @@ function activitySortValue(repo: IndexRepo): number | null {
 export function sortRepos<T extends IndexRepo>(repos: T[], sort: SortKey): T[] {
   const list = [...repos];
   list.sort((a, b) => {
-    let primary = 0;
+    let primary: number;
     if (sort === 'health') {
       primary = compareNumberDesc(a.health?.score ?? null, b.health?.score ?? null);
       if (primary === 0) primary = compareNumberDesc(a.openrank, b.openrank);
