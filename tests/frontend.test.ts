@@ -654,6 +654,35 @@ test('compare helpers enforce 3-item limit, resolve invalid repos and highlight 
   assert.match(joined, /beta\/python-cli 的 OpenDigger 指标不足/);
   assert.match(joined, /delta\/legacy-service/);
 
+  const partialWithWarning = makeRepo({
+    full_name: 'warn/partial-coverage',
+    health: health({
+      score: 48,
+      verdict: 'caution',
+      verdictLabel: '需谨慎',
+      flags: [
+        {
+          id: 'missing-metrics',
+          severity: 'warn',
+          label_zh: '指标覆盖不完整',
+          label_en: 'Partial coverage',
+          evidence: '可用指标 6/10。',
+        },
+        {
+          id: 'participants-drop',
+          severity: 'warn',
+          label_zh: '参与者规模收缩',
+          label_en: 'Participants dropped',
+          evidence: '参与者均值下降 25%。',
+        },
+      ],
+    }),
+  });
+  const partialConclusion = buildCompareConclusion([repos[0], partialWithWarning]);
+  const partialAdvice = partialConclusion.points.join('\n');
+  assert.match(partialAdvice, /warn\/partial-coverage 有风险\/预警：参与者规模收缩/);
+  assert.doesNotMatch(partialAdvice, /warn\/partial-coverage 有风险\/预警：指标覆盖不完整/);
+
   const insufficient = buildCompareConclusion([repos[1], makeRepo({ full_name: 'z/none', health: health({ score: null, verdict: 'insufficient', verdictLabel: '数据不足', dimensions: { activity: null, community: null, growth: null, sustainability: null, influence: null } }) })]);
   assert.match(insufficient.headline, /缺少足够/);
   assert.match(insufficient.points[0], /数据覆盖不足/);

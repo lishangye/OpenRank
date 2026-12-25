@@ -186,7 +186,10 @@ export function buildCompareConclusion(repos: Repo[]): CompareConclusion {
       repo.health.flags.some((flag) => flag.severity === 'warn' && flag.id !== 'missing-metrics'),
   );
   for (const repo of risky.slice(0, 2)) {
-    const flag = repo.health.flags.find((item) => item.severity === 'risk' || item.severity === 'warn');
+    const flag = repo.health.flags.find(
+      (item) =>
+        item.id !== 'missing-metrics' && (item.severity === 'risk' || item.severity === 'warn'),
+    );
     if (flag) advice.push(`${repo.full_name} 有风险/预警：${flag.label_zh}（${flag.evidence}），选型前建议重点核实`);
   }
   const insufficient = list.filter((repo) => repo.health.score === null);
