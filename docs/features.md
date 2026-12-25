@@ -11,8 +11,11 @@
   - 「本周异动雷达」：`上升最快` / `值得关注的新项目` / `风险预警` / `预测上升` 四组卡片（来自 `insights.json`，每条附数据化理由）；
   - 关注项目变化提示：自上次访问以来收藏项目健康分/结论/OpenRank 变化（保存于本机 localStorage）；
   - 主列表：健康分徽章、结论、五维迷你进度条、风险/预警计数、小号实时状态徽章（最近活跃/半年未更新/停更 >1 年/已归档）与预测方向徽章、领域/语言筛选、排序（健康分 / OpenRank / 活跃 / 增长）、加载更多；
+  - **即时体检任意 GitHub 仓库**入口：输入 `owner/repo` 或 GitHub URL，提交后跳转 `#/repo/<owner>/<repo>`；未收录仓库会在浏览器内直连 GitHub + OpenDigger 实时体检；
   - 勾选最多 3 个项目加入对比篮，底部固定「对比」栏；求体检入口。
 - **仓库体检报告 `#/repo/<owner>/<name>`**
+  - 目录内仓库按需加载单仓库详情分片并内存缓存；未收录仓库自动触发浏览器实时体检（最多 2 次 GitHub 请求 + 10 项 OpenDigger 并发请求，6 小时 localStorage 缓存），带加载态、可选 `sessionStorage` Token、404 / 403 限流 / 网络错误明确提示；
+  - OpenDigger 历史指标不可用（404 / CORS / 网络）时进入「GitHub 实时活性诊断模式」，仍展示实时信号、活跃状态与活跃分、风险标记与行动建议，并保留求体检/提交收录入口；
   - 结论 + 综合健康分 + 置信度/覆盖率 + 五维雷达图与维度条；
   - 规则生成的数据化摘要（如已存 LLM 点评也会显示）；
   - 风险信号与提示（含 evidence）；
@@ -25,15 +28,15 @@
   - 关注按钮、个人笔记、复制 Markdown 报告、下载 `.md` 报告（含实时信号、预测、行动建议与勾选状态）、GitHub / OpenDigger 外链；
   - 每个维度的指标构成、权重与数据口径说明。
 - **项目对比 `#/compare?repos=a/b,c/d[,e/f]`**
-  - 支持 2–3 个仓库；缺失/非法仓库会提示并忽略，超过 3 个会截断提示；
+  - 支持 2–3 个仓库；仅按需加载这 2–3 个仓库的详情分片，未收录仓库走浏览器实时体检兜底；缺失/非法仓库会提示并忽略，超过 3 个会截断提示；
   - 侧边并排对比五维、综合健康分、OpenRank、Stars、Activity、参与者、Issue 7 天响应率、新增贡献者、数据覆盖、置信度、风险/预警数、OpenRank 6 个月预测与实时信号；
   - 每行最优高亮；自动生成「怎么选」结论；可复制分享链接、移除项目。
 - **开发者侧写 `#/dev` 与 `#/dev/<username>`**
-  - 首页 hero 按钮、导航「开发者侧写」、首页推荐卡片与页脚均有入口；`#/dev` 提供输入框与示例账号（antfu / torvalds / sindresorhus），`#/dev/<username>` 为可分享 hash 链接；
+  - 首页 hero 按钮、导航「开发者侧写」、首页推荐卡片与页脚均有入口；`#/dev` 立即渲染、不等待 `index.json` 加载完成，目录索引在后台加载后再填充项目匹配；提供输入框与示例账号（antfu / torvalds / sindresorhus），`#/dev/<username>` 为可分享 hash 链接；
   - 浏览器直接调用 GitHub 公开 REST API（`GET /users/{login}` + 最多 2 页 `GET /users/{login}/repos?per_page=100&sort=pushed`，单次查询 ≤3 次请求），带加载骨架、404/403/429 限流/网络错误提示、重试、重置时间、6 小时 localStorage 缓存与限流时旧缓存回退；
   - 展示六维雷达/条形图（社区影响力、项目产出、维护活跃、技术广度、工程规范、协作开放度，悬停与折叠面板可看公式）、语言/领域/Topics 分布、Top 6 代表仓库；
   - 确定性中文「开发者侧写」：角色标签（前端 / 后端 / 全栈 / AI 应用 / 系统与基础设施 / 移动端 / 数据与工具 / 学习与布道 / 多面手等）、经验阶段（新秀/成长/资深，附谨慎说明）、优势与注意事项；「任务侧写」给出适合参与的协作任务类型、契合度与数据证据；
-  - 「项目匹配」基于静态 `repos.json` 输出最多 8 个带匹配分、理由、健康分/实时信号/预测徽章与体检报告链接的推荐，带多样性惩罚；「任务 / 学习建议」由主语言、主领域与 top match 规则派生；
+  - 「项目匹配」基于轻量静态目录索引 `index.json`（后台加载）输出最多 8 个带匹配分、理由、健康分/实时信号/预测徽章与体检报告链接的推荐，带多样性惩罚；「任务 / 学习建议」由主语言、主领域与 top match 规则派生；
   - 可复制分享链接、复制 Markdown、下载 `.md`（包含侧写、六维表、Top 仓库、任务侧写、项目匹配与建议）；
   - 高级选项提供可选 GitHub Token（`type=password`，仅存 `sessionStorage`，仅发送到 `api.github.com`，不写 localStorage/URL/日志）。
 - **求体检 / 推荐仓库**：通过 [Issue 模板](../.github/ISSUE_TEMPLATE/repo_request.md) 提交仓库地址、关注原因与使用场景；首页、详情页、页脚和 README 均有入口。
@@ -50,12 +53,13 @@
 | `openrank:favorites-snapshot` | 关注项目上次快照，用于展示变化 |
 | `openrank:action-plan` | 详情页行动建议勾选进度（按仓库保存） |
 | `openrank:dev-cache:<login>` | 开发者侧写 GitHub 公开数据缓存（TTL 6 小时，支持限流旧缓存回退） |
+| `openrank:live-repo-cache:<owner>/<repo>` | 浏览器即时体检结果缓存（TTL 6 小时） |
 
 `sessionStorage`（关闭标签页即清除）：
 
 | Key | 用途 |
 | --- | --- |
-| `openrank:github-token` | 开发者侧写可选 GitHub Token（仅用于 `api.github.com` 请求，不写 localStorage/URL/日志） |
+| `openrank:github-token` | 开发者侧写与即时体检可选 GitHub Token（仅用于 `api.github.com` 请求，不写 localStorage/URL/日志） |
 
 ## 相关文档
 

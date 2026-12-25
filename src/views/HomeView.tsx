@@ -4,7 +4,6 @@ import {
   ForecastBadge,
   LiveStatusBadge,
   SegmentBadges,
-  TrendBadge,
 } from '../components/Badges';
 import {
   DimensionMiniBars,
@@ -34,20 +33,20 @@ import {
   sortRepos,
   type SortKey,
 } from '../lib/repos';
+import { parseRepoInput } from '../lib/liveRepo';
 import { repoHash } from '../lib/routes';
-import { computeTrend } from '../lib/trend';
 import {
   buildWatchSnapshot,
   computeWatchlistChanges,
   type WatchlistChange,
 } from '../lib/watchlist';
-import type { DatasetMeta, InsightPick, Insights, Repo } from '../types';
+import type { DatasetMeta, IndexRepo, InsightPick, Insights } from '../types';
 
 const PAGE_SIZE = 18;
 const MAX_COMPARE = 3;
 
 interface HomeViewProps {
-  repos: Repo[];
+  repos: IndexRepo[];
   meta: DatasetMeta | null;
   insights: Insights | null;
   favorites: ReadonlySet<string>;
@@ -115,6 +114,8 @@ export function HomeView({
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [compareNotice, setCompareNotice] = useState('');
   const [watchChanges, setWatchChanges] = useState<WatchlistChange[]>([]);
+  const [liveInput, setLiveInput] = useState('');
+  const [liveError, setLiveError] = useState('');
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -137,20 +138,11 @@ export function HomeView({
   const languages = useMemo(() => deriveLanguages(repos), [repos]);
   const domains = useMemo(() => deriveDomains(repos), [repos]);
   const repoMap = useMemo(() => {
-    const map = new Map<string, Repo>();
+    const map = new Map<string, IndexRepo>();
     for (const repo of repos) map.set(repo.full_name.toLowerCase(), repo);
     return map;
   }, [repos]);
-  const latestPeriod = useMemo(() => {
-    if (meta?.latestPeriod) return meta.latestPeriod;
-    let max: string | null = null;
-    for (const repo of repos) {
-      for (const row of repo.metrics) {
-        if (typeof row.openrank === 'number' && (!max || row.period > max)) max = row.period;
-      }
-    }
-    return max;
-  }, [meta, repos]);
+  const latestPeriod = meta?.latestPeriod ?? null;
   const topHealth = useMemo(() => sortRepos(repos, 'health').slice(0, 3), [repos]);
 
   const filtered = useMemo(
@@ -187,6 +179,17 @@ export function HomeView({
     setCompareNotice(result.limitReached ? `最多对比 ${MAX_COMPARE} 个项目，请先移除一个再添加。` : '');
   }
 
+  function handleLiveCheck(event: React.FormEvent) {
+    event.preventDefault();
+    const parsed = parseRepoInput(liveInput);
+    if (!parsed) {
+      setLiveError('请输入 owner/repo（如 vercel/next.js）或 GitHub 仓库 URL（如 https://github.com/vercel/next.js）。');
+      return;
+    }
+    setLiveError('');
+    window.location.hash = repoHash(parsed.fullName).slice(1);
+  }
+
   return (
     <div className="home">
       <section className="hero">
@@ -210,6 +213,40 @@ export function HomeView({
             开发者侧写 · GitHub 账号画像 + 项目匹配 →
           </a>
           <span className="hero-action-note">输入 GitHub 用户名，浏览器内生成六维画像与目录匹配，不上传数据</span>
+        </div>
+
+        <div className="panel hero-live-check">
+          <div className="hero-live-head">
+            <strong>即时体检任意 GitHub 仓库</strong>
+            <span className="muted">
+              输入 owner/repo 或 GitHub URL，未收录仓库将在浏览器内直连 GitHub 与 OpenDigger 实时体检（最多 2 次 GitHub 请求，6 小时本地缓存）。
+            </span>
+          </div>
+          <form className="hero-search live-check-form" onSubmit={handleLiveCheck}>
+            <label htmlFor="live-repo-input" className="sr-only">
+              即时体检任意 GitHub 仓库
+            </label>
+            <input
+              id="live-repo-input"
+              type="text"
+              placeholder="owner/repo 或 GitHub URL，如 vercel/next.js"
+              value={liveInput}
+              onChange={(event) => {
+                setLiveInput(event.target.value);
+                if (liveError) setLiveError('');
+              }}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button type="submit" className="btn btn-primary">
+              即时体检 →
+            </button>
+          </form>
+          {liveError ? (
+            <p className="dev-inline-error" role="alert">
+              {liveError}
+            </p>
+          ) : null}
         </div>
 
         <div className="hero-search">
@@ -500,7 +537,7 @@ function InsightsRadar({
   onToggleCompare,
 }: {
   insights: Insights | null;
-  repoMap: Map<string, Repo>;
+  repoMap: Map<string, IndexRepo>;
   compare: ReadonlySet<string>;
   onToggleCompare: (fullName: string) => void;
 }) {
@@ -566,7 +603,7 @@ function InsightCard({
   onToggleCompare,
 }: {
   pick: InsightPick;
-  repo: Repo | undefined;
+  repo: IndexRepo | undefined;
   compareChecked: boolean;
   compareDisabled: boolean;
   onToggleCompare: (fullName: string) => void;
@@ -603,7 +640,7 @@ function InsightCard({
 }
 
 interface RepoCardProps {
-  repo: Repo;
+  repo: IndexRepo;
   favorite: boolean;
   hasNote: boolean;
   compareChecked: boolean;
@@ -621,7 +658,6 @@ function RepoCard({
   onToggleFavorite,
   onToggleCompare,
 }: RepoCardProps) {
-  const trend = computeTrend(repo.metrics);
   const href = repoHash(repo.full_name);
   const visibleTags = repo.tags.slice(0, 4);
 
@@ -693,7 +729,6 @@ function RepoCard({
           <span className="stat-inline">
             <span className="stat-label">OpenRank</span>
             <strong className="stat-openrank">{formatOpenrank(repo.openrank)}</strong>
-            <TrendBadge trend={trend} />
           </span>
           <ForecastBadge forecast={repo.forecast} />
         </div>

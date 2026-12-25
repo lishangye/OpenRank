@@ -1,4 +1,4 @@
-import type { Domain, Repo, Segment } from '../types';
+import type { Domain, IndexRepo, Repo, Segment } from '../types';
 import { DOMAIN_LABELS, DOMAIN_ORDER, latestMetricValue } from './health';
 
 export type SortKey = 'health' | 'openrank' | 'activity' | 'growth';
@@ -40,7 +40,7 @@ function compareTimeDesc(a: string | null, b: string | null): number {
   return bt - at;
 }
 
-export function filterRepos(repos: Repo[], filters: RepoFilters = {}): Repo[] {
+export function filterRepos(repos: IndexRepo[], filters: RepoFilters = {}): IndexRepo[] {
   const query = (filters.query ?? '').trim().toLowerCase();
   const language = (filters.language ?? '').trim().toLowerCase();
   const domain = (filters.domain ?? '').trim();
@@ -57,7 +57,7 @@ export function filterRepos(repos: Repo[], filters: RepoFilters = {}): Repo[] {
     const haystacks = [
       repo.full_name,
       repo.description ?? '',
-      repo.review,
+      (repo as { review?: string }).review ?? '',
       repo.health?.summary ?? '',
       repo.language ?? '',
       repo.domain ? DOMAIN_LABELS[repo.domain] : '',
@@ -67,12 +67,16 @@ export function filterRepos(repos: Repo[], filters: RepoFilters = {}): Repo[] {
   });
 }
 
-function activitySortValue(repo: Repo): number | null {
-  const metric = latestMetricValue(repo.metrics, 'activity');
-  return metric ? metric.value : null;
+function activitySortValue(repo: IndexRepo): number | null {
+  if ('metrics' in repo && Array.isArray((repo as Repo).metrics)) {
+    const metric = latestMetricValue((repo as Repo).metrics, 'activity');
+    if (metric) return metric.value;
+  }
+  const dim = repo.health?.dimensions?.activity;
+  return typeof dim === 'number' && Number.isFinite(dim) ? dim : null;
 }
 
-export function sortRepos(repos: Repo[], sort: SortKey): Repo[] {
+export function sortRepos<T extends IndexRepo>(repos: T[], sort: SortKey): T[] {
   const list = [...repos];
   list.sort((a, b) => {
     let primary = 0;
@@ -102,11 +106,11 @@ export function sortRepos(repos: Repo[], sort: SortKey): Repo[] {
   return list;
 }
 
-export function filterAndSortRepos(repos: Repo[], options: RepoFilterAndSortOptions): Repo[] {
-  return sortRepos(filterRepos(repos, options), options.sort);
+export function filterAndSortRepos<T extends IndexRepo>(repos: T[], options: RepoFilterAndSortOptions): T[] {
+  return sortRepos(filterRepos(repos, options) as T[], options.sort);
 }
 
-export function deriveLanguages(repos: Repo[]): Array<{ language: string; count: number }> {
+export function deriveLanguages(repos: IndexRepo[]): Array<{ language: string; count: number }> {
   const counts = new Map<string, number>();
   for (const repo of repos) {
     if (!repo.language) continue;
@@ -117,7 +121,7 @@ export function deriveLanguages(repos: Repo[]): Array<{ language: string; count:
     .sort((a, b) => b.count - a.count || a.language.localeCompare(b.language));
 }
 
-export function deriveDomainCounts(repos: Repo[]): Record<string, number> {
+export function deriveDomainCounts(repos: IndexRepo[]): Record<string, number> {
   const counts: Record<string, number> = {};
   for (const repo of repos) {
     if (!repo.domain) continue;
@@ -126,7 +130,7 @@ export function deriveDomainCounts(repos: Repo[]): Record<string, number> {
   return counts;
 }
 
-export function deriveDomains(repos: Repo[]): Array<{ domain: Domain; label: string; count: number }> {
+export function deriveDomains(repos: IndexRepo[]): Array<{ domain: Domain; label: string; count: number }> {
   const counts = deriveDomainCounts(repos);
   return DOMAIN_ORDER.filter((domain) => (counts[domain] ?? 0) > 0).map((domain) => ({
     domain,
@@ -135,7 +139,7 @@ export function deriveDomains(repos: Repo[]): Array<{ domain: Domain; label: str
   }));
 }
 
-export function deriveSegmentCounts(repos: Repo[]): Record<Segment, number> {
+export function deriveSegmentCounts(repos: IndexRepo[]): Record<Segment, number> {
   const counts: Record<Segment, number> = {
     radar: 0,
     legacy: 0,

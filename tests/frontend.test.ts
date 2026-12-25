@@ -1,5 +1,12 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { App } from '../src/App';
+import { decodeIndexEntry, repoShardFilename } from '../src/lib/data';
 import {
   buildCompareConclusion,
   findBestIndices,
@@ -1040,4 +1047,64 @@ test('live status helper and Markdown export include live signals, forecast and 
   const markdownNoData = buildMarkdownReport(noForecast);
   assert.match(markdownNoData, /暂不提供预测：missing_series/);
   assert.doesNotMatch(markdownNoData, /## 实时信号/);
+});
+
+
+test('client index decoder mirrors index.json and safe shard filenames', () => {
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const index = JSON.parse(readFileSync(path.join(root, 'public/data/index.json'), 'utf8'));
+  assert.equal(index.version, 1);
+  assert.equal(index.format, 'compact-arrays');
+  const first = decodeIndexEntry(index.repos[0]);
+  assert.ok(first);
+  assert.ok(first.full_name.includes('/'));
+  assert.equal(typeof first.health.score, 'number');
+  assert.equal(typeof first.health.summary, 'string');
+  assert.ok(first.health.summary.length > 0);
+  assert.equal(Array.isArray(first.tags), true);
+  assert.equal(first.health.flags.every((flag) => typeof flag.severity === 'string'), true);
+  if (first.live) {
+    assert.equal(typeof first.live.archived, 'boolean');
+    assert.equal(Array.isArray(first.live.topics), true);
+  }
+  assert.equal(repoShardFilename(first.full_name), `${first.full_name.toLowerCase().replace('/', '__')}.json`);
+  assert.equal(decodeIndexEntry({ full_name: 'broken' }), null);
+  assert.equal(decodeIndexEntry(null), null);
+});
+
+test('#/dev renders immediately without waiting for index.json to finish loading', () => {
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  const makeStorage = () => {
+    const map = new Map<string, string>();
+    return {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        map.set(key, value);
+      },
+      removeItem: (key: string) => {
+        map.delete(key);
+      },
+    };
+  };
+  const stub = {
+    location: { hash: '#/dev/demo', href: 'http://localhost/#/dev/demo', origin: 'http://localhost', pathname: '/' },
+    localStorage: makeStorage(),
+    sessionStorage: makeStorage(),
+    scrollTo: () => undefined,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  };
+  (globalThis as { window?: unknown }).window = stub;
+  try {
+    const markup = renderToStaticMarkup(createElement(App));
+    assert.match(markup, /@demo · 开发者侧写/);
+    assert.match(markup, /开发者侧写/);
+    assert.doesNotMatch(markup, /正在加载静态目录索引/);
+
+    stub.location.hash = '#/';
+    const homeMarkup = renderToStaticMarkup(createElement(App));
+    assert.match(homeMarkup, /正在加载静态目录索引/);
+  } finally {
+    (globalThis as { window?: unknown }).window = originalWindow;
+  }
 });

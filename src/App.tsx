@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { CompareBar } from './components/CompareBar';
 import { useCompare, useFavorites, useNotes } from './hooks/useLocalUserData';
-import { loadDataset } from './lib/data';
+import { loadIndex } from './lib/data';
 import { OPEN_SODA_AWARD_URL, OPEN_SODA_TEAM_URL, REPO_REQUEST_URL } from './lib/links';
 import { compareHash } from './lib/routes';
 import { parseHashRoute, type Route } from './lib/routes';
-import type { DatasetMeta, Insights, Repo } from './types';
+import type { DatasetMeta, IndexRepo, Insights } from './types';
 import { CompareView } from './views/CompareView';
 import { DetailView } from './views/DetailView';
 import { HomeView } from './views/HomeView';
@@ -13,7 +13,7 @@ import { DevView } from './views/DevView';
 
 export function App() {
   const [route, setRoute] = useState<Route>(() => parseHashRoute(window.location.hash));
-  const [repos, setRepos] = useState<Repo[] | null>(null);
+  const [repos, setRepos] = useState<IndexRepo[] | null>(null);
   const [meta, setMeta] = useState<DatasetMeta | null>(null);
   const [insights, setInsights] = useState<Insights | null>(null);
   const [loading, setLoading] = useState(true);
@@ -37,7 +37,7 @@ export function App() {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
-    loadDataset(controller.signal)
+    loadIndex(controller.signal)
       .then((dataset) => {
         setRepos(dataset.repos);
         setMeta(dataset.meta);
@@ -54,7 +54,7 @@ export function App() {
 
   const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
   const repoMap = useMemo(() => {
-    const map = new Map<string, Repo>();
+    const map = new Map<string, IndexRepo>();
     for (const repo of repos ?? []) map.set(repo.full_name.toLowerCase(), repo);
     return map;
   }, [repos]);
@@ -78,6 +78,69 @@ export function App() {
 
   const compareSet = useMemo(() => new Set(compare), [compare]);
 
+  // #/dev renders immediately without waiting for the catalog index; matches fill in once loaded.
+  let content: React.ReactNode;
+  if (route.name === 'dev') {
+    content = <DevView username={route.username} repos={repos ?? []} />;
+  } else if (route.name === 'repo') {
+    content = (
+      <DetailView
+        key={`${route.owner}/${route.repo}`}
+        owner={route.owner}
+        name={route.repo}
+        indexRepo={selectedRepo}
+        allRepos={repos ?? []}
+        meta={meta}
+        catalogLoading={loading && repos === null}
+        catalogError={repos === null ? error : null}
+        favorites={favoriteSet}
+        onToggleFavorite={toggleFavorite}
+        notes={notes}
+        onNoteChange={setNote}
+        compare={compareSet}
+        onToggleCompare={toggleCompare}
+      />
+    );
+  } else if (loading) {
+    content = (
+      <div className="state state-loading" aria-live="polite">
+        <p>正在加载静态目录索引…</p>
+      </div>
+    );
+  } else if (error) {
+    content = (
+      <div className="state state-error" role="alert">
+        <p>{error}</p>
+        <button type="button" className="btn" onClick={() => setReloadKey((key) => key + 1)}>
+          重试
+        </button>
+      </div>
+    );
+  } else if (route.name === 'home') {
+    content = (
+      <HomeView
+        repos={repos ?? []}
+        meta={meta}
+        insights={insights}
+        favorites={favoriteSet}
+        onToggleFavorite={toggleFavorite}
+        notes={notes}
+        compare={compareSet}
+        onToggleCompare={toggleCompare}
+      />
+    );
+  } else {
+    content = (
+      <CompareView
+        names={route.repos}
+        catalog={repos ?? []}
+        compare={compareSet}
+        onRemoveCompare={removeCompare}
+        onClearCompare={clearCompare}
+      />
+    );
+  }
+
   return (
     <div className="app">
       <header className="site-header">
@@ -100,56 +163,7 @@ export function App() {
         </div>
       </header>
 
-      <main className="container">
-        {loading ? (
-          <div className="state state-loading" aria-live="polite">
-            <p>正在加载静态数据集…</p>
-          </div>
-        ) : error ? (
-          <div className="state state-error" role="alert">
-            <p>{error}</p>
-            <button type="button" className="btn" onClick={() => setReloadKey((key) => key + 1)}>
-              重试
-            </button>
-          </div>
-        ) : route.name === 'home' ? (
-          <HomeView
-            repos={repos ?? []}
-            meta={meta}
-            insights={insights}
-            favorites={favoriteSet}
-            onToggleFavorite={toggleFavorite}
-            notes={notes}
-            compare={compareSet}
-            onToggleCompare={toggleCompare}
-          />
-        ) : route.name === 'compare' ? (
-          <CompareView
-            names={route.repos}
-            repos={repos ?? []}
-            compare={compareSet}
-            onRemoveCompare={removeCompare}
-            onClearCompare={clearCompare}
-          />
-        ) : route.name === 'dev' ? (
-          <DevView username={route.username} repos={repos ?? []} />
-        ) : (
-          <DetailView
-            key={`${route.owner}/${route.repo}`}
-            owner={route.owner}
-            name={route.repo}
-            repo={selectedRepo}
-            allRepos={repos ?? []}
-            meta={meta}
-            favorites={favoriteSet}
-            onToggleFavorite={toggleFavorite}
-            notes={notes}
-            onNoteChange={setNote}
-            compare={compareSet}
-            onToggleCompare={toggleCompare}
-          />
-        )}
-      </main>
+      <main className="container">{content}</main>
 
       {route.name !== 'compare' ? (
         <CompareBar compare={compare} onRemove={removeCompare} onClear={clearCompare} />

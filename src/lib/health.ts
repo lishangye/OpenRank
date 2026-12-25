@@ -1,5 +1,6 @@
 import type {
   ConfidenceKey,
+  IndexRepo,
   DimensionKey,
   Domain,
   ForecastInfo,
@@ -454,7 +455,7 @@ export function buildForecastLagNotice(
   };
 }
 
-export function findSimilarRepos(repo: Repo, repos: Repo[], limit = 4): Repo[] {
+export function findSimilarRepos(repo: IndexRepo, repos: IndexRepo[], limit = 4): IndexRepo[] {
   const tags = new Set(repo.tags.map((tag) => tag.toLowerCase()));
   const candidates = repos
     .filter((item) => item.full_name.toLowerCase() !== repo.full_name.toLowerCase())
@@ -489,7 +490,7 @@ export interface MarkdownReportOptions {
 
 export function buildMarkdownReport(
   repo: Repo,
-  similar: Repo[] = [],
+  similar: IndexRepo[] = [],
   options: MarkdownReportOptions = {},
 ): string {
   const health = repo.health;

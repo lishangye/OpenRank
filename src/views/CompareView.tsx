@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { DomainBadge } from '../components/Badges';
 import { HealthBadge, VerdictBadge } from '../components/Health';
 import {
@@ -6,7 +6,9 @@ import {
   findBestIndices,
   resolveCompareRepos,
 } from '../lib/compare';
+import { loadRepoShard } from '../lib/data';
 import { formatDateOnly, formatInteger, formatOpenrank } from '../lib/format';
+import { readGithubToken } from '../lib/github';
 import {
   DIMENSION_LABELS,
   DIMENSION_ORDER,
@@ -18,12 +20,13 @@ import {
   windowStats,
 } from '../lib/health';
 import { getLiveStatus } from '../lib/live';
+import { parseRepoInput, runLiveRepoCheck } from '../lib/liveRepo';
 import { compareHash, repoHash } from '../lib/routes';
-import type { Repo } from '../types';
+import type { IndexRepo, Repo } from '../types';
 
 interface CompareViewProps {
   names: string[];
-  repos: Repo[];
+  catalog: IndexRepo[];
   compare: ReadonlySet<string>;
   onRemoveCompare: (fullName: string) => void;
   onClearCompare: () => void;
@@ -41,13 +44,70 @@ interface CompareRow {
 
 export function CompareView({
   names,
-  repos,
+  catalog,
   compare,
   onRemoveCompare,
   onClearCompare,
 }: CompareViewProps) {
   const [shareState, setShareState] = useState('');
-  const resolved = useMemo(() => resolveCompareRepos(repos, names), [repos, names]);
+  const [loadedRepos, setLoadedRepos] = useState<Repo[]>([]);
+  const [loadingShards, setLoadingShards] = useState(false);
+  const [loadErrors, setLoadErrors] = useState<string[]>([]);
+
+  useEffect(() => {
+    const wanted = names.slice(0, 3);
+    if (wanted.length === 0) {
+      setLoadedRepos([]);
+      setLoadingShards(false);
+      setLoadErrors([]);
+      return;
+    }
+    let cancelled = false;
+    const controller = new AbortController();
+    setLoadingShards(true);
+    setLoadErrors([]);
+    const catalogMap = new Map(catalog.map((repo) => [repo.full_name.toLowerCase(), repo]));
+    Promise.allSettled(
+      wanted.map(async (name) => {
+        const entry = catalogMap.get(name.trim().toLowerCase());
+        if (entry) {
+          return loadRepoShard(entry.owner, entry.repo, controller.signal);
+        }
+        const parsed = parseRepoInput(name);
+        if (!parsed) throw new Error(`${name}: 仓库名称格式不正确`);
+        const liveResult = await runLiveRepoCheck(parsed.owner, parsed.repo, {
+          token: readGithubToken(window.sessionStorage),
+          storage: window.localStorage,
+          signal: controller.signal,
+        });
+        return liveResult.repo;
+      }),
+    )
+      .then((results) => {
+        if (cancelled) return;
+        const repos: Repo[] = [];
+        const errors: string[] = [];
+        results.forEach((result, index) => {
+          if (result.status === 'fulfilled') {
+            repos.push(result.value);
+          } else {
+            const reason = result.reason;
+            if (reason instanceof DOMException && reason.name === 'AbortError') return;
+            const message = reason instanceof Error ? reason.message : String(reason);
+            errors.push(`${wanted[index]}：${message}`);
+          }
+        });
+        setLoadedRepos(repos);
+        setLoadErrors(errors);
+        setLoadingShards(false);
+      });
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [names, catalog]);
+
+  const resolved = useMemo(() => resolveCompareRepos(loadedRepos, names), [loadedRepos, names]);
   const found = resolved.found;
   const conclusion = useMemo(() => buildCompareConclusion(found), [found]);
 
@@ -214,6 +274,20 @@ export function CompareView({
     }
   }
 
+  if (loadingShards && found.length < 2) {
+    return (
+      <div className="compare-view">
+        <a className="back-link" href="#/">
+          ← 返回体检雷达
+        </a>
+        <div className="state state-loading" aria-live="polite">
+          <p>正在按需加载 {names.slice(0, 3).join('、')} 的详情分片…</p>
+          <p className="muted">仅请求正在对比的 2–3 个仓库；未收录仓库会走浏览器实时体检。</p>
+        </div>
+      </div>
+    );
+  }
+
   if (found.length < 2) {
     return (
       <div className="compare-view">
@@ -228,6 +302,9 @@ export function CompareView({
         </header>
         <div className="state">
           <p>当前可对比的有效项目不足 2 个。</p>
+          {loadErrors.length > 0 ? (
+            <p className="muted">加载失败：{loadErrors.join('；')}</p>
+          ) : null}
           {resolved.missing.length > 0 ? (
             <p className="muted">以下项目不在当前数据集中：{resolved.missing.join('、')}</p>
           ) : null}

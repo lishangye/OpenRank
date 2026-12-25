@@ -1,4 +1,4 @@
-import type { Domain, HealthInfo, Repo } from '../types';
+import type { Domain, HealthInfo, IndexRepo } from '../types';
 import { formatDateOnly, formatDateTime, formatInteger } from './format';
 import type { GitHubRepo, GitHubUser } from './github';
 import { classifyDevRepo, DEV_DOMAIN_ORDER } from './devDomain';
@@ -1142,7 +1142,7 @@ export function analyzeDevProfile(
 /** Grounded learning / task suggestions from the user's stack and top match. */
 export function buildLearningSuggestions(
   stats: DevStats,
-  matches: Array<{ repo: Repo; matchScore: number; reasons: string[] }>,
+  matches: Array<{ repo: IndexRepo; matchScore: number; reasons: string[] }>,
 ): string[] {
   const suggestions: string[] = [];
   const topLanguage = stats.languages[0]?.language ?? null;
@@ -1191,7 +1191,7 @@ export function buildLearningSuggestions(
 }
 
 export interface DevMarkdownMatch {
-  repo: Repo;
+  repo: IndexRepo;
   matchScore: number;
   reasons: string[];
 }

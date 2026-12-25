@@ -19,7 +19,7 @@ npm run dev
 | `npm test` | 前端纯逻辑（`tsx --test`）+ 脚本/模型/数据校验（`node --test`） |
 | `npm run build` | 构建静态站点到 `dist/` |
 | `npm run preview` | 本地预览 `dist/`（默认 4173） |
-| `npm run sync` | 真实网络同步 GitHub 元数据/实时信号 + OpenDigger 多指标 + 预测，生成 `public/data/repos.json`、`meta.json`、`insights.json` |
+| `npm run sync` | 真实网络同步 GitHub 元数据/实时信号 + OpenDigger 多指标 + 预测，生成 `public/data/index.json` + `public/data/repos/*.json` 分片、`meta.json`、`insights.json` |
 | `npm run summarize -- --limit 10` | 可选：调用 OpenAI 兼容接口生成/升级点评；无密钥时回退规则文案 |
 
 `npm run sync` 的行为、环境变量与数据限制见 [docs/data-pipeline.md](docs/data-pipeline.md)。日常改前端或文档不需要运行 `sync`；CI 也不访问网络或要求 secrets。

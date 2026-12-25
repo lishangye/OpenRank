@@ -10,20 +10,25 @@
  * - 6-month OpenRank forecast per repo stored under repo.forecast (damped log-linear trend).
  * - Transparent health model + risk flags + live flags + momentum/insights, computed by pure modules.
  *
- * Writes public/data/repos.json, meta.json and insights.json. No database, no server.
+ * Writes public/data/index.json + public/data/repos/<owner>__<repo>.json shards, meta.json and insights.json. No database, no server.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   DEFAULT_SERIES_MONTHS,
   HIGH_SCORE_THRESHOLD,
   OPENDIGGER_ENDPOINTS,
+  SHARD_DIR,
+  buildIndex,
   buildMultiMetricSeries,
+  decodeIndexEntry,
+  repoShardFilename,
   buildRuleReview,
   extractMetricMap,
   metricMapFromSeries,
   validateDataset,
+  validateIndex,
   validateInsights,
 } from './lib/data.mjs';
 import { ALLOWED_DOMAINS, classifyDomain } from './lib/domain.mjs';
@@ -34,7 +39,9 @@ import { computeLiveActivity, normalizeLiveMetadata } from './lib/live.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA_DIR = path.join(ROOT, 'public', 'data');
-const REPOS_PATH = path.join(DATA_DIR, 'repos.json');
+const INDEX_PATH = path.join(DATA_DIR, 'index.json');
+const SHARD_DIR_PATH = path.join(DATA_DIR, SHARD_DIR);
+const LEGACY_REPOS_PATH = path.join(DATA_DIR, 'repos.json');
 const META_PATH = path.join(DATA_DIR, 'meta.json');
 const INSIGHTS_PATH = path.join(DATA_DIR, 'insights.json');
 const LEGACY_PATH = path.join(ROOT, 'scripts', 'legacy-repos.json');
@@ -346,6 +353,27 @@ function readJsonIfExists(filePath) {
   }
 }
 
+function readPreviousRepos() {
+  // Prefer split dataset (index + shards), falling back to a legacy repos.json if present.
+  const legacy = readJsonIfExists(LEGACY_REPOS_PATH);
+  if (Array.isArray(legacy) && legacy.length > 0) return legacy;
+  const index = readJsonIfExists(INDEX_PATH);
+  if (!index || !Array.isArray(index.repos)) return [];
+  const list = [];
+  for (const raw of index.repos) {
+    const decoded = decodeIndexEntry(raw);
+    if (!decoded || typeof decoded.full_name !== 'string') continue;
+    try {
+      const shardPath = path.join(SHARD_DIR_PATH, repoShardFilename(decoded.full_name));
+      const full = existsSync(shardPath) ? JSON.parse(readFileSync(shardPath, 'utf8')) : null;
+      list.push(full && typeof full === 'object' ? full : decoded);
+    } catch {
+      list.push(decoded);
+    }
+  }
+  return list;
+}
+
 function segmentsFor(kind, openrank) {
   const segments = [kind];
   if (isFiniteNumber(openrank) && openrank >= HIGH_SCORE_THRESHOLD) segments.push('high-score');
@@ -432,7 +460,7 @@ async function main() {
   const searchQueries = Array.isArray(sourcesConfig.searchQueries) ? sourcesConfig.searchQueries : [];
   const manualRepos = Array.isArray(sourcesConfig.manualRepos) ? sourcesConfig.manualRepos : [];
 
-  const previous = readJsonIfExists(REPOS_PATH);
+  const previous = readPreviousRepos();
   const previousList = Array.isArray(previous) ? previous : [];
   const previousByKey = new Map();
   for (const repo of previousList) {
@@ -958,12 +986,31 @@ async function main() {
     ].slice(0, MAX_WARNINGS);
   }
 
-  // Write compact one-repo-per-line JSON to keep repos.json small and diff-friendly.
+  // Build and validate the lightweight index + per-repo shards before touching old files.
+  const index = buildIndex(repos, { generatedAt });
+  const indexValidation = validateIndex(index, repos);
+  if (!indexValidation.ok) {
+    console.error('Generated index is invalid; keeping previous files untouched.');
+    for (const error of indexValidation.errors.slice(0, 25)) console.error(`  - ${error}`);
+    process.exitCode = 1;
+    return;
+  }
+
   mkdirSync(DATA_DIR, { recursive: true });
-  const reposJson = `[\n${repos.map((repo) => JSON.stringify(repo)).join(',\n')}\n]\n`;
-  writeFileSync(REPOS_PATH, reposJson);
+  rmSync(SHARD_DIR_PATH, { recursive: true, force: true });
+  mkdirSync(SHARD_DIR_PATH, { recursive: true });
+  const shardNames = new Set();
+  for (const repo of repos) {
+    const filename = repoShardFilename(repo.full_name);
+    if (shardNames.has(filename)) throw new Error(`Duplicate shard filename ${filename}`);
+    shardNames.add(filename);
+    writeFileSync(path.join(SHARD_DIR_PATH, filename), `${JSON.stringify(repo)}\n`);
+  }
+  const indexJson = `${JSON.stringify(index)}\n`;
+  writeFileSync(INDEX_PATH, indexJson);
   writeFileSync(INSIGHTS_PATH, `${JSON.stringify(insights, null, 2)}\n`);
   writeFileSync(META_PATH, `${JSON.stringify(meta, null, 2)}\n`);
+  if (existsSync(LEGACY_REPOS_PATH)) rmSync(LEGACY_REPOS_PATH, { force: true });
 
   console.log(
     `Wrote ${counts.total} repos (legacy=${counts.legacy}, established=${counts.established}, radar=${counts.radar}, withOpenrank=${counts.withOpenrank}, withCompleteMetrics=${counts.withCompleteMetrics}, withHealth=${counts.withHealth}, highConfidence=${counts.highConfidence})`,
@@ -982,7 +1029,7 @@ async function main() {
     `Live GitHub ${liveStatus}: fetched=${liveStats.succeeded}, cached=${liveStats.cached}, missing=${liveStats.missing}, requests=${liveStats.repoRequests + liveStats.releaseRequests}; Forecast ${counts.withForecast}/${counts.total} (rising=${counts.forecastDirections.rising}, stable=${counts.forecastDirections.stable}, falling=${counts.forecastDirections.falling})`,
   );
   console.log(
-    `Output: ${path.relative(ROOT, REPOS_PATH)} (${reposJson.length} bytes), ${path.relative(ROOT, INSIGHTS_PATH)}, ${path.relative(ROOT, META_PATH)}`,
+    `Output: ${path.relative(ROOT, INDEX_PATH)} (${Buffer.byteLength(indexJson)} bytes), ${repos.length} shard(s) under ${path.relative(ROOT, SHARD_DIR_PATH)}, ${path.relative(ROOT, INSIGHTS_PATH)}, ${path.relative(ROOT, META_PATH)}`,
   );
 }
 

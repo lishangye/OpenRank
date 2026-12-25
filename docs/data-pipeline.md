@@ -4,14 +4,20 @@
 
 ## 数据来源与目录构成
 
-`npm run sync` 生成 `public/data/repos.json`、`meta.json` 与 `insights.json`。当前提交的快照：
+`npm run sync` 生成轻量目录索引 `public/data/index.json`、单仓库完整详情分片 `public/data/repos/<owner>__<repo>.json`、`meta.json` 与 `insights.json`。当前提交的快照：
 
 - **共 263 个项目**（目标 180–300）：经典基线 106 + 精选成熟项目 137（含手动收录 1）+ 新仓库雷达 20；
-- **263 个有 OpenDigger OpenRank**，**240 个具备完整月度指标覆盖**（≥6 个月且 ≥8/10 项指标有值），**247 个可给出健康分**（置信度 high 238 / medium 9），**16 个数据不足**；
+- **263 个有 OpenDigger OpenRank**，**239 个具备完整月度指标覆盖**（≥6 个月且 ≥8/10 项指标有值），**246 个可给出健康分**（置信度 high 237 / medium 9），**17 个数据不足**；
 - **实时 GitHub 信号覆盖 262/263**（1 个仓库 GitHub 返回 404，保留为缺失/上次缓存；`sources.live.status=partial`）；**已归档 2 个、停更 ≥180 天 16 个**；
-- **趋势预测覆盖 259/263**：上升 107 / 平稳 48 / 下降 104；4 个仓库缺少 OpenDigger 月度序列，`forecast: null` 并记录 `forecastReason`；
+- **趋势预测覆盖 259/263**：上升 108 / 平稳 48 / 下降 103；4 个仓库缺少 OpenDigger 月度序列，`forecast: null` 并记录 `forecastReason`；
 - 覆盖 **27 种语言**、**9 个领域**（AI/LLM 43、学习/资源 49、开发工具 39、前端 38、后端 27、DevOps/系统 24、数据库 19、移动端 19、其他 5）；
-- `repos.json` 约 1.3 MB：每个仓库保留最近 12 个月紧凑月度序列、预计算 health / forecast / live 对象。
+- **拆分后的体积**：旧的 1.3 MB `public/data/repos.json` 已移除；`index.json` 约 226 KB（< 250 KB，仅含列表/搜索/筛选/排序/项目匹配所需的精简字段），另有 263 个完整详情分片 `public/data/repos/<owner>__<repo>.json`（每个分片保留最近 12 个月紧凑月度序列、完整 health / forecast / review / live 对象）。
+
+### 目录索引与分片协议
+
+- `index.json` 为 `{ version, generatedAt, count, format: "compact-arrays", schema, repos }`；`health` / `live` / `forecast` 用紧凑位置数组压缩体积，字段顺序记录在顶层 `schema` 中，由 `scripts/lib/data.mjs` 与前端 `src/lib/data.ts` 同步解码为命名对象；不包含 `metrics[]`、完整 `forecast.points` 与 `review` 长文本。
+- 分片文件名由同步脚本与前端共享的 `scripts/lib/shard.mjs` `repoShardFilename` 生成：统一小写为 `<owner>__<repo>.json`，非法字符转义为 `-<hex>-`，拒绝 `/`、反斜杠等路径注入字符，纯点号段加 `dot` 前缀。
+- HomeView 仅加载 `index.json` + `meta.json` + `insights.json`；DetailView 按需加载当前仓库分片并内存缓存；CompareView 仅按需加载正在对比的 2–3 个仓库（未收录仓库走浏览器实时体检兜底）；`#/dev` 不等待索引加载即可渲染，目录就绪后再填充项目匹配。
 
 ### 数据来源
 
@@ -38,7 +44,7 @@
 - 执行 3 条温和 GitHub Search 查询（每页 20 条，间隔 1.2s），只保留具备 OpenDigger OpenRank 且 ≥ 7 项指标字段的候选，最多 20 个进入 `radar` 分组；部分搜索失败时保留上次 radar（last-good）；
 - 为所有候选抓取 10 个 OpenDigger 指标（并发 14），404 单独统计，非 404 失败复用上次成功数据；任一指标成功即与旧序列合并，避免单点抖动丢失历史；
 - 为最终目录仓库抓取实时 GitHub 元数据（最多 2 次 REST 请求/仓库，并发 6，遵守 403/429 与 rate-limit 响应头，配额不足提前停止并复用上次 `live`；无 `GITHUB_TOKEN` 时跳过网络抓取并沿用缓存）；
-- 计算领域（`scripts/lib/domain.mjs`，精选目录用显式领域，其余按关键词规则）、健康模型、风险信号、实时标记、6 个月 OpenRank 预测与四组 insights；校验 `repos.json` / `insights.json` schema（含 `live` / `forecast`）通过后才原子写入三个文件，失败则保留旧文件并退出非零；
+- 计算领域（`scripts/lib/domain.mjs`，精选目录用显式领域，其余按关键词规则）、健康模型、风险信号、实时标记、6 个月 OpenRank 预测与四组 insights；校验完整数据集、`index.json` schema 与 `insights.json`（含 `live` / `forecast`）通过后才写入分片、索引、meta 与 insights，失败则保留旧文件并退出非零；
 - 完整同步约 1.5–2.5 分钟（约 2800 次 OpenDigger JSON 请求 + 最多约 526 次 GitHub 实时请求，可接受）。
 
 ## 环境变量
@@ -51,6 +57,15 @@
 | `LLM_MODEL` | 空 | 仅 `npm run summarize` 使用；模型名 |
 
 前端运行时不需要也不读取任何密钥。不要把真实 Key 写入仓库或生成的数据文件。密钥边界见 [SECURITY.md](../SECURITY.md)。
+
+## 浏览器直连任意 GitHub 仓库即时体检
+
+首页提供「即时体检任意 GitHub 仓库」输入框（接受 `owner/repo` 或 GitHub URL），提交后跳转 `#/repo/<owner>/<repo>`。当仓库不在 `index.json` 中时，详情页自动在浏览器内体检：
+
+- GitHub REST 最多 2 次请求（`/repos/:owner/:repo` + `/releases/latest`），复用开发者侧写的限流解析与可选 `sessionStorage` Token；404 / 403 限流 / 网络错误均有明确提示与重试入口；
+- 并发请求 10 项 OpenDigger 公共 OSS JSON，单请求 6.5 秒超时；404 / CORS / 网络不可达时优雅降级为「GitHub 实时活性诊断模式」，仍展示 Stars/Forks/Open Issues/License/Topics/Release/活跃状态与活跃分/风险标记/行动建议，并保留「求体检 / 提交收录申请」入口；
+- 有 OpenDigger 序列时，使用 `meta.json` 导出的 `healthModel.referenceQuantiles`、`calibration.anchors` 与 `liveGuardrails` 在浏览器内做分位插值 + v1.1 校准评分（与 `scripts/lib/health.mjs` 同口径，分位近似在目录样例上误差很小）、生成 6 个月阻尼对数线性预测、双语行动建议与 Markdown 导出；
+- 结果按仓库缓存在 `localStorage`（`openrank:live-repo-cache:<owner>/<repo>`，TTL 6 小时）；不写入静态数据仓库。
 
 ## 求体检流程（无后端）
 

@@ -1,4 +1,4 @@
-import type { Repo, VerdictKey } from '../types';
+import type { IndexRepo, VerdictKey } from '../types';
 
 export interface WatchSnapshotEntry {
   score: number | null;
@@ -20,7 +20,7 @@ export interface WatchlistChange {
 }
 
 export function buildWatchSnapshot(
-  repos: Repo[],
+  repos: IndexRepo[],
   favoriteNames: Iterable<string>,
   savedAt: string,
 ): WatchSnapshot {
@@ -41,7 +41,7 @@ export function buildWatchSnapshot(
 /** Compare the previous snapshot with current data for favorited repos. */
 export function computeWatchlistChanges(
   snapshot: WatchSnapshot | null | undefined,
-  repos: Repo[],
+  repos: IndexRepo[],
   favoriteNames: Iterable<string>,
 ): WatchlistChange[] {
   if (!snapshot) return [];

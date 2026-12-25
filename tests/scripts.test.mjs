@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +15,14 @@ import {
   normalizeMonthlySeries,
   normalizeResponseTimeLevels,
   validateDataset,
+  validateIndex,
   validateInsights,
+  buildIndex,
+  decodeIndexEntry,
+  repoShardFilename,
+  repoShardSlug,
+  SHARD_DIR,
+  indexSummary,
 } from '../scripts/lib/data.mjs';
 import {
   FORECAST_METHOD,
@@ -31,6 +38,17 @@ import {
 } from '../scripts/lib/live.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function loadCommittedShardDataset() {
+  const index = JSON.parse(readFileSync(path.join(ROOT, 'public/data/index.json'), 'utf8'));
+  const repos = index.repos.map((entry) => {
+    const decoded = decodeIndexEntry(entry);
+    const shardPath = path.join(ROOT, 'public/data', SHARD_DIR, repoShardFilename(decoded.full_name));
+    return JSON.parse(readFileSync(shardPath, 'utf8'));
+  });
+  return { index, repos };
+}
+
 
 function validMetric(overrides = {}) {
   return {
@@ -669,7 +687,7 @@ test('validateInsights checks schema, duplicates and dataset references', () => 
 });
 
 test('committed static dataset is valid, deduped, well-covered and keeps all 106 legacy repos', () => {
-  const repos = JSON.parse(readFileSync(path.join(ROOT, 'public/data/repos.json'), 'utf8'));
+  const { repos } = loadCommittedShardDataset();
   const validation = validateDataset(repos);
   assert.deepEqual(validation.errors, []);
   assert.equal(validation.ok, true);
@@ -747,7 +765,7 @@ test('committed static dataset is valid, deduped, well-covered and keeps all 106
 });
 
 test('insights.json is valid and references existing repos', () => {
-  const repos = JSON.parse(readFileSync(path.join(ROOT, 'public/data/repos.json'), 'utf8'));
+  const { repos } = loadCommittedShardDataset();
   const insights = JSON.parse(readFileSync(path.join(ROOT, 'public/data/insights.json'), 'utf8'));
   const validation = validateInsights(insights, repos);
   assert.deepEqual(validation.errors, []);
@@ -765,7 +783,7 @@ test('insights.json is valid and references existing repos', () => {
 });
 
 test('meta.json describes generated dataset counts consistently', () => {
-  const repos = JSON.parse(readFileSync(path.join(ROOT, 'public/data/repos.json'), 'utf8'));
+  const { repos } = loadCommittedShardDataset();
   const meta = JSON.parse(readFileSync(path.join(ROOT, 'public/data/meta.json'), 'utf8'));
   assert.ok(Number.isFinite(Date.parse(meta.generatedAt)));
   assert.equal(meta.counts.total, repos.length);
@@ -856,4 +874,91 @@ test('award annotation uses verified OpenSODA 2025 wording and official link', (
   assert.doesNotMatch(readme, /第二届开放原子大赛/);
   assert.doesNotMatch(home, /第二届开放原子大赛/);
   assert.doesNotMatch(app, /第二届开放原子大赛/);
+});
+
+
+test('index.json is lightweight, schema-valid and removes the legacy repos.json', () => {
+  const indexPath = path.join(ROOT, 'public/data/index.json');
+  const indexBytes = readFileSync(indexPath);
+  assert.ok(existsSync(indexPath));
+  assert.equal(existsSync(path.join(ROOT, 'public/data/repos.json')), false, 'legacy repos.json must be removed');
+  assert.ok(indexBytes.byteLength < 250 * 1024, `index.json should be < 250 KiB, got ${indexBytes.byteLength}`);
+  assert.ok(indexBytes.byteLength < 250_000, `index.json should be < 250 KB, got ${indexBytes.byteLength}`);
+
+  const { index, repos } = loadCommittedShardDataset();
+  const validation = validateIndex(index, repos);
+  assert.deepEqual(validation.errors, []);
+  assert.equal(validation.ok, true);
+  assert.equal(index.count, repos.length);
+  assert.equal(index.repos.length, repos.length);
+
+  const allowedTopKeys = new Set([
+    'full_name', 'owner', 'repo', 'description', 'language', 'stars', 'openrank', 'period',
+    'tags', 'segments', 'domain', 'source', 'createdAt', 'pushedAt', 'health', 'live', 'forecast',
+  ]);
+  for (const raw of index.repos) {
+    for (const key of Object.keys(raw)) {
+      assert.ok(allowedTopKeys.has(key), `unexpected index key ${key}`);
+    }
+    for (const forbidden of ['metrics', 'review', 'reviewSource', 'addedAt', 'forecastReason']) {
+      assert.equal(forbidden in raw, false, `${raw.full_name} must not inline ${forbidden}`);
+    }
+    assert.equal(Array.isArray(raw.health), true);
+    assert.equal(raw.health.length, 12);
+    assert.equal(typeof raw.health[9], 'string');
+    assert.ok(raw.health[9].length <= 61, 'inline summary stays compact');
+    if (raw.live !== null) {
+      assert.equal(Array.isArray(raw.live), true);
+      assert.equal(raw.live.length, 9);
+    }
+    if (raw.forecast !== null) {
+      assert.equal(Array.isArray(raw.forecast), true);
+      assert.equal(raw.forecast.length, 4);
+    }
+    const decoded = decodeIndexEntry(raw);
+    assert.equal(decoded.full_name, raw.full_name);
+    assert.equal(decoded.health.summary, indexSummary(repos.find((r) => r.full_name === raw.full_name).health.summary));
+  }
+});
+
+test('per-repo shard filenames are safe, lowercase and round-trip index entries', () => {
+  assert.equal(repoShardFilename('Astral-Sh/UV'), 'astral-sh__uv.json');
+  assert.equal(repoShardSlug('Owner/My.Repo_v2'), 'owner__my.repo_v2');
+  assert.equal(repoShardFilename('a/..'), 'a__dot2.json');
+  assert.equal(repoShardFilename('../evil'), 'dot2__evil.json');
+  assert.throws(() => repoShardFilename('a/b/c'));
+  assert.throws(() => repoShardFilename('a\\b/c'));
+  assert.equal(repoShardSlug('owner', 'repo'), 'owner__repo');
+  assert.match(repoShardFilename('owner/repo'), /^[a-z0-9._-]+\.json$/);
+
+  const { index, repos } = loadCommittedShardDataset();
+  const shardDir = path.join(ROOT, 'public/data', SHARD_DIR);
+  const files = readdirSync(shardDir).filter((name) => name.endsWith('.json')).sort();
+  assert.equal(files.length, repos.length);
+  const expected = repos.map((repo) => repoShardFilename(repo.full_name)).sort();
+  assert.deepEqual(files, expected);
+  assert.equal(new Set(files).size, files.length, 'shard filenames must be unique even after lowercasing');
+  for (const file of files) {
+    assert.match(file, /^[a-z0-9._-]+\.json$/);
+    assert.equal(file.includes('..'), false);
+  }
+
+  for (const raw of index.repos) {
+    const decoded = decodeIndexEntry(raw);
+    const shard = JSON.parse(readFileSync(path.join(shardDir, repoShardFilename(decoded.full_name)), 'utf8'));
+    assert.equal(shard.full_name, decoded.full_name);
+    assert.equal(shard.owner, decoded.owner);
+    assert.equal(shard.repo, decoded.repo);
+    assert.equal(shard.openrank, decoded.openrank);
+    assert.equal(shard.health.score, decoded.health.score);
+    assert.equal(shard.health.verdict, decoded.health.verdict);
+    assert.equal(shard.health.rawScore, decoded.health.rawScore);
+    assert.equal(shard.health.historicalScore, decoded.health.historicalScore);
+    assert.equal(shard.live?.pushedAt ?? null, decoded.live?.pushedAt ?? null);
+    assert.equal(shard.forecast?.direction ?? null, decoded.forecast?.direction ?? null);
+    assert.equal(decodeIndexEntry(raw).health.summary, indexSummary(shard.health.summary));
+  }
+
+  const rebuilt = buildIndex(repos, { generatedAt: index.generatedAt });
+  assert.equal(Buffer.byteLength(JSON.stringify(rebuilt)), Buffer.byteLength(JSON.stringify(index)));
 });

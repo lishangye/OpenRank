@@ -3442,3 +3442,51 @@ h4 {
     font-size: 20px;
   }
 }
+
+/* HomeView instant repo health check */
+.hero-live-check {
+  display: grid;
+  gap: 10px;
+  padding: 16px 18px;
+  margin-top: 16px;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.72);
+}
+.hero-live-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: baseline;
+}
+.hero-live-head strong {
+  font-size: 1.02rem;
+}
+.live-check-form {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+}
+.live-check-form input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.live-check-form .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .live-check-form {
+    flex-direction: column;
+  }
+}
+.live-fetch-banner {
+  margin-bottom: 16px;
+  border-left: 4px solid #2563eb;
+}
+.live-fetch-banner-diagnostic {
+  border-left-color: #d97706;
+}
+.live-fetch-banner p {
+  margin: 8px 0 0;
+}

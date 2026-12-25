@@ -702,3 +702,402 @@ export function validateInsights(insights, dataset = null) {
 }
 
 export { HEALTH_MODEL, confidenceFor, scoreToVerdict, verdictLabel };
+
+// ---------------------------------------------------------------------------
+// Split static data: lightweight index.json + per-repo shards.
+// ---------------------------------------------------------------------------
+
+export const INDEX_VERSION = 1;
+export const INDEX_INLINE_SUMMARY_LIMIT = 60;
+export const SHARD_DIR = 'repos';
+
+export const INDEX_SCHEMA = {
+  health: [
+    'score',
+    'rawScore',
+    'historicalScore',
+    'verdict',
+    'verdictLabel',
+    'confidence',
+    'dataCoverage',
+    'dimensions',
+    'flags',
+    'summary',
+    'liveActivity',
+    'liveGuardrail',
+  ],
+  dimensions: ['activity', 'community', 'growth', 'sustainability', 'influence'],
+  flags: ['id', 'severity'],
+  liveActivity: ['status', 'daysSincePush', 'activityScore'],
+  liveGuardrail: [
+    'rule',
+    'capScore',
+    'capVerdict',
+    'downgraded',
+    'historicalScore',
+    'historicalVerdict',
+    'reason_zh',
+  ],
+  live: [
+    'pushedAt',
+    'archived',
+    'disabled',
+    'license',
+    'topics',
+    'releaseStatus',
+    'latestRelease',
+    'liveActivity',
+    'flags',
+  ],
+  latestRelease: ['tag', 'publishedAt'],
+  forecast: ['direction', 'changePct', 'confidence', 'sourcePeriod'],
+};
+
+export function indexSummary(text) {
+  const value = typeof text === 'string' ? text.trim() : '';
+  if (!value) return '';
+  const stop = value.indexOf('。');
+  if (stop > 0 && stop + 1 <= INDEX_INLINE_SUMMARY_LIMIT) return value.slice(0, stop + 1);
+  if (value.length <= INDEX_INLINE_SUMMARY_LIMIT) return value;
+  return `${value.slice(0, INDEX_INLINE_SUMMARY_LIMIT)}…`;
+}
+
+function compactFlag(flag) {
+  return isPlainObject(flag) ? [flag.id ?? '', flag.severity ?? 'info'] : ['', 'info'];
+}
+
+function compactLiveActivity(activity) {
+  if (!isPlainObject(activity)) return null;
+  return [activity.status ?? 'unknown', activity.daysSincePush ?? null, activity.activityScore ?? null];
+}
+
+function compactLatestRelease(release) {
+  if (!isPlainObject(release)) return null;
+  return [release.tag ?? '', release.publishedAt ?? null];
+}
+
+function compactLiveGuardrail(guardrail) {
+  if (!isPlainObject(guardrail)) return null;
+  return [
+    guardrail.rule ?? '',
+    guardrail.capScore ?? 0,
+    guardrail.capVerdict ?? 'caution',
+    Boolean(guardrail.downgraded),
+    guardrail.historicalScore ?? 0,
+    guardrail.historicalVerdict ?? 'caution',
+    guardrail.reason_zh ?? '',
+  ];
+}
+
+function compactHealth(health) {
+  const h = isPlainObject(health) ? health : {};
+  const dims = isPlainObject(h.dimensions) ? h.dimensions : {};
+  return [
+    h.score ?? null,
+    h.rawScore ?? null,
+    h.historicalScore ?? null,
+    h.verdict ?? 'insufficient',
+    h.verdictLabel ?? '',
+    h.confidence ?? 'insufficient',
+    h.dataCoverage ?? 0,
+    INDEX_SCHEMA.dimensions.map((key) => dims[key] ?? null),
+    Array.isArray(h.flags) ? h.flags.map(compactFlag) : [],
+    indexSummary(h.summary),
+    compactLiveActivity(h.liveActivity),
+    compactLiveGuardrail(h.liveGuardrail),
+  ];
+}
+
+function compactLive(live) {
+  if (!isPlainObject(live)) return null;
+  return [
+    live.pushedAt ?? null,
+    Boolean(live.archived),
+    Boolean(live.disabled),
+    live.license ?? null,
+    Array.isArray(live.topics) ? live.topics : [],
+    live.releaseStatus ?? 'not_checked',
+    compactLatestRelease(live.latestRelease),
+    compactLiveActivity(live.liveActivity),
+    Array.isArray(live.flags) ? live.flags.map(compactFlag) : [],
+  ];
+}
+
+function compactForecast(forecast) {
+  if (!isPlainObject(forecast)) return null;
+  return [
+    forecast.direction ?? 'stable',
+    forecast.changePct ?? null,
+    forecast.confidence ?? 'low',
+    forecast.sourcePeriod ?? '',
+  ];
+}
+
+/** Build the compact index entry for one full repo (named, JSON-safe shape). */
+export function toIndexEntry(repo) {
+  return {
+    full_name: repo.full_name,
+    owner: repo.owner,
+    repo: repo.repo,
+    description: repo.description ?? null,
+    language: repo.language ?? null,
+    stars: repo.stars ?? null,
+    openrank: repo.openrank ?? null,
+    period: repo.period ?? null,
+    tags: Array.isArray(repo.tags) ? repo.tags : [],
+    segments: Array.isArray(repo.segments) ? repo.segments : [],
+    domain: repo.domain,
+    source: repo.source,
+    createdAt: repo.createdAt ?? null,
+    pushedAt: repo.pushedAt ?? null,
+    // Compact positional arrays; see INDEX_SCHEMA above. Decoded by decodeIndexEntry.
+    health: compactHealth(repo.health),
+    live: compactLive(repo.live),
+    forecast: compactForecast(repo.forecast),
+  };
+}
+
+function decodeFlag(raw, index = 0) {
+  const id = typeof raw?.[0] === 'string' ? raw[0] : '';
+  const severity = ['info', 'warn', 'risk'].includes(raw?.[1]) ? raw[1] : 'info';
+  return {
+    id: id || `flag-${index}`,
+    severity,
+    label_zh: id || '提示',
+    label_en: id || 'Note',
+    evidence: '',
+  };
+}
+
+/** Decode a stored compact index entry back into named IndexEntry fields. */
+export function decodeIndexEntry(raw) {
+  if (!isPlainObject(raw)) return null;
+  const h = Array.isArray(raw.health) ? raw.health : [];
+  const dims = Array.isArray(h[7]) ? h[7] : [];
+  const dimensions = {};
+  INDEX_SCHEMA.dimensions.forEach((key, index) => {
+    const value = dims[index];
+    dimensions[key] = typeof value === 'number' && Number.isFinite(value) ? value : null;
+  });
+  const liveActivityRaw = Array.isArray(h[10]) ? h[10] : null;
+  const guardrailRaw = Array.isArray(h[11]) ? h[11] : null;
+  const health = {
+    score: typeof h[0] === 'number' && Number.isFinite(h[0]) ? h[0] : null,
+    rawScore: typeof h[1] === 'number' && Number.isFinite(h[1]) ? h[1] : null,
+    historicalScore: typeof h[2] === 'number' && Number.isFinite(h[2]) ? h[2] : null,
+    verdict: typeof h[3] === 'string' ? h[3] : 'insufficient',
+    verdictLabel: typeof h[4] === 'string' ? h[4] : '',
+    confidence: typeof h[5] === 'string' ? h[5] : 'insufficient',
+    dataCoverage: typeof h[6] === 'number' && Number.isFinite(h[6]) ? h[6] : 0,
+    dimensions,
+    flags: Array.isArray(h[8]) ? h[8].map(decodeFlag) : [],
+    summary: typeof h[9] === 'string' ? h[9] : '',
+    liveActivity: liveActivityRaw
+      ? {
+          status: typeof liveActivityRaw[0] === 'string' ? liveActivityRaw[0] : 'unknown',
+          daysSincePush: typeof liveActivityRaw[1] === 'number' ? liveActivityRaw[1] : null,
+          daysSinceRelease: null,
+          activityScore: typeof liveActivityRaw[2] === 'number' ? liveActivityRaw[2] : null,
+        }
+      : undefined,
+    liveGuardrail: guardrailRaw
+      ? {
+          rule: String(guardrailRaw[0] ?? 'archived'),
+          capScore: Number(guardrailRaw[1] ?? 0),
+          capVerdict: guardrailRaw[2] === 'fair' ? 'fair' : 'caution',
+          downgraded: Boolean(guardrailRaw[3]),
+          historicalScore: Number(guardrailRaw[4] ?? 0),
+          historicalVerdict: typeof guardrailRaw[5] === 'string' ? guardrailRaw[5] : 'caution',
+          reason_zh: String(guardrailRaw[6] ?? ''),
+          reason_en: '',
+        }
+      : null,
+  };
+
+  let live = null;
+  if (Array.isArray(raw.live)) {
+    const l = raw.live;
+    const lr = Array.isArray(l[6]) ? l[6] : null;
+    const la = Array.isArray(l[7]) ? l[7] : null;
+    live = {
+      pushedAt: typeof l[0] === 'string' ? l[0] : null,
+      archived: Boolean(l[1]),
+      disabled: Boolean(l[2]),
+      license: typeof l[3] === 'string' ? l[3] : null,
+      topics: Array.isArray(l[4]) ? l[4].filter((item) => typeof item === 'string') : [],
+      releaseStatus: ['ok', 'none', 'not_checked'].includes(l[5]) ? l[5] : 'not_checked',
+      latestRelease: lr
+        ? {
+            tag: String(lr[0] ?? ''),
+            publishedAt: typeof lr[1] === 'string' ? lr[1] : null,
+            url: null,
+          }
+        : null,
+      liveActivity: la
+        ? {
+            status: typeof la[0] === 'string' ? la[0] : 'unknown',
+            daysSincePush: typeof la[1] === 'number' ? la[1] : null,
+            daysSinceRelease: null,
+            activityScore: typeof la[2] === 'number' ? la[2] : null,
+          }
+        : undefined,
+      flags: Array.isArray(l[8]) ? l[8].map(decodeFlag) : [],
+    };
+  }
+
+  let forecast = null;
+  if (Array.isArray(raw.forecast)) {
+    const f = raw.forecast;
+    forecast = {
+      direction: typeof f[0] === 'string' ? f[0] : 'stable',
+      changePct: typeof f[1] === 'number' && Number.isFinite(f[1]) ? f[1] : null,
+      confidence: typeof f[2] === 'string' ? f[2] : 'low',
+      sourcePeriod: typeof f[3] === 'string' ? f[3] : '',
+    };
+  }
+
+  return {
+    full_name: raw.full_name,
+    owner: raw.owner,
+    repo: raw.repo,
+    description: raw.description ?? null,
+    language: raw.language ?? null,
+    stars: raw.stars ?? null,
+    openrank: raw.openrank ?? null,
+    period: raw.period ?? null,
+    tags: Array.isArray(raw.tags) ? raw.tags : [],
+    segments: Array.isArray(raw.segments) ? raw.segments : [],
+    domain: raw.domain,
+    source: raw.source,
+    createdAt: raw.createdAt ?? null,
+    pushedAt: raw.pushedAt ?? null,
+    health,
+    live,
+    forecast,
+  };
+}
+
+/** Build the compact index document written to public/data/index.json. */
+export function buildIndex(repos, { generatedAt = new Date().toISOString() } = {}) {
+  const list = Array.isArray(repos) ? repos : [];
+  return {
+    version: INDEX_VERSION,
+    generatedAt,
+    count: list.length,
+    format: 'compact-arrays',
+    schema: INDEX_SCHEMA,
+    repos: list.map(toIndexEntry),
+  };
+}
+
+/** Validate generated index.json against schema and (optionally) the full dataset. */
+export function validateIndex(index, dataset = null) {
+  const errors = [];
+  const add = (message) => errors.push(message);
+  if (!isPlainObject(index)) return { ok: false, errors: ['index must be an object'] };
+  if (index.version !== INDEX_VERSION) add(`index.version must be ${INDEX_VERSION}`);
+  if (typeof index.generatedAt !== 'string' || !Number.isFinite(Date.parse(index.generatedAt))) {
+    add('index.generatedAt must be a parseable timestamp');
+  }
+  if (!Array.isArray(index.repos)) {
+    return { ok: false, errors: [...errors, 'index.repos must be an array'] };
+  }
+  if (index.count !== index.repos.length) add('index.count must equal index.repos.length');
+  if (index.format !== 'compact-arrays') add('index.format must be "compact-arrays"');
+  if (!isPlainObject(index.schema)) add('index.schema must be an object');
+
+  const seen = new Set();
+  const baseKeys = [
+    'full_name',
+    'owner',
+    'repo',
+    'description',
+    'language',
+    'stars',
+    'openrank',
+    'period',
+    'tags',
+    'segments',
+    'domain',
+    'source',
+    'createdAt',
+    'pushedAt',
+  ];
+  const fullByKey = new Map();
+  if (Array.isArray(dataset)) {
+    for (const repo of dataset) {
+      if (repo && typeof repo.full_name === 'string') {
+        fullByKey.set(repo.full_name.toLowerCase(), repo);
+      }
+    }
+    if (dataset.length !== index.repos.length) {
+      add(`index contains ${index.repos.length} entries but dataset has ${dataset.length}`);
+    }
+  }
+
+  index.repos.forEach((raw, position) => {
+    const label = `index.repos[${position}]${typeof raw?.full_name === 'string' ? ` (${raw.full_name})` : ''}`;
+    const fail = (message) => add(`${label}: ${message}`);
+    if (!isPlainObject(raw)) {
+      fail('entry must be an object');
+      return;
+    }
+    for (const key of baseKeys) {
+      if (!(key in raw)) fail(`missing "${key}"`);
+    }
+    for (const forbidden of ['metrics', 'review', 'reviewSource', 'addedAt', 'forecastReason']) {
+      if (forbidden in raw) fail(`must not contain "${forbidden}"`);
+    }
+    if (typeof raw.full_name !== 'string' || !raw.full_name.includes('/')) {
+      fail('full_name must be owner/repo');
+    } else {
+      const key = raw.full_name.toLowerCase();
+      if (seen.has(key)) fail('duplicate full_name');
+      seen.add(key);
+    }
+    if (!Array.isArray(raw.health) || raw.health.length !== INDEX_SCHEMA.health.length) {
+      fail(`health must be a ${INDEX_SCHEMA.health.length}-item array`);
+    } else if (Array.isArray(raw.health[7]) && raw.health[7].length !== 5) {
+      fail('health.dimensions must have 5 values');
+    }
+    if (raw.live !== null && (!Array.isArray(raw.live) || raw.live.length !== INDEX_SCHEMA.live.length)) {
+      fail(`live must be null or a ${INDEX_SCHEMA.live.length}-item array`);
+    } else if (Array.isArray(raw.live)) {
+      if (Array.isArray(raw.live[6])) {
+        if (raw.live[6].length !== INDEX_SCHEMA.latestRelease.length) fail('live.latestRelease must have 2 values');
+      } else if (raw.live[6] !== null) fail('live.latestRelease must be an array or null');
+      if (raw.live[7] !== null && (!Array.isArray(raw.live[7]) || raw.live[7].length !== 3)) {
+        fail('live.liveActivity must be a 3-item array or null');
+      }
+    }
+    if (raw.forecast !== null && (!Array.isArray(raw.forecast) || raw.forecast.length !== INDEX_SCHEMA.forecast.length)) {
+      fail(`forecast must be null or a ${INDEX_SCHEMA.forecast.length}-item array`);
+    }
+
+    const decoded = decodeIndexEntry(raw);
+    if (decoded && typeof decoded.full_name === 'string' && !decoded.full_name.includes('/')) {
+      fail('decoded full_name invalid');
+    }
+    if (decoded && fullByKey.size > 0) {
+      const full = fullByKey.get(String(raw.full_name).toLowerCase());
+      if (!full) {
+        fail('full_name not found in dataset');
+      } else {
+        if (decoded.health.score !== full.health?.score) fail('health.score differs from dataset');
+        if (decoded.openrank !== full.openrank) fail('openrank differs from dataset');
+        if ((decoded.live?.pushedAt ?? null) !== (full.live?.pushedAt ?? null)) fail('live.pushedAt differs from dataset');
+        const forecastDirection = full.forecast?.direction ?? null;
+        if ((decoded.forecast?.direction ?? null) !== forecastDirection) {
+          fail('forecast.direction differs from dataset');
+        }
+      }
+    }
+  });
+
+  if (Array.isArray(dataset) && seen.size !== dataset.length) {
+    add('index does not cover every dataset repo');
+  }
+  return { ok: errors.length === 0, errors };
+}
+
+export { repoShardFilename, repoShardSlug } from './shard.mjs';

@@ -24,13 +24,13 @@ import { matchReposForDeveloper, type DevMatch } from '../lib/devMatch';
 import { DOMAIN_LABELS, formatScore } from '../lib/health';
 import { safeExternalUrl } from '../lib/links';
 import { devHash, repoHash } from '../lib/routes';
-import type { Repo } from '../types';
+import type { IndexRepo } from '../types';
 
 const EXAMPLES = ['antfu', 'torvalds', 'sindresorhus'];
 
 interface DevViewProps {
   username: string | null;
-  repos: Repo[];
+  repos: IndexRepo[];
 }
 
 export function DevView({ username, repos }: DevViewProps) {
@@ -238,7 +238,7 @@ function downloadTextFile(filename: string, content: string): void {
   }
 }
 
-function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: Repo[] }) {
+function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: IndexRepo[] }) {
   const loginResult = useMemo(() => normalizeGithubLogin(rawUsername), [rawUsername]);
   const login = loginResult ?? rawUsername.trim();
   const [profile, setProfile] = useState<LoadedProfile | null>(null);
