@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-12-24T15:15:13.513Z",
+  "generatedAt": "2026-12-25T02:05:01.879Z",
   "windowMonths": 3,
   "method": "近 3 个月均值对比此前 3 个月均值；上升榜使用平滑动量 (recent-prior)/(|prior|+5) 排序；新项目为 2021 年后创建或来自新仓库雷达的高分项目；风险预警优先展示 OpenRank/活跃度下滑与数据化风险信号；预测榜展示未来 6 个月 OpenRank 上升且置信度非低的项目（锚定最新采样月，非相对今天）。",
   "rising": [
     {
       "full_name": "TheAlgorithms/Python",
-      "reason": "近 3 个月 OpenRank 均值 36.53，较此前 3 个月 +263%；Stars 月度增速 +199%；Activity +511%；健康分 64.6（一般）。",
-      "score": 64.6,
+      "reason": "近 3 个月 OpenRank 均值 36.53，较此前 3 个月 +263%；Stars 月度增速 +199%；Activity +511%；健康分 64.5（一般）。",
+      "score": 64.5,
       "verdict": "fair",
       "verdictLabel": "一般",
       "openrankChangePct": 262.6,
@@ -27,8 +27,8 @@
     },
     {
       "full_name": "TheAlgorithms/C-Plus-Plus",
-      "reason": "近 3 个月 OpenRank 均值 10.89，较此前 3 个月 +362%；Stars 月度增速 +41.7%；Activity +967%；健康分 59.8（一般）。",
-      "score": 59.8,
+      "reason": "近 3 个月 OpenRank 均值 10.89，较此前 3 个月 +362%；Stars 月度增速 +41.7%；Activity +967%；健康分 59.7（一般）。",
+      "score": 59.7,
       "verdict": "fair",
       "verdictLabel": "一般",
       "openrankChangePct": 361.6,
@@ -38,8 +38,8 @@
     },
     {
       "full_name": "tailwindlabs/tailwindcss",
-      "reason": "近 3 个月 OpenRank 均值 54.44，较此前 3 个月 +105%；Stars 月度增速 -12.2%；Activity +68.7%；健康分 59.9（一般）。",
-      "score": 59.9,
+      "reason": "近 3 个月 OpenRank 均值 54.44，较此前 3 个月 +105%；Stars 月度增速 -12.2%；Activity +68.7%；健康分 59.8（一般）。",
+      "score": 59.8,
       "verdict": "fair",
       "verdictLabel": "一般",
       "openrankChangePct": 105,
@@ -49,8 +49,8 @@
     },
     {
       "full_name": "TheAlgorithms/Java",
-      "reason": "近 3 个月 OpenRank 均值 26.48，较此前 3 个月 +111%；Stars 月度增速 +56.0%；Activity +243%；健康分 67.9（良好）。",
-      "score": 67.9,
+      "reason": "近 3 个月 OpenRank 均值 26.48，较此前 3 个月 +111%；Stars 月度增速 +56.0%；Activity +243%；健康分 67.8（良好）。",
+      "score": 67.8,
       "verdict": "good",
       "verdictLabel": "良好",
       "openrankChangePct": 111.1,
@@ -60,8 +60,8 @@
     },
     {
       "full_name": "astral-sh/uv",
-      "reason": "近 3 个月 OpenRank 均值 279.17，较此前 3 个月 +70.2%；Stars 月度增速 +117%；Activity +121%；健康分 80.8（优秀）。",
-      "score": 80.8,
+      "reason": "近 3 个月 OpenRank 均值 279.17，较此前 3 个月 +70.2%；Stars 月度增速 +117%；Activity +121%；健康分 80.7（优秀）。",
+      "score": 80.7,
       "verdict": "excellent",
       "verdictLabel": "优秀",
       "openrankChangePct": 70.2,
@@ -84,8 +84,8 @@
     },
     {
       "full_name": "oxc-project/oxc",
-      "reason": "GitHub 创建于 2023-02-09，健康分 73.3（良好），OpenRank 近 3 月上升 40.1%，开发工具。",
-      "score": 73.3,
+      "reason": "GitHub 创建于 2023-02-09，健康分 73.2（良好），OpenRank 近 3 月上升 40.1%，开发工具。",
+      "score": 73.2,
       "verdict": "good",
       "verdictLabel": "良好",
       "openrankChangePct": 40.1,
@@ -95,8 +95,8 @@
     },
     {
       "full_name": "vllm-project/vllm",
-      "reason": "GitHub 创建于 2023-02-09，健康分 72.4（良好），OpenRank 近 3 月上升 34.2%，AI / LLM。",
-      "score": 72.4,
+      "reason": "GitHub 创建于 2023-02-09，健康分 72.3（良好），OpenRank 近 3 月上升 34.2%，AI / LLM。",
+      "score": 72.3,
       "verdict": "good",
       "verdictLabel": "良好",
       "openrankChangePct": 34.2,
@@ -117,8 +117,8 @@
     },
     {
       "full_name": "BerriAI/litellm",
-      "reason": "GitHub 创建于 2023-07-27，健康分 66.4（良好），OpenRank 近 3 月上升 5.7%，AI / LLM。",
-      "score": 66.4,
+      "reason": "GitHub 创建于 2023-07-27，健康分 66.3（良好），OpenRank 近 3 月上升 5.7%，AI / LLM。",
+      "score": 66.3,
       "verdict": "good",
       "verdictLabel": "良好",
       "openrankChangePct": 5.7,
@@ -128,8 +128,8 @@
     },
     {
       "full_name": "astral-sh/ruff",
-      "reason": "GitHub 创建于 2022-08-09，健康分 64.7（一般），OpenRank 近 3 月上升 11.9%，开发工具。",
-      "score": 64.7,
+      "reason": "GitHub 创建于 2022-08-09，健康分 64.6（一般），OpenRank 近 3 月上升 11.9%，开发工具。",
+      "score": 64.6,
       "verdict": "fair",
       "verdictLabel": "一般",
       "openrankChangePct": 11.9,
@@ -153,7 +153,7 @@
     {
       "full_name": "harry0703/MoneyPrinterTurbo",
       "reason": "风险信号（共 4 项）：活跃度明显下降 —— 近 3 个月（2024-08~2024-10）Activity 均值 28.9，较此前 3 个月（2024-05~2024-07）62.3 下降 53.7%。",
-      "score": 16.1,
+      "score": 16,
       "verdict": "caution",
       "verdictLabel": "需谨慎",
       "openrankChangePct": -70,
@@ -175,7 +175,7 @@
     {
       "full_name": "psf/requests",
       "reason": "风险信号（共 4 项）：活跃度明显下降 —— 近 3 个月（2024-08~2024-10）Activity 均值 32.6，较此前 3 个月（2024-05~2024-07）65.6 下降 50.3%。",
-      "score": 15.2,
+      "score": 15.1,
       "verdict": "caution",
       "verdictLabel": "需谨慎",
       "openrankChangePct": -59,
@@ -186,7 +186,7 @@
     {
       "full_name": "JetBrains/compose-multiplatform",
       "reason": "风险信号（共 3 项）：活跃度明显下降 —— 近 3 个月（2024-08~2024-10）Activity 均值 66.8，较此前 3 个月（2024-05~2024-07）267.8 下降 75.1%。",
-      "score": 17.4,
+      "score": 17.3,
       "verdict": "caution",
       "verdictLabel": "需谨慎",
       "openrankChangePct": -57.1,
@@ -197,7 +197,7 @@
     {
       "full_name": "Anduin2017/HowToCook",
       "reason": "风险信号（共 4 项）：活跃度明显下降 —— 近 3 个月（2024-08~2024-10）Activity 均值 13.3，较此前 3 个月（2024-05~2024-07）32.3 下降 58.7%。",
-      "score": 22.6,
+      "score": 22.5,
       "verdict": "caution",
       "verdictLabel": "需谨慎",
       "openrankChangePct": -57,
@@ -209,8 +209,8 @@
   "forecasts": [
     {
       "full_name": "langchain-ai/langgraph",
-      "reason": "预测未来 6 个月 OpenRank（自 2024-10 的 87.84 至 2025-04 约 262.59）变化 +199%，置信度low，回测 MAPE 54.2%；当前健康分 60.5（一般）。",
-      "score": 60.5,
+      "reason": "预测未来 6 个月 OpenRank（自 2024-10 的 87.84 至 2025-04 约 262.59）变化 +199%，置信度low，回测 MAPE 54.2%；当前健康分 60.3（一般）。",
+      "score": 60.3,
       "verdict": "fair",
       "verdictLabel": "一般",
       "openrankChangePct": 46.6,
@@ -220,8 +220,8 @@
     },
     {
       "full_name": "unslothai/unsloth",
-      "reason": "预测未来 6 个月 OpenRank（自 2024-10 的 79.8 至 2025-04 约 146.28）变化 +83.3%，置信度medium，回测 MAPE 27%；当前健康分 60.8（一般）。",
-      "score": 60.8,
+      "reason": "预测未来 6 个月 OpenRank（自 2024-10 的 79.8 至 2025-04 约 146.28）变化 +83.3%，置信度medium，回测 MAPE 27%；当前健康分 60.7（一般）。",
+      "score": 60.7,
       "verdict": "fair",
       "verdictLabel": "一般",
       "openrankChangePct": 14.2,
@@ -231,8 +231,8 @@
     },
     {
       "full_name": "C4illin/ConvertX",
-      "reason": "预测未来 6 个月 OpenRank（自 2024-10 的 6.92 至 2025-04 约 12.27）变化 +77.3%，置信度medium，回测 MAPE 17.5%；当前健康分 54.4（一般）。",
-      "score": 54.4,
+      "reason": "预测未来 6 个月 OpenRank（自 2024-10 的 6.92 至 2025-04 约 12.27）变化 +77.3%，置信度medium，回测 MAPE 17.5%；当前健康分 54.2（一般）。",
+      "score": 54.2,
       "verdict": "fair",
       "verdictLabel": "一般",
       "openrankChangePct": 82.8,
@@ -242,8 +242,8 @@
     },
     {
       "full_name": "ollama/ollama",
-      "reason": "预测未来 6 个月 OpenRank（自 2024-10 的 285.2 至 2025-04 约 439.17）变化 +54.0%，置信度medium，回测 MAPE 18.2%；当前健康分 59.7（一般）。",
-      "score": 59.7,
+      "reason": "预测未来 6 个月 OpenRank（自 2024-10 的 285.2 至 2025-04 约 439.17）变化 +54.0%，置信度medium，回测 MAPE 18.2%；当前健康分 59.5（一般）。",
+      "score": 59.5,
       "verdict": "fair",
       "verdictLabel": "一般",
       "openrankChangePct": -7.1,
@@ -253,8 +253,8 @@
     },
     {
       "full_name": "junegunn/fzf",
-      "reason": "预测未来 6 个月 OpenRank（自 2024-10 的 18.38 至 2025-04 约 27.54）变化 +49.8%，置信度medium，回测 MAPE 29.9%；当前健康分 31.0（需谨慎）。",
-      "score": 31,
+      "reason": "预测未来 6 个月 OpenRank（自 2024-10 的 18.38 至 2025-04 约 27.54）变化 +49.8%，置信度medium，回测 MAPE 29.9%；当前健康分 30.8（需谨慎）。",
+      "score": 30.8,
       "verdict": "caution",
       "verdictLabel": "需谨慎",
       "openrankChangePct": -26.4,
@@ -264,8 +264,8 @@
     },
     {
       "full_name": "langflow-ai/langflow",
-      "reason": "预测未来 6 个月 OpenRank（自 2024-10 的 122.69 至 2025-04 约 183.27）变化 +49.4%，置信度medium，回测 MAPE 15.5%；当前健康分 64.3（一般）。",
-      "score": 64.3,
+      "reason": "预测未来 6 个月 OpenRank（自 2024-10 的 122.69 至 2025-04 约 183.27）变化 +49.4%，置信度medium，回测 MAPE 15.5%；当前健康分 64.2（一般）。",
+      "score": 64.2,
       "verdict": "fair",
       "verdictLabel": "一般",
       "openrankChangePct": 46.2,

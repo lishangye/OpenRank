@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-12-24T15:15:13.513Z",
+  "generatedAt": "2026-12-25T02:05:01.879Z",
   "latestPeriod": "2024-10",
-  "liveFetchedAt": "2026-12-24T15:15:13.513Z",
+  "liveFetchedAt": "2026-12-25T02:05:01.879Z",
   "counts": {
     "total": 263,
     "legacy": 106,
@@ -10,17 +10,17 @@
     "highScore": 18,
     "withOpenrank": 263,
     "withMetrics": 259,
-    "withCompleteMetrics": 240,
-    "withHealth": 247,
-    "highConfidence": 238,
+    "withCompleteMetrics": 239,
+    "withHealth": 246,
+    "highConfidence": 237,
     "withLive": 262,
     "liveArchived": 2,
     "liveInactive": 16,
     "withForecast": 259,
     "forecastDirections": {
-      "rising": 107,
+      "rising": 108,
       "stable": 48,
-      "falling": 104
+      "falling": 103
     },
     "languages": 27,
     "domains": {
@@ -36,16 +36,16 @@
     },
     "verdicts": {
       "excellent": 1,
-      "good": 32,
+      "good": 30,
       "fair": 100,
-      "caution": 114,
-      "insufficient": 16
+      "caution": 115,
+      "insufficient": 17
     },
     "confidence": {
-      "high": 238,
+      "high": 237,
       "medium": 9,
       "low": 0,
-      "insufficient": 16
+      "insufficient": 17
     },
     "reviews": {
       "total": 263,
@@ -84,9 +84,9 @@
         "change_requests",
         "new_contributors"
       ],
-      "reposAttempted": 285,
-      "requests": 2850,
-      "succeeded": 2657,
+      "reposAttempted": 284,
+      "requests": 2840,
+      "succeeded": 2647,
       "notFound": 193,
       "failures": 0
     },
@@ -105,12 +105,12 @@
       "missing": 1,
       "rateLimited": 0,
       "skippedForBudget": 0,
-      "releaseNotFound": 64,
+      "releaseNotFound": 62,
       "repoRequests": 263,
       "releaseRequests": 262,
       "requests": 525,
-      "remaining": 4708,
-      "resetAt": "2026-12-24T15:24:20.000Z"
+      "remaining": 4711,
+      "resetAt": "2026-12-25T03:02:13.000Z"
     },
     "partialFailure": true
   },
