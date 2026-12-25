@@ -87,7 +87,7 @@ function buildRisingCandidates(entries) {
 }
 
 function isNewProject(repo, referenceTime) {
-  if (repo.source === 'radar') return true;
+  if (Array.isArray(repo.segments) && repo.segments.includes('radar')) return true;
   const created = parseTime(repo.createdAt);
   if (created !== null) return created >= Date.parse('2021-01-01T00:00:00Z');
   const added = parseTime(repo.addedAt);
