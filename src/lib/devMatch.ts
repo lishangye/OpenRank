@@ -1,7 +1,12 @@
 import type { Domain, IndexRepo } from '../types';
 import type { DevStats } from './devProfile';
 import { formatDateOnly } from './format';
-import { DOMAIN_LABELS } from './health';
+import {
+  DOMAIN_LABELS,
+  DOMAIN_LABELS_EN,
+  localizedVerdictLabel,
+} from './health';
+import type { Lang } from './i18nDict';
 
 export interface DevMatchBreakdown {
   language: number;
@@ -24,6 +29,7 @@ export interface DevMatchOptions {
   limit?: number;
   excludeFullNames?: ReadonlySet<string> | string[];
   now?: number | string | Date;
+  lang?: Lang;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -68,6 +74,8 @@ export function matchReposForDeveloper(
   if (list.length === 0) return [];
   const limit = Math.round(clamp(options.limit ?? 8, 1, 8));
   const nowMs = resolveNow(options.now);
+  const en = options.lang === 'en';
+  const domainLabels = en ? DOMAIN_LABELS_EN : DOMAIN_LABELS;
 
   const languageShares = new Map<string, number>();
   for (const item of stats.languages) {
@@ -149,43 +157,84 @@ export function matchReposForDeveloper(
     const baseScore = clamp(languagePoints + domainPoints + topicPoints + catalogPoints, 0, 100);
 
     const reasons: string[] = [];
-    if (langShare > 0 && language) {
-      reasons.push(
-        `主语言匹配：${language}（你 ${Math.round(langShare * 100)}% 原创仓库）`,
-      );
-    }
-    if (domainShare > 0) {
-      reasons.push(
-        `领域匹配：${DOMAIN_LABELS[repo.domain] ?? repo.domain}（你 ${Math.round(domainShare * 100)}% 原创仓库）`,
-      );
-    }
-    if (overlap.length > 0) {
-      reasons.push(`话题重叠：${overlap.slice(0, 4).map((tag) => `#${tag}`).join('、')}`);
-    }
-    if (Number.isFinite(healthScore)) {
-      reasons.push(
-        `目录健康分 ${healthScore.toFixed(1)}${repo.health?.verdictLabel ? `（${repo.health.verdictLabel}）` : ''}`,
-      );
-    }
-    if (archived) {
-      reasons.push('实时信号：仓库已归档或禁用，建议谨慎参考');
-    } else if (recentPush && pushedAt) {
-      reasons.push(`近期活跃（最近推送 ${formatDateOnly(pushedAt)}）`);
-    } else if (liveOpen && live?.pushedAt) {
-      reasons.push(`最近推送 ${formatDateOnly(live.pushedAt)}`);
-    }
-    if (forecastRising) {
-      const pct =
-        repo.forecast?.changePct !== null && repo.forecast?.changePct !== undefined
-          ? ` ${repo.forecast.changePct > 0 ? '+' : ''}${repo.forecast.changePct.toFixed(1)}%`
-          : '';
-      reasons.push(`OpenRank 预测上升${pct}`);
-    }
-    if (languagePoints + domainPoints + topicPoints === 0) {
-      reasons.unshift('公开原创仓库信号较少，暂按目录健康度与活跃度推荐');
-    }
-    if (reasons.length === 0) {
-      reasons.push('目录收录项目（与你的公开技术栈重合有限）');
+    if (en) {
+      if (langShare > 0 && language) {
+        reasons.push(
+          `Primary language match: ${language} (${Math.round(langShare * 100)}% of your original repos)`,
+        );
+      }
+      if (domainShare > 0) {
+        reasons.push(
+          `Domain match: ${domainLabels[repo.domain] ?? repo.domain} (${Math.round(domainShare * 100)}% of your original repos)`,
+        );
+      }
+      if (overlap.length > 0) {
+        reasons.push(`Topic overlap: ${overlap.slice(0, 4).map((tag) => `#${tag}`).join(', ')}`);
+      }
+      if (Number.isFinite(healthScore)) {
+        reasons.push(
+          `Catalog health score ${healthScore.toFixed(1)} (${localizedVerdictLabel(repo.health?.verdict ?? 'insufficient', 'en')})`,
+        );
+      }
+      if (archived) {
+        reasons.push('Live signal: repository archived or disabled; treat with caution');
+      } else if (recentPush && pushedAt) {
+        reasons.push(`Recently active (last push ${formatDateOnly(pushedAt)})`);
+      } else if (liveOpen && live?.pushedAt) {
+        reasons.push(`Last push ${formatDateOnly(live.pushedAt)}`);
+      }
+      if (forecastRising) {
+        const pct =
+          repo.forecast?.changePct !== null && repo.forecast?.changePct !== undefined
+            ? ` ${repo.forecast.changePct > 0 ? '+' : ''}${repo.forecast.changePct.toFixed(1)}%`
+            : '';
+        reasons.push(`OpenRank forecast rising${pct}`);
+      }
+      if (languagePoints + domainPoints + topicPoints === 0) {
+        reasons.unshift('Limited public original-repo signal; ranking by catalog health and activity for now');
+      }
+      if (reasons.length === 0) {
+        reasons.push('Catalog project (limited overlap with your public stack)');
+      }
+    } else {
+      if (langShare > 0 && language) {
+        reasons.push(
+          `主语言匹配：${language}（你 ${Math.round(langShare * 100)}% 原创仓库）`,
+        );
+      }
+      if (domainShare > 0) {
+        reasons.push(
+          `领域匹配：${DOMAIN_LABELS[repo.domain] ?? repo.domain}（你 ${Math.round(domainShare * 100)}% 原创仓库）`,
+        );
+      }
+      if (overlap.length > 0) {
+        reasons.push(`话题重叠：${overlap.slice(0, 4).map((tag) => `#${tag}`).join('、')}`);
+      }
+      if (Number.isFinite(healthScore)) {
+        reasons.push(
+          `目录健康分 ${healthScore.toFixed(1)}${repo.health?.verdictLabel ? `（${repo.health.verdictLabel}）` : ''}`,
+        );
+      }
+      if (archived) {
+        reasons.push('实时信号：仓库已归档或禁用，建议谨慎参考');
+      } else if (recentPush && pushedAt) {
+        reasons.push(`近期活跃（最近推送 ${formatDateOnly(pushedAt)}）`);
+      } else if (liveOpen && live?.pushedAt) {
+        reasons.push(`最近推送 ${formatDateOnly(live.pushedAt)}`);
+      }
+      if (forecastRising) {
+        const pct =
+          repo.forecast?.changePct !== null && repo.forecast?.changePct !== undefined
+            ? ` ${repo.forecast.changePct > 0 ? '+' : ''}${repo.forecast.changePct.toFixed(1)}%`
+            : '';
+        reasons.push(`OpenRank 预测上升${pct}`);
+      }
+      if (languagePoints + domainPoints + topicPoints === 0) {
+        reasons.unshift('公开原创仓库信号较少，暂按目录健康度与活跃度推荐');
+      }
+      if (reasons.length === 0) {
+        reasons.push('目录收录项目（与你的公开技术栈重合有限）');
+      }
     }
 
     candidates.push({

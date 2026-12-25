@@ -180,8 +180,10 @@ export function validateLiveActivity(activity, add, prefix = 'liveActivity') {
 export function buildLiveFlags(live) {
   const flags = [];
   if (!live || typeof live !== 'object') return flags;
-  const add = (id, severity, label_zh, label_en, evidence) => {
-    flags.push({ id, severity, label_zh, label_en, evidence });
+  const add = (id, severity, label_zh, label_en, evidence, evidence_en) => {
+    const flag = { id, severity, label_zh, label_en, evidence };
+    if (evidence_en) flag.evidence_en = evidence_en;
+    flags.push(flag);
   };
   const fetchedAt = toIsoOrNull(live.fetchedAt) ?? new Date().toISOString();
   const fetchedDate = fetchedAt.slice(0, 10);
@@ -193,6 +195,7 @@ export function buildLiveFlags(live) {
       '实时信号：仓库已归档',
       'Live signal: repository is archived',
       `GitHub 实时元数据（${fetchedDate} 抓取）显示仓库已归档（archived=true），通常不再接受新维护。`,
+      `Live GitHub metadata (fetched ${fetchedDate}) reports the repository is archived (archived=true); it usually no longer receives maintenance.`,
     );
   }
   if (live.disabled) {
@@ -202,6 +205,7 @@ export function buildLiveFlags(live) {
       '实时信号：仓库已禁用',
       'Live signal: repository is disabled',
       `GitHub 实时元数据（${fetchedDate} 抓取）显示仓库已被禁用（disabled=true）。`,
+      `Live GitHub metadata (fetched ${fetchedDate}) reports the repository is disabled (disabled=true).`,
     );
   }
 
@@ -213,6 +217,7 @@ export function buildLiveFlags(live) {
       '实时信号：超过 1 年未推送',
       'Live signal: no push for over a year',
       `GitHub 最近推送于 ${live.pushedAt.slice(0, 10)}，距实时抓取（${fetchedDate}）已 ${pushedDays} 天（≥${LIVE_STALE_DAYS} 天未推送）。`,
+      `Latest GitHub push was ${live.pushedAt.slice(0, 10)}, ${pushedDays} days before the live fetch (${fetchedDate}) (≥${LIVE_STALE_DAYS} days without push).`,
     );
   } else if (pushedDays !== null && pushedDays >= LIVE_HALF_YEAR_DAYS) {
     add(
@@ -221,6 +226,7 @@ export function buildLiveFlags(live) {
       '实时信号：超过 180 天未推送',
       'Live signal: no push for over 180 days',
       `GitHub 最近推送于 ${live.pushedAt.slice(0, 10)}，距实时抓取（${fetchedDate}）已 ${pushedDays} 天（≥${LIVE_HALF_YEAR_DAYS} 天未推送）。`,
+      `Latest GitHub push was ${live.pushedAt.slice(0, 10)}, ${pushedDays} days before the live fetch (${fetchedDate}) (≥${LIVE_HALF_YEAR_DAYS} days without push).`,
     );
   }
 
@@ -233,6 +239,7 @@ export function buildLiveFlags(live) {
         '实时信号：最新 Release 超过 365 天',
         'Live signal: latest release is older than 365 days',
         `最新 GitHub Release ${live.latestRelease.tag} 发布于 ${live.latestRelease.publishedAt.slice(0, 10)}，距实时抓取（${fetchedDate}）已 ${releaseDays} 天；若项目通过其他渠道分发可忽略。`,
+        `Latest GitHub Release ${live.latestRelease.tag} was published on ${live.latestRelease.publishedAt.slice(0, 10)}, ${releaseDays} days before the live fetch (${fetchedDate}); ignore this if releases are distributed elsewhere.`,
       );
     }
   } else if (live.releaseStatus === 'none') {
@@ -242,6 +249,7 @@ export function buildLiveFlags(live) {
       '实时信号：未发现 GitHub Release',
       'Live signal: no GitHub release found',
       'GitHub Releases API 未返回已发布的 Release（项目可能通过 tag、包管理器或源码分发，不代表停止维护）。',
+      'The GitHub Releases API returned no published release (the project may distribute via tags, package managers or source code; this does not mean maintenance stopped).',
     );
   }
 

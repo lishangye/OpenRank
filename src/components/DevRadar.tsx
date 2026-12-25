@@ -1,6 +1,8 @@
 import type { DevDimension } from '../lib/devProfile';
+import { useI18n } from '../lib/i18n';
 
 export function DevRadar({ dimensions }: { dimensions: DevDimension[] }) {
+  const { lang } = useI18n();
   const size = 280;
   const center = size / 2;
   const maxRadius = 88;
@@ -25,7 +27,7 @@ export function DevRadar({ dimensions }: { dimensions: DevDimension[] }) {
     .join(' ');
 
   return (
-    <svg className="radar-svg dev-radar-svg" viewBox={`0 0 ${size} ${size}`} role="img" aria-label="开发者六维画像雷达图">
+    <svg className="radar-svg dev-radar-svg" viewBox={`0 0 ${size} ${size}`} role="img" aria-label={lang === 'en' ? 'Six-dimension developer radar chart' : '开发者六维画像雷达图'}>
       {gridLevels.map((level) => {
         const points = dimensions
           .map((_, index) => {
@@ -80,7 +82,7 @@ export function DevRadar({ dimensions }: { dimensions: DevDimension[] }) {
             dominantBaseline="middle"
             className="radar-label"
           >
-            {dimension.shortLabel}
+            {lang === 'en' ? dimension.shortLabelEn : dimension.shortLabel}
             <tspan className="radar-label-score"> {Math.round(values[index])}</tspan>
           </text>
         );

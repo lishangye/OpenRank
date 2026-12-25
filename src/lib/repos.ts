@@ -1,4 +1,4 @@
-import type { Domain, IndexRepo, Repo, Segment } from '../types';
+import type { Domain, IndexRepo, Repo, Segment, VerdictKey } from '../types';
 import { DOMAIN_LABELS, DOMAIN_ORDER, latestMetricValue } from './health';
 
 export type SortKey = 'health' | 'openrank' | 'activity' | 'growth';
@@ -8,6 +8,7 @@ export interface RepoFilters {
   language?: string;
   domain?: string;
   segment?: string;
+  verdict?: string;
   favoritesOnly?: boolean;
   favorites?: ReadonlySet<string>;
 }
@@ -45,11 +46,13 @@ export function filterRepos(repos: IndexRepo[], filters: RepoFilters = {}): Inde
   const language = (filters.language ?? '').trim().toLowerCase();
   const domain = (filters.domain ?? '').trim();
   const segment = (filters.segment ?? '').trim();
+  const verdict = (filters.verdict ?? '').trim();
   const favoritesOnly = Boolean(filters.favoritesOnly);
   const favorites = filters.favorites;
 
   return repos.filter((repo) => {
     if (segment && !repo.segments.includes(segment as Segment)) return false;
+    if (verdict && repo.health?.verdict !== verdict) return false;
     if (domain && repo.domain !== domain) return false;
     if (language && (repo.language ?? '').toLowerCase() !== language) return false;
     if (favoritesOnly && (!favorites || !favorites.has(repo.full_name))) return false;
@@ -153,6 +156,31 @@ export function deriveSegmentCounts(repos: IndexRepo[]): Record<Segment, number>
   }
   return counts;
 }
+
+export const VERDICT_ORDER: VerdictKey[] = [
+  'excellent',
+  'good',
+  'fair',
+  'caution',
+  'insufficient',
+];
+
+export function deriveVerdictCounts(repos: IndexRepo[]): Record<VerdictKey, number> {
+  const counts: Record<VerdictKey, number> = {
+    excellent: 0,
+    good: 0,
+    fair: 0,
+    caution: 0,
+    insufficient: 0,
+  };
+  for (const repo of repos) {
+    const verdict = repo.health?.verdict;
+    if (verdict && verdict in counts) counts[verdict] += 1;
+  }
+  return counts;
+}
+
+export const SEGMENT_ORDER: Segment[] = ['radar', 'established', 'legacy', 'high-score'];
 
 export const SEGMENT_LABELS: Record<Segment, string> = {
   radar: '新仓库雷达',

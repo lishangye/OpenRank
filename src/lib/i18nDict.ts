@@ -162,6 +162,10 @@ export const zh = {
   'home.controls.allDomains': '全部领域',
   'home.controls.language': '语言',
   'home.controls.allLanguages': '全部语言',
+  'home.controls.verdict': '评级',
+  'home.controls.allVerdicts': '全部评级',
+  'home.controls.segment': '分段',
+  'home.controls.allSegments': '全部分段',
   'home.controls.sort': '排序',
   'home.controls.favoritesOnly': '仅看关注',
   'home.controls.clearFilters': '清除筛选',
@@ -516,7 +520,7 @@ export const zh = {
     '只用真实聚合数据生成确定性中文叙述、角色标签、经验阶段、优势与注意事项，并推断适合参与的协作任务类型及其数据证据，不编造经历。',
   'dev.landing.feature3Title': '结合目录的项目匹配',
   'dev.landing.feature3Desc':
-    '将你的语言、领域与 Topics 同 OpenRank 目录 263 个项目的领域/语言/标签比对，结合目录健康分、实时活跃与预测信号做多样性推荐，并链接到体检报告。',
+    '将你的语言、领域与 Topics 同 OpenRank 目录 262 个项目的领域/语言/标签比对，结合目录健康分、实时活跃与预测信号做多样性推荐，并链接到体检报告。',
   'dev.landing.notesTitle': '使用说明与边界',
   'dev.landing.notes':
     'GitHub 匿名 API 限制为每 IP 每小时 60 次；每次查询最多 3 次请求（用户信息 + 最多 2 页仓库），命中 6 小时本机缓存时不重复请求。限流时会显示重置时间，并优先回退到旧缓存。使用 fork 的仓库只统计数量，不进入原创项目的语言/领域/健康类指标；所有分数采用对数或封顶尺度，仅反映公开信号，不代表代码质量或真实资历。项目匹配只把目录健康分/实时信号作为平手参考与推荐理由，不把它们当作你的技能水平；推荐结果固定确定性排序，可复现。',
@@ -724,6 +728,10 @@ export const en: Record<TranslationKey, string> = {
   'home.controls.allDomains': 'All domains',
   'home.controls.language': 'Language',
   'home.controls.allLanguages': 'All languages',
+  'home.controls.verdict': 'Verdict',
+  'home.controls.allVerdicts': 'All verdicts',
+  'home.controls.segment': 'Segment',
+  'home.controls.allSegments': 'All segments',
   'home.controls.sort': 'Sort',
   'home.controls.favoritesOnly': 'Favorites only',
   'home.controls.clearFilters': 'Clear filters',
@@ -1077,7 +1085,7 @@ export const en: Record<TranslationKey, string> = {
     'Uses only real aggregated data to produce a deterministic narrative, role labels, experience stage, strengths and caveats, and infers suitable collaboration task types with data evidence — no fabricated experience.',
   'dev.landing.feature3Title': 'Catalog-aware project matching',
   'dev.landing.feature3Desc':
-    'Compares your languages, domains and Topics against domains/languages/tags of 263 OpenRank catalog projects, combining catalog health scores, live activity and forecast signals for diverse recommendations linked to health reports.',
+    'Compares your languages, domains and Topics against domains/languages/tags of 262 OpenRank catalog projects, combining catalog health scores, live activity and forecast signals for diverse recommendations linked to health reports.',
   'dev.landing.notesTitle': 'Usage notes and boundaries',
   'dev.landing.notes':
     'Anonymous GitHub API is limited to 60 requests per IP per hour; each lookup uses at most 3 requests (user info + up to 2 repo pages) and skips network calls on a fresh 6-hour local cache. Rate limits show reset time and fall back to stale cache first. Forked repos count only as a number and do not enter language/domain/health metrics for original work; all scores use log or capped scales and reflect public signals only, not code quality or real seniority. Project matching uses catalog health/live signals only as tie-breakers and reasons, not as your skill level; recommendations are deterministically ordered and reproducible.',

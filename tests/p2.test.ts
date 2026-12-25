@@ -268,8 +268,8 @@ test('generated public/badges has one valid shields.io endpoint JSON per catalog
   const badgesDir = path.join(ROOT, 'public/badges');
   assert.equal(existsSync(badgesDir), true);
   const files = readdirSync(badgesDir).filter((name) => name.endsWith('.json'));
-  assert.equal(files.length, 263);
-  assert.equal(index.repos.length, 263);
+  assert.equal(files.length, 262);
+  assert.equal(index.repos.length, 262);
   const allowedColors = new Set(Object.values(BADGE_COLORS).concat('red'));
   const expectedNames = new Set(index.repos.map((repo) => `${repoShardSlug(repo.full_name)}.json`));
   for (const file of files) {

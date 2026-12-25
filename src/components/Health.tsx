@@ -2,9 +2,12 @@ import type { HealthInfo, RiskFlag, VerdictKey } from '../types';
 import {
   DIMENSION_ORDER,
   DIMENSION_WEIGHTS,
+  containsHan,
   formatGuardrailNotice,
   formatScore,
   hasLiveGuardrailDowngrade,
+  localizedFlagEvidence,
+  localizedFlagLabel,
   notableRiskCount,
 } from '../lib/health';
 import { useI18n } from '../lib/i18n';
@@ -18,10 +21,17 @@ export function VerdictBadge({
   label?: string;
   className?: string;
 }) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
+  const localizedFallback = t(`verdict.${verdict}`);
+  const resolvedLabel =
+    lang === 'en'
+      ? label && !containsHan(label)
+        ? label
+        : localizedFallback
+      : label ?? localizedFallback;
   return (
     <span className={`verdict-badge verdict-${verdict} ${className}`.trim()}>
-      {label ?? t(`verdict.${verdict}`)}
+      {resolvedLabel}
     </span>
   );
 }
@@ -76,7 +86,7 @@ export function GuardrailCallout({
     verdictLabels[guardrail.historicalVerdict] ?? guardrail.historicalVerdict;
   const reason = lang === 'en' ? guardrail.reason_en : guardrail.reason_zh;
   const finalVerdict =
-    lang === 'en' ? health.verdict : health.verdictLabel;
+    lang === 'en' ? t(`verdict.${health.verdict}`) : health.verdictLabel;
   if (compact) {
     return (
       <p className="guardrail-inline" title={reason}>
@@ -104,7 +114,7 @@ export function GuardrailCallout({
           })}
         </span>
       </div>
-      <p>{reason}。</p>
+      <p>{lang === 'en' ? reason.replace(/[。]+$/, '') + '.' : `${reason}。`}</p>
     </div>
   );
 }
@@ -283,10 +293,10 @@ export function RiskFlagsList({ flags }: { flags: RiskFlag[] }) {
             <span className={`severity-badge severity-${flag.severity}`}>
               {t(`severity.${flag.severity}`)}
             </span>
-            <strong>{lang === 'en' ? flag.label_en : flag.label_zh}</strong>
+            <strong>{localizedFlagLabel(flag, lang)}</strong>
             <span className="risk-id">{flag.id}</span>
           </div>
-          <p className="risk-evidence">{flag.evidence}</p>
+          <p className="risk-evidence">{localizedFlagEvidence(flag, lang)}</p>
         </li>
       ))}
     </ul>

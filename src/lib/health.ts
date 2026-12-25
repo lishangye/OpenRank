@@ -9,6 +9,7 @@ import type {
   LiveActivityStatus,
   Repo,
   RepoMetric,
+  RiskFlag,
   RiskSeverity,
   VerdictKey,
 } from '../types';
@@ -20,11 +21,14 @@ import {
   OVERALL_WEIGHTS,
   VERDICT_META,
   applyLiveGuardrail,
+  buildHealthSummary as sharedBuildHealthSummary,
   calibrateRawScore,
+  computeFeatures,
   scoreFromQuantiles,
   windowStats as sharedWindowStats,
   type WindowStats,
 } from '../../scripts/lib/health.mjs';
+import type { Lang } from './i18nDict';
 import {
   buildAudienceHints,
   generateRecommendations,
@@ -126,6 +130,96 @@ export const SEVERITY_LABELS_EN: Record<RiskSeverity, string> = {
 };
 
 export type MetricField = Exclude<keyof RepoMetric, 'period'>;
+
+const HAN_RE = /[\u3400-\u9fff]/;
+
+export function containsHan(text: string | null | undefined): boolean {
+  return typeof text === 'string' && HAN_RE.test(text);
+}
+
+export function localizedVerdictLabel(verdict: VerdictKey, lang: Lang): string {
+  return lang === 'en' ? VERDICT_LABELS_EN[verdict] : VERDICT_LABELS[verdict];
+}
+
+export function localizedConfidenceLabel(confidence: ConfidenceKey, lang: Lang): string {
+  if (lang === 'en') return CONFIDENCE_LABELS_EN[confidence] ?? confidence;
+  return CONFIDENCE_LABELS[confidence] ?? '不足';
+}
+
+const FLAG_LABEL_EN_BY_ID: Record<string, string> = {
+  'missing-metrics': 'Partial metric coverage',
+  'openrank-drop': 'OpenRank declined over the last 3 months',
+  'activity-drop': 'Activity dropped',
+  'participants-drop': 'Participant count shrank',
+  'new-contributors-drop': 'New contributors declined',
+  'issue-backlog': 'Issue closure rate is low or backlog is growing',
+  'issue-response-slow': 'Issue response is slow',
+  'stars-slowdown': 'Monthly star growth slowed',
+  'stale-data': 'Stale OpenDigger data',
+  'live-archived': 'Live signal: repository is archived',
+  'live-disabled': 'Live signal: repository is disabled',
+  'live-inactive': 'Live signal: no push for over a year',
+  'live-stale-push': 'Live signal: no push for over 180 days',
+  'live-release-gap': 'Live signal: latest release is older than 365 days',
+  'live-no-release': 'Live signal: no GitHub release found',
+  'live-guardrail-archived': 'Live guardrail: repository archived',
+  'live-guardrail-disabled': 'Live guardrail: repository disabled',
+  'live-guardrail-inactive': 'Live guardrail: no push for 365+ days',
+  'live-guardrail-stale': 'Live guardrail: no push for 180+ days',
+};
+
+export function localizedFlagLabel(
+  flag: Pick<RiskFlag, 'id' | 'label_zh' | 'label_en'>,
+  lang: Lang,
+): string {
+  if (lang !== 'en') return flag.label_zh || flag.label_en;
+  const raw = flag.label_en || flag.label_zh;
+  if (!raw || raw === flag.id) return FLAG_LABEL_EN_BY_ID[flag.id] ?? raw;
+  return raw;
+}
+
+export function localizedFlagEvidence(flag: RiskFlag, lang: Lang): string {
+  if (lang === 'zh') return flag.evidence;
+  if (flag.evidence_en && !containsHan(flag.evidence_en)) return flag.evidence_en;
+  if (!containsHan(flag.evidence)) return flag.evidence;
+  return flag.label_en || 'Evidence unavailable in English.';
+}
+
+/**
+ * Format a locale-aware one-paragraph health summary. EN is generated from
+ * structured fields so stored Chinese summaries never leak into English UI.
+ */
+export function formatHealthSummary(
+  repo: {
+    health: HealthInfo;
+    metrics?: RepoMetric[] | null;
+    stars?: number | null;
+    live?: unknown;
+  },
+  lang: Lang = 'zh',
+): string {
+  if (lang === 'zh') {
+    return repo.health.summary || sharedBuildHealthSummary(repo.health as never, computeFeatures({ metrics: repo.metrics, stars: repo.stars }) as never, 'zh');
+  }
+  if (repo.health.summaryEn && !containsHan(repo.health.summaryEn)) return repo.health.summaryEn;
+  const features = computeFeatures({ metrics: repo.metrics ?? [], stars: repo.stars ?? null });
+  const englishHealth = {
+    ...repo.health,
+    flags: (repo.health.flags ?? []).map((flag) => ({
+      ...flag,
+      label_en: localizedFlagLabel(flag, 'en'),
+    })),
+  };
+  const summary = sharedBuildHealthSummary(
+    englishHealth as never,
+    features as never,
+    'en',
+  );
+  if (summary && !containsHan(summary)) return summary;
+  const verdict = localizedVerdictLabel(repo.health.verdict, 'en');
+  const score = repo.health.score === null ? 'Insufficient data' : repo.health.score.toFixed(1);
+  return `Overall health score ${score} (${verdict}, confidence ${localizedConfidenceLabel(repo.health.confidence, 'en')}).`;
+}
 
 export const METRIC_LABELS: Record<MetricField, string> = {
   openrank: 'OpenRank',
@@ -237,7 +331,8 @@ export interface EvidenceRow {
 }
 
 /** Key metric evidence table rows (latest value + recent 3-month comparison). */
-export function buildEvidenceRows(repo: Repo): EvidenceRow[] {
+export function buildEvidenceRows(repo: Repo, lang: Lang = 'zh'): EvidenceRow[] {
+  const en = lang === 'en';
   const metrics = repo.metrics ?? [];
   const openrank = windowStats(metrics, 'openrank');
   const starsMonthly = windowStats(metrics, 'stars');
@@ -275,11 +370,13 @@ export function buildEvidenceRows(repo: Repo): EvidenceRow[] {
     metricRow('openrank', 'OpenRank', openrank, 'openrank'),
     {
       key: 'github-stars',
-      label: 'GitHub 总 Stars',
+      label: en ? 'GitHub Total Stars' : 'GitHub 总 Stars',
       latest: repo.stars === null ? '—' : repo.stars.toLocaleString('en-US'),
       recent:
         starsMonthly?.recentAvg !== null && starsMonthly?.recentAvg !== undefined
-          ? `月均新增 ${formatMetricValue(starsMonthly.recentAvg, 'stars')}`
+          ? en
+            ? `Monthly Avg ${formatMetricValue(starsMonthly.recentAvg, 'stars')}`
+            : `月均新增 ${formatMetricValue(starsMonthly.recentAvg, 'stars')}`
           : '—',
       trend:
         starsMonthly?.changePct !== null && starsMonthly?.changePct !== undefined
@@ -288,11 +385,11 @@ export function buildEvidenceRows(repo: Repo): EvidenceRow[] {
       changePct: starsMonthly?.changePct ?? null,
     },
     metricRow('activity', 'Activity', activity, 'activity'),
-    metricRow('participants', '参与者', participants, 'participants'),
+    metricRow('participants', en ? 'Participants' : '参与者', participants, 'participants'),
     metricRow('attention', 'Attention', attention, 'attention'),
     {
       key: 'issue-response',
-      label: 'Issue 7 天内响应率',
+      label: en ? '7d Issue Response Rate' : 'Issue 7 天内响应率',
       latest:
         response?.latest !== null && response?.latest !== undefined
           ? formatSharePercent(response.latest)
@@ -309,18 +406,33 @@ export function buildEvidenceRows(repo: Repo): EvidenceRow[] {
     },
     {
       key: 'issues',
-      label: 'Issue 新增 / 关闭（近 3 月）',
+      label: en ? 'Issues Opened / Closed (3m)' : 'Issue 新增 / 关闭（近 3 月）',
       latest: `${formatMetricValue(recentSum(metrics, 'issuesNew'), 'issuesNew')} / ${formatMetricValue(recentSum(metrics, 'issuesClosed'), 'issuesClosed')}`,
       recent:
         recentSum(metrics, 'issuesNew') !== null && recentSum(metrics, 'issuesNew')! > 0
-          ? `关闭率 ${formatSharePercent(Math.min(1, (recentSum(metrics, 'issuesClosed') ?? 0) / (recentSum(metrics, 'issuesNew') ?? 1)))}`
+          ? `${en ? 'Close rate' : '关闭率'} ${formatSharePercent(Math.min(1, (recentSum(metrics, 'issuesClosed') ?? 0) / (recentSum(metrics, 'issuesNew') ?? 1)))}`
           : '—',
       trend: '—',
       changePct: null,
     },
-    metricRow('new-contributors', '新增贡献者', newContributors, 'newContributors'),
-    metricRow('change-requests', '变更请求', changeRequests, 'changeRequests'),
-    metricRow('stars-monthly', '月度新增 Stars', starsMonthly, 'stars'),
+    metricRow(
+      'new-contributors',
+      en ? 'New Contributors' : '新增贡献者',
+      newContributors,
+      'newContributors',
+    ),
+    metricRow(
+      'change-requests',
+      en ? 'Change Requests' : '变更请求',
+      changeRequests,
+      'changeRequests',
+    ),
+    metricRow(
+      'stars-monthly',
+      en ? 'Monthly New Stars' : '月度新增 Stars',
+      starsMonthly,
+      'stars',
+    ),
   ];
   return rows;
 }
@@ -360,7 +472,10 @@ export function formatGuardrailNotice(
   const verdictLabels = lang === 'en' ? VERDICT_LABELS_EN : VERDICT_LABELS;
   const histVerdict = verdictLabels[g.historicalVerdict] ?? g.historicalVerdict;
   const finalScore = formatScore(health?.score);
-  const finalVerdict = health?.verdictLabel ?? verdictLabels[g.capVerdict];
+  const finalVerdict =
+    lang === 'en'
+      ? VERDICT_LABELS_EN[health?.verdict ?? g.capVerdict] ?? verdictLabels[g.capVerdict]
+      : health?.verdictLabel ?? verdictLabels[g.capVerdict];
   const reason = lang === 'en' ? g.reason_en : g.reason_zh;
   if (lang === 'en') {
     if (g.downgraded) {

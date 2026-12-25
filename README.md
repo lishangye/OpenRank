@@ -44,7 +44,7 @@ npm run build   # 输出静态站点到 dist/
 
 ## 数据来源与限制
 
-- **数据来源**：GitHub 元数据与可选实时 REST 信号、[OpenDigger](https://oss.x-lab.info/) 公共月度指标（OpenRank、Stars、Activity、Attention、Participants、Issues、Change Requests、New Contributors 等），以及旧版 `rankopen.sql` 转换的 106 条基线；详见[数据来源、同步与限制](docs/data-pipeline.md)。
+- **数据来源**：GitHub 元数据与可选实时 REST 信号、[OpenDigger](https://oss.x-lab.info/) 公共月度指标（OpenRank、Stars、Activity、Attention、Participants、Issues、Change Requests、New Contributors 等），以及旧版 `rankopen.sql` 转换的 105 条基线；详见[数据来源、同步与限制](docs/data-pipeline.md)。
 - **限制**：页面是构建时生成的静态快照，GitHub Pages 每日刷新；OpenDigger 公共数据更新滞后（当前快照最新周期为 2024-10）。健康分、预测与开发者画像只反映公开元数据的代理信号，**不衡量代码质量、安全漏洞、许可证合规或文档质量/真实资历**，趋势预测不构成保证；百分位归一化使分数依赖当前目录构成，不能跨版本快照直接比较绝对分。
 
 ## 参与社区

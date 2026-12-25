@@ -37,7 +37,9 @@ import {
   HEALTH_MODEL_VERSION,
   buildEvidenceRows,
   buildMarkdownReport,
+  containsHan,
   findSimilarRepos,
+  formatHealthSummary,
   formatScore,
   formatSignedPercent,
   liveActivityLabel,
@@ -52,6 +54,7 @@ import {
   CATEGORY_LABELS,
   generateRecommendations,
   PRIORITY_LABELS,
+  localizedRecommendationLinkLabel,
 } from '../lib/recommendations';
 import { compareHash, repoHash } from '../lib/routes';
 import { computeTrend } from '../lib/trend';
@@ -78,6 +81,13 @@ const SOURCE_LABELS: Record<RepoSource, string> = {
   github: 'GitHub Search API（新仓库雷达）',
   manual: '手动收录（scripts/sources.json）',
   curated: '精选成熟项目（scripts/curated-repos.json）',
+};
+
+const SOURCE_LABELS_EN: Record<RepoSource, string> = {
+  legacy: 'Legacy baseline',
+  github: 'GitHub Search radar',
+  manual: 'Manual',
+  curated: 'Curated established',
 };
 
 export function DetailView({
@@ -376,7 +386,7 @@ export function DetailView({
   const hasOpenrankTrend = openrankPoints.some((point) => point.value !== null);
   const hasActivityTrend = activityPoints.some((point) => point.value !== null);
   const hasStarTrend = starPoints.some((point) => point.value !== null);
-  const evidenceRows = buildEvidenceRows(repo);
+  const evidenceRows = buildEvidenceRows(repo, lang);
   const openrankWindow = windowStats(metrics, 'openrank');
   const compareChecked = compare.has(repo.full_name);
   const compareDisabled = !compareChecked && compare.size >= 3;
@@ -482,7 +492,14 @@ export function DetailView({
                 : t('detail.liveBanner.fetched', { date: formatDateTime(liveResult.cachedAt) })}
             </span>
           </div>
-          <p>{liveResult.opendiggerMessage}</p>
+          <p>
+            {lang === 'en'
+              ? liveResult.opendiggerMessageEn ??
+                (containsHan(liveResult.opendiggerMessage)
+                  ? 'OpenDigger historical metrics status is available in the summary below.'
+                  : liveResult.opendiggerMessage)
+              : liveResult.opendiggerMessageZh ?? liveResult.opendiggerMessage}
+          </p>
           {liveResult.mode === 'live-only' ? (
             <p>
               {t('detail.liveBanner.liveOnlyBody')}{' '}
@@ -533,7 +550,10 @@ export function DetailView({
         <div className="detail-head-side">
           <HealthBadge health={health} large />
           <div className="detail-verdict-line">
-            <VerdictBadge verdict={health.verdict} label={health.verdictLabel} />
+            <VerdictBadge
+              verdict={health.verdict}
+              label={lang === 'en' ? t(`verdict.${health.verdict}`) : health.verdictLabel}
+            />
             <RiskCountBadge health={health} />
           </div>
           <div className="detail-actions">
@@ -573,9 +593,9 @@ export function DetailView({
             {t('detail.summary.meta', { coverage: Math.round(health.dataCoverage * 100), months: metrics.length })}
           </span>
         </div>
-        <p className="health-summary-full">{health.summary}</p>
+        <p className="health-summary-full">{formatHealthSummary(currentRepo, lang)}</p>
         <GuardrailCallout health={health} />
-        {repo.reviewSource === 'llm' && repo.review ? (
+        {repo.reviewSource === 'llm' && repo.review && (lang === 'zh' || !containsHan(repo.review)) ? (
           <blockquote className="llm-review">
             <p>{repo.review}</p>
             <footer>
@@ -1003,7 +1023,7 @@ export function DetailView({
                   className="btn-link"
                   onClick={() => setManualRecLang(recLang === 'zh' ? 'en' : 'zh')}
                 >
-                  {recLang === 'zh' ? 'English' : '中文'}
+                  {recLang === 'zh' ? 'English' : 'Chinese'}
                 </button>
               </div>
             </div>
@@ -1043,7 +1063,7 @@ export function DetailView({
                         <span className="action-id">{rec.id}</span>
                       </div>
                       <p className="action-why">
-                        <strong>{t('detail.actionPlan.why')}：</strong>
+                        <strong>{recLang === 'zh' ? '依据：' : 'Why: '}</strong>
                         {recLang === 'zh' ? rec.why_zh : rec.why_en}
                       </p>
                       <ul className="action-steps">
@@ -1061,7 +1081,10 @@ export function DetailView({
                               target="_blank"
                               rel="noreferrer noopener"
                             >
-                              {link.label} ↗
+                              {recLang === 'en'
+                                ? link.label_en ?? localizedRecommendationLinkLabel(link.label, 'en')
+                                : link.label}{' '}
+                              ↗
                             </a>
                           ))}
                         </div>
@@ -1090,7 +1113,10 @@ export function DetailView({
                     <div className="similar-card" key={item.full_name}>
                       <div className="similar-card-head">
                         <a href={repoHash(item.full_name)}>{item.full_name}</a>
-                        <VerdictBadge verdict={item.health.verdict} label={item.health.verdictLabel} />
+                        <VerdictBadge
+                          verdict={item.health.verdict}
+                          label={lang === 'en' ? t(`verdict.${item.health.verdict}`) : item.health.verdictLabel}
+                        />
                       </div>
                       <p className="similar-meta">
                         {t('detail.similar.score', {
@@ -1184,7 +1210,7 @@ export function DetailView({
               </div>
               <div>
                 <dt>{t('detail.aside.source')}</dt>
-                <dd>{SOURCE_LABELS[repo.source]}</dd>
+                <dd>{lang === 'en' ? SOURCE_LABELS_EN[repo.source] : SOURCE_LABELS[repo.source]}</dd>
               </div>
               <div>
                 <dt>{t('detail.aside.addedAt')}</dt>
