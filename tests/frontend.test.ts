@@ -46,6 +46,7 @@ import {
   type ActionPlanState,
 } from '../src/lib/recommendations';
 import { getLiveStatus } from '../src/lib/live';
+import { safeExternalUrl } from '../src/lib/links';
 import { compareHash, parseCompareRepos, parseHashRoute, repoHash } from '../src/lib/routes';
 import { computeTrend } from '../src/lib/trend';
 import { buildWatchSnapshot, computeWatchlistChanges } from '../src/lib/watchlist';
@@ -331,6 +332,20 @@ const repos: Repo[] = [
     review: 'Rust 工具，走势持平。',
   }),
 ];
+
+test('safeExternalUrl normalizes web links and rejects unsafe schemes', () => {
+  assert.equal(safeExternalUrl('https://example.com/docs'), 'https://example.com/docs');
+  assert.equal(safeExternalUrl('HTTP://Example.com'), 'HTTP://Example.com');
+  assert.equal(safeExternalUrl('example.com/docs'), 'https://example.com/docs');
+  assert.equal(safeExternalUrl('  www.example.org  '), 'https://www.example.org');
+  assert.equal(safeExternalUrl('javascript:alert(1)'), null);
+  assert.equal(safeExternalUrl('//evil.example/path'), null);
+  assert.equal(safeExternalUrl('ftp://example.com/file'), null);
+  assert.equal(safeExternalUrl('not a url'), null);
+  assert.equal(safeExternalUrl(''), null);
+  assert.equal(safeExternalUrl(null), null);
+  assert.equal(safeExternalUrl(undefined), null);
+});
 
 test('format helpers format numbers, dates and signed deltas deterministically', () => {
   assert.equal(formatInteger(180546), '180,546');

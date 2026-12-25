@@ -34,7 +34,7 @@ import {
   notableRiskCount,
   windowStats,
 } from '../lib/health';
-import { OPENDIGGER_URL } from '../lib/links';
+import { OPENDIGGER_URL, safeExternalUrl } from '../lib/links';
 import {
   buildAudienceHints,
   CATEGORY_LABELS,
@@ -149,6 +149,7 @@ export function DetailView({
     completedActionIds.has(rec.id),
   ).length;
   const forecast = repo.forecast;
+  const homepageUrl = safeExternalUrl(repo.live?.homepage);
 
   function handleToggleCompare(fullName: string) {
     const result = onToggleCompare(fullName);
@@ -365,7 +366,10 @@ export function DetailView({
                       {repo.live.latestRelease ? (
                         <>
                           <a
-                            href={repo.live.latestRelease.url ?? `https://github.com/${repo.full_name}/releases`}
+                            href={
+                              safeExternalUrl(repo.live.latestRelease.url) ??
+                              `https://github.com/${repo.full_name}/releases`
+                            }
                             target="_blank"
                             rel="noreferrer noopener"
                           >
@@ -408,9 +412,13 @@ export function DetailView({
                     <dt>Homepage</dt>
                     <dd>
                       {repo.live.homepage ? (
-                        <a href={repo.live.homepage} target="_blank" rel="noreferrer noopener">
-                          {repo.live.homepage}
-                        </a>
+                        homepageUrl ? (
+                          <a href={homepageUrl} target="_blank" rel="noreferrer noopener">
+                            {repo.live.homepage}
+                          </a>
+                        ) : (
+                          repo.live.homepage
+                        )
                       ) : (
                         '—'
                       )}
