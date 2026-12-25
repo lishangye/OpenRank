@@ -25,6 +25,7 @@ import { loadRepoShard } from '../lib/data';
 import { formatDateOnly, formatDateTime, formatInteger, formatOpenrank } from '../lib/format';
 import {
   GithubApiError,
+  formatGithubErrorMessage,
   formatResetTime,
   readGithubToken,
   saveGithubToken,
@@ -312,7 +313,7 @@ export function DetailView({
   }
 
   if (!repo && liveError) {
-    const reset = formatResetTime(liveError.rateLimit.resetAt);
+    const reset = formatResetTime(liveError.rateLimit.resetAt, Date.now(), lang);
     const title =
       liveError.kind === 'not_found'
         ? t('detail.liveError.notFoundTitle', { name: `${owner}/${name}` })
@@ -330,7 +331,7 @@ export function DetailView({
           ? t('detail.liveError.rateLimitBody', { reset })
           : liveError.kind === 'network'
             ? t('detail.liveError.networkBody')
-            : liveError.message;
+            : formatGithubErrorMessage(liveError, lang);
     return (
       <div className="detail-view">
         <div className="detail-topline">{backLink}</div>

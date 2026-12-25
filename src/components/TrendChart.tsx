@@ -1,4 +1,5 @@
 import { formatCompact } from '../lib/format';
+import { useI18n } from '../lib/i18n';
 
 export interface TrendPoint {
   period: string;
@@ -17,6 +18,7 @@ const HEIGHT = 190;
 const PADDING = { top: 18, right: 20, bottom: 30, left: 58 };
 
 export function TrendChart({ title, color, points, formatValue }: TrendChartProps) {
+  const { t } = useI18n();
   const valid = points.filter(
     (point): point is { period: string; value: number } =>
       point.value !== null && Number.isFinite(point.value),
@@ -61,7 +63,7 @@ export function TrendChart({ title, color, points, formatValue }: TrendChartProp
         className="trend-svg"
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         role="img"
-        aria-label={`${title} 月度趋势，从 ${firstPeriod} 到 ${lastPeriod}`}
+        aria-label={t('trend.chart.aria', { title, firstPeriod, lastPeriod })}
       >
         {ticks.map((tick, index) => {
           const y = yOf(tick);

@@ -273,6 +273,7 @@ export const zh = {
   'forecast.chart.bandLegend': '不确定性区间（±{band}%，随步长扩大）',
   'forecast.chart.aria': 'OpenRank 预测图：历史截至 {historyPeriod}，预测至 {lastPeriod}',
   'forecast.chart.historyUntil': '历史截至 {period}',
+  'trend.chart.aria': '{title} 月度趋势，从 {firstPeriod} 到 {lastPeriod}',
 
   'compareBar.region': '待对比项目',
   'compareBar.title': '对比篮 {count}/3',
@@ -838,6 +839,7 @@ export const en: Record<TranslationKey, string> = {
   'forecast.chart.bandLegend': 'Uncertainty band (±{band}%, widening with horizon)',
   'forecast.chart.aria': 'OpenRank forecast chart: history through {historyPeriod}, forecast through {lastPeriod}',
   'forecast.chart.historyUntil': 'History through {period}',
+  'trend.chart.aria': '{title} monthly trend from {firstPeriod} to {lastPeriod}',
 
   'compareBar.region': 'Projects to compare',
   'compareBar.title': 'Compare basket {count}/3',
