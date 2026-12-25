@@ -80,10 +80,15 @@ export function CompareView({
       {
         key: 'score',
         label: '综合健康分',
-        hint: '五维加权，目录内百分位',
-        values: found.map((repo) =>
-          repo.health.score === null ? '数据不足' : `${formatScore(repo.health.score)} · ${repo.health.verdictLabel}`,
-        ),
+        hint: 'v1.1 校准分 + 实时护栏',
+        values: found.map((repo) => {
+          if (repo.health.score === null) return '数据不足';
+          const base = `${formatScore(repo.health.score)} · ${repo.health.verdictLabel}`;
+          if (repo.health.liveGuardrail?.downgraded && typeof repo.health.historicalScore === 'number') {
+            return `${base}（实时护栏降级，历史 ${formatScore(repo.health.historicalScore)}）`;
+          }
+          return base;
+        }),
         numeric: found.map((repo) => repo.health.score),
         emphasize: true,
       },
@@ -169,17 +174,20 @@ export function CompareView({
       {
         key: 'live',
         label: '实时信号',
-        hint: 'GitHub REST 抓取，不参与健康分',
+        hint: 'GitHub REST 抓取 · 参与实时活跃护栏',
         values: found.map((repo) => {
           if (!repo.live) return '暂无实时数据';
-          const status = getLiveStatus(repo.live);
-          const parts = [status ? status.labelZh : '近期无风险标记'];
+          const status = getLiveStatus(repo.live, repo.health.liveActivity);
+          const parts = [status ? status.labelZh : '状态未知'];
+          if (status?.activityScore !== null && status?.activityScore !== undefined) {
+            parts.push(`活跃分 ${status.activityScore}/100`);
+          }
           parts.push(`最近推送 ${formatDateOnly(repo.live.pushedAt)}`);
           if (repo.live.latestRelease) parts.push(`Release ${repo.live.latestRelease.tag}`);
           parts.push(`License ${repo.live.license ?? '未识别'}`);
           return parts.join(' · ');
         }),
-        numeric: found.map(() => null),
+        numeric: found.map((repo) => repo.health.liveActivity?.activityScore ?? repo.live?.liveActivity?.activityScore ?? null),
       },
     ];
   }, [found]);

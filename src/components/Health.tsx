@@ -5,7 +5,10 @@ import {
   DIMENSION_ORDER,
   DIMENSION_WEIGHTS,
   SEVERITY_LABELS,
+  VERDICT_LABELS,
+  formatGuardrailNotice,
   formatScore,
+  hasLiveGuardrailDowngrade,
   notableRiskCount,
 } from '../lib/health';
 
@@ -32,13 +35,54 @@ export function HealthBadge({
   health: HealthInfo;
   large?: boolean;
 }) {
+  const downgraded = hasLiveGuardrailDowngrade(health);
   return (
-    <div className={`health-badge verdict-${health.verdict} ${large ? 'health-badge-large' : ''}`}>
+    <div
+      className={`health-badge verdict-${health.verdict} ${large ? 'health-badge-large' : ''}`}
+      title={formatGuardrailNotice(health) ?? undefined}
+    >
       <span className="health-score">{health.score === null ? '—' : formatScore(health.score)}</span>
       <span className="health-badge-text">
         <span className="health-verdict">{health.verdictLabel}</span>
-        <span className="health-sub">健康分 · 置信度{CONFIDENCE_LABELS[health.confidence]}</span>
+        <span className="health-sub">
+          {downgraded && typeof health.historicalScore === 'number'
+            ? `实时护栏降级 · 历史 ${formatScore(health.historicalScore)}`
+            : `健康分 · 置信度${CONFIDENCE_LABELS[health.confidence]}`}
+        </span>
       </span>
+    </div>
+  );
+}
+
+export function GuardrailCallout({
+  health,
+  compact = false,
+}: {
+  health: HealthInfo;
+  compact?: boolean;
+}) {
+  const guardrail = health.liveGuardrail;
+  if (!guardrail || !guardrail.downgraded) return null;
+  const histVerdict = VERDICT_LABELS[guardrail.historicalVerdict] ?? guardrail.historicalVerdict;
+  if (compact) {
+    return (
+      <p className="guardrail-inline" title={guardrail.reason_zh}>
+        <strong>实时护栏降级：</strong>
+        历史分 {formatScore(guardrail.historicalScore)}（{histVerdict}）→ {formatScore(health.score)}（{health.verdictLabel}）·{' '}
+        {guardrail.reason_zh}
+      </p>
+    );
+  }
+  return (
+    <div className="guardrail-callout" role="note">
+      <div className="guardrail-callout-head">
+        <strong>实时活跃护栏已生效（未隐藏 OpenDigger 历史分）</strong>
+        <span className="guardrail-score-diff">
+          历史 OpenDigger 校准分 {formatScore(guardrail.historicalScore)}（{histVerdict}）→ 最终健康分{' '}
+          {formatScore(health.score)}（{health.verdictLabel}）
+        </span>
+      </div>
+      <p>{guardrail.reason_zh}。</p>
     </div>
   );
 }

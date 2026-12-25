@@ -140,6 +140,7 @@ export function App() {
             name={route.repo}
             repo={selectedRepo}
             allRepos={repos ?? []}
+            meta={meta}
             favorites={favoriteSet}
             onToggleFavorite={toggleFavorite}
             notes={notes}
