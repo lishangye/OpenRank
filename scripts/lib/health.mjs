@@ -515,6 +515,7 @@ export function applyLiveGuardrail(
         label_zh: '实时护栏：仓库已归档',
         label_en: 'Live guardrail: repository archived',
         evidence,
+        evidence_en: `Repository archived; health score downgraded from historical OpenDigger calibrated score ${historicalScore.toFixed(1)} to ${score.toFixed(1)} (caution).`,
       },
     };
   }
@@ -549,6 +550,7 @@ export function applyLiveGuardrail(
         label_zh: '实时护栏：仓库已禁用',
         label_en: 'Live guardrail: repository disabled',
         evidence,
+        evidence_en: `Repository disabled; health score downgraded from historical OpenDigger calibrated score ${historicalScore.toFixed(1)} to ${score.toFixed(1)} (caution).`,
       },
     };
   }
@@ -583,6 +585,7 @@ export function applyLiveGuardrail(
         label_zh: '实时护栏：超过 1 年未推送',
         label_en: 'Live guardrail: no push for 365+ days',
         evidence,
+        evidence_en: `No push for ${activity.daysSincePush} days; health score downgraded from historical OpenDigger calibrated score ${historicalScore.toFixed(1)} to ${score.toFixed(1)} (caution).`,
       },
     };
   }
@@ -602,6 +605,7 @@ export function applyLiveGuardrail(
           label_zh: '实时护栏：超过 180 天未推送',
           label_en: 'Live guardrail: no push for 180+ days',
           evidence: `已连续 ${activity.daysSincePush} 天未推送，健康分由历史 OpenDigger 校准分 ${historicalScore.toFixed(1)}（${verdictLabel(historicalVerdict)}）降级封顶至 ${score.toFixed(1)}（${verdictLabel(verdict)}）。`,
+          evidence_en: `No push for ${activity.daysSincePush} days; health score downgraded from historical OpenDigger calibrated score ${historicalScore.toFixed(1)} to ${score.toFixed(1)} (${VERDICT_META[verdict]?.labelEn ?? verdict}).`,
         }
       : null;
     return {
@@ -816,8 +820,10 @@ export function buildDimensionScores(features, pools) {
 
 export function buildRiskFlags(repo, features, healthDraft, { latestPeriod }) {
   const flags = [];
-  const add = (id, severity, labelZh, labelEn, evidence) => {
-    flags.push({ id, severity, label_zh: labelZh, label_en: labelEn, evidence });
+  const add = (id, severity, labelZh, labelEn, evidence, evidenceEn) => {
+    const flag = { id, severity, label_zh: labelZh, label_en: labelEn, evidence };
+    if (evidenceEn) flag.evidence_en = evidenceEn;
+    flags.push(flag);
   };
 
   const metricCount = features.latestMetricCount ?? 0;
@@ -828,19 +834,25 @@ export function buildRiskFlags(repo, features, healthDraft, { latestPeriod }) {
       '数据不足',
       'Insufficient metrics',
       `OpenDigger 暂无可用的月度指标（最新周期可用指标 ${metricCount}/10 项），未计算健康分。`,
+      `OpenDigger has no monthly metrics available (${metricCount}/10 metrics in the latest period); no health score was computed.`,
     );
   } else if (healthDraft.score === null || healthDraft.dataCoverage < 0.85) {
     const missingDims = DIMENSION_KEYS.filter(
       (key) => healthDraft.dimensions[key] === null,
     ).map((key) => DIMENSION_META[key].labelZh);
+    const missingDimsEn = DIMENSION_KEYS.filter(
+      (key) => healthDraft.dimensions[key] === null,
+    ).map((key) => DIMENSION_META[key].labelEn);
     const coveragePct = Math.round(healthDraft.dataCoverage * 100);
     const missingText = missingDims.length ? `，缺失维度：${missingDims.join('、')}` : '';
+    const missingTextEn = missingDimsEn.length ? `; missing dimensions: ${missingDimsEn.join(', ')}` : '';
     add(
       'missing-metrics',
       healthDraft.score === null ? 'warn' : 'info',
       '指标覆盖不完整',
       'Partial metric coverage',
       `最新周期（${features.latestPeriod ?? '—'}）可用指标 ${metricCount}/10 项，维度权重覆盖 ${coveragePct}%${missingText}。`,
+      `Latest period (${features.latestPeriod ?? '—'}) has ${metricCount}/10 metrics available, with ${coveragePct}% dimension-weight coverage${missingTextEn}.`,
     );
   }
 
@@ -854,6 +866,7 @@ export function buildRiskFlags(repo, features, healthDraft, { latestPeriod }) {
       'OpenRank 近 3 月明显下滑',
       'OpenRank declined over the last 3 months',
       `近 3 个月（${openrank.recentRange}）OpenRank 均值 ${formatNumber(openrank.recentAvg, 2)}，较此前 3 个月（${openrank.priorRange}）${formatNumber(openrank.priorAvg, 2)} 下降 ${formatPctAbs(openrank.changePct)}。`,
+      `Last 3 months (${openrank.recentRange}) OpenRank averaged ${formatNumber(openrank.recentAvg, 2)}, down ${formatPctAbs(openrank.changePct)} from ${formatNumber(openrank.priorAvg, 2)} in the prior 3 months (${openrank.priorRange}).`,
     );
   }
 
@@ -865,6 +878,7 @@ export function buildRiskFlags(repo, features, healthDraft, { latestPeriod }) {
       '活跃度明显下降',
       'Activity dropped',
       `近 3 个月（${activity.recentRange}）Activity 均值 ${formatNumber(activity.recentAvg, 1)}，较此前 3 个月（${activity.priorRange}）${formatNumber(activity.priorAvg, 1)} 下降 ${formatPctAbs(activity.changePct)}。`,
+      `Last 3 months (${activity.recentRange}) Activity averaged ${formatNumber(activity.recentAvg, 1)}, down ${formatPctAbs(activity.changePct)} from ${formatNumber(activity.priorAvg, 1)} in the prior 3 months (${activity.priorRange}).`,
     );
   }
 
@@ -875,6 +889,7 @@ export function buildRiskFlags(repo, features, healthDraft, { latestPeriod }) {
       '参与者规模收缩',
       'Participant count shrank',
       `近 3 个月（${participants.recentRange}）月均参与者 ${formatNumber(participants.recentAvg, 0)}，较此前 3 个月（${participants.priorRange}）${formatNumber(participants.priorAvg, 0)} 下降 ${formatPctAbs(participants.changePct)}。`,
+      `Last 3 months (${participants.recentRange}) averaged ${formatNumber(participants.recentAvg, 0)} participants per month, down ${formatPctAbs(participants.changePct)} from ${formatNumber(participants.priorAvg, 0)} in the prior 3 months (${participants.priorRange}).`,
     );
   }
 
@@ -891,6 +906,7 @@ export function buildRiskFlags(repo, features, healthDraft, { latestPeriod }) {
       '新增贡献者减少',
       'New contributors declined',
       `近 3 个月（${newContributors.recentRange}）月均新增贡献者 ${formatNumber(newContributors.recentAvg, 1)}，较此前 3 个月（${newContributors.priorRange}）${formatNumber(newContributors.priorAvg, 1)} 下降 ${formatPctAbs(newContributors.changePct)}。`,
+      `Last 3 months (${newContributors.recentRange}) averaged ${formatNumber(newContributors.recentAvg, 1)} new contributors per month, down ${formatPctAbs(newContributors.changePct)} from ${formatNumber(newContributors.priorAvg, 1)} in the prior 3 months (${newContributors.priorRange}).`,
     );
   }
 
@@ -906,12 +922,17 @@ export function buildRiskFlags(repo, features, healthDraft, { latestPeriod }) {
       features.closeRatio !== null && features.issuesNewSum >= 10 && features.closeRatio < 0.6
         ? `近 3 个月新增 Issue ${formatNumber(features.issuesNewSum, 0)} 个，关闭 ${formatNumber(features.issuesClosedSum, 0)} 个，关闭率 ${Math.round(features.closeRatio * 100)}%。`
         : `近 3 个月月均未关闭 Issue 缺口较此前 3 个月扩大 ${formatNumber(Math.abs(features.backlogImprovement), 1)} 个（新增 ${formatNumber(features.issuesNewSum, 0)} / 关闭 ${formatNumber(features.issuesClosedSum, 0)}）。`;
+    const evidenceEn =
+      features.closeRatio !== null && features.issuesNewSum >= 10 && features.closeRatio < 0.6
+        ? `In the last 3 months, ${formatNumber(features.issuesNewSum, 0)} issues were opened and ${formatNumber(features.issuesClosedSum, 0)} closed (close rate ${Math.round(features.closeRatio * 100)}%).`
+        : `The monthly open-issue gap grew by ${formatNumber(Math.abs(features.backlogImprovement), 1)} versus the prior 3 months (${formatNumber(features.issuesNewSum, 0)} opened / ${formatNumber(features.issuesClosedSum, 0)} closed).`;
     add(
       'issue-backlog',
       severity,
       'Issue 关闭率偏低 / 积压扩大',
       'Issue closure rate is low or backlog is growing',
       evidence,
+      evidenceEn,
     );
   }
 
@@ -930,12 +951,17 @@ export function buildRiskFlags(repo, features, healthDraft, { latestPeriod }) {
       responseRecent !== null && features.issuesNewSum >= 5 && responseRecent < 0.5
         ? `近 3 个月（${issueResponse7d.recentRange}）Issue 7 天内响应率仅 ${Math.round(responseRecent * 100)}%（低于 50%）。`
         : `近 3 个月（${issueResponse7d.recentRange}）Issue 7 天内响应率由此前 3 个月（${issueResponse7d.priorRange}）的 ${Math.round((responsePrior ?? 0) * 100)}% 降至 ${Math.round((responseRecent ?? 0) * 100)}%（下降 ${Math.abs(Math.round(((responseRecent ?? 0) - (responsePrior ?? 0)) * 100))} 个百分点）。`;
+    const evidenceEn =
+      responseRecent !== null && features.issuesNewSum >= 5 && responseRecent < 0.5
+        ? `Last 3 months (${issueResponse7d.recentRange}) had only a ${Math.round(responseRecent * 100)}% 7-day issue response rate (below 50%).`
+        : `Last 3 months (${issueResponse7d.recentRange}) 7-day issue response rate fell from ${Math.round((responsePrior ?? 0) * 100)}% in the prior 3 months (${issueResponse7d.priorRange}) to ${Math.round((responseRecent ?? 0) * 100)}% (down ${Math.abs(Math.round(((responseRecent ?? 0) - (responsePrior ?? 0)) * 100))} pp).`;
     add(
       'issue-response-slow',
       'warn',
       'Issue 响应偏慢',
       'Issue response is slow',
       evidence,
+      evidenceEn,
     );
   }
 
@@ -952,6 +978,7 @@ export function buildRiskFlags(repo, features, healthDraft, { latestPeriod }) {
       'Stars 月度增速放缓',
       'Monthly star growth slowed',
       `近 3 个月（${stars.recentRange}）月均新增 Stars ${formatNumber(stars.recentAvg, 0)}，较此前 3 个月（${stars.priorRange}）${formatNumber(stars.priorAvg, 0)} 下降 ${formatPctAbs(stars.changePct)}。`,
+      `Last 3 months (${stars.recentRange}) averaged ${formatNumber(stars.recentAvg, 0)} new stars per month, down ${formatPctAbs(stars.changePct)} from ${formatNumber(stars.priorAvg, 0)} in the prior 3 months (${stars.priorRange}).`,
     );
   }
 
@@ -968,6 +995,7 @@ export function buildRiskFlags(repo, features, healthDraft, { latestPeriod }) {
       'OpenDigger 数据滞后',
       'Stale OpenDigger data',
       `该仓库最新指标周期为 ${features.latestPeriod}，落后目录最新周期 ${latestPeriod} 约 ${diff} 个月。`,
+      `This repository's latest metric period is ${features.latestPeriod}, about ${diff} months behind the catalog's latest period ${latestPeriod}.`,
     );
   }
 
@@ -983,23 +1011,50 @@ function monthsBetween(earlier, later) {
   return Math.max(0, (ly - ey) * 12 + (lm - em));
 }
 
-export function buildHealthSummary(health, features) {
-  const verdictText = verdictLabel(health.verdict);
+const CONFIDENCE_LABELS_EN = {
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
+  insufficient: 'Insufficient',
+};
+
+export function buildHealthSummary(health, features, lang = 'zh') {
+  const en = lang === 'en';
+  const verdictText = en
+    ? VERDICT_META[health.verdict]?.labelEn ?? VERDICT_META.insufficient.labelEn
+    : verdictLabel(health.verdict);
   if (health.score === null) {
     if (features.seriesMonths === 0) {
-      return 'OpenDigger 暂无可用的月度指标，无法计算健康分；请结合 GitHub 基础信息与项目文档自行判断。';
+      return en
+        ? 'No OpenDigger monthly metrics are available, so no health score can be computed; judge the project using basic GitHub information and its documentation.'
+        : 'OpenDigger 暂无可用的月度指标，无法计算健康分；请结合 GitHub 基础信息与项目文档自行判断。';
     }
-    return `OpenDigger 指标覆盖不足（最新周期可用 ${features.latestMetricCount}/10 项，维度覆盖 ${Math.round(health.dataCoverage * 100)}%），暂不给出健康分。`;
+    return en
+      ? `OpenDigger metric coverage is insufficient (${features.latestMetricCount}/10 metrics in the latest period, ${Math.round(health.dataCoverage * 100)}% dimension coverage), so no health score is shown.`
+      : `OpenDigger 指标覆盖不足（最新周期可用 ${features.latestMetricCount}/10 项，维度覆盖 ${Math.round(health.dataCoverage * 100)}%），暂不给出健康分。`;
   }
 
+  const confidence = en
+    ? CONFIDENCE_LABELS_EN[health.confidence] ?? health.confidence
+    : CONFIDENCE_LABELS_ZH[health.confidence];
   const parts = [];
-  if (health.liveGuardrail?.downgraded && typeof health.historicalScore === 'number') {
+  if (en) {
+    if (health.liveGuardrail?.downgraded && typeof health.historicalScore === 'number') {
+      parts.push(
+        `Overall health score ${health.score.toFixed(1)} (${verdictText}, confidence ${confidence}; downgraded from historical OpenDigger score ${health.historicalScore.toFixed(1)} by the live activity guardrail). `,
+      );
+    } else {
+      parts.push(
+        `Overall health score ${health.score.toFixed(1)} (${verdictText}, confidence ${confidence}). `,
+      );
+    }
+  } else if (health.liveGuardrail?.downgraded && typeof health.historicalScore === 'number') {
     parts.push(
-      `综合健康分 ${health.score.toFixed(1)}（${verdictText}，置信度${CONFIDENCE_LABELS_ZH[health.confidence]}；受实时活跃护栏限制，由历史 OpenDigger 分 ${health.historicalScore.toFixed(1)} 降级）。`,
+      `综合健康分 ${health.score.toFixed(1)}（${verdictText}，置信度${confidence}；受实时活跃护栏限制，由历史 OpenDigger 分 ${health.historicalScore.toFixed(1)} 降级）。`,
     );
   } else {
     parts.push(
-      `综合健康分 ${health.score.toFixed(1)}（${verdictText}，置信度${CONFIDENCE_LABELS_ZH[health.confidence]}）。`,
+      `综合健康分 ${health.score.toFixed(1)}（${verdictText}，置信度${confidence}）。`,
     );
   }
 
@@ -1007,30 +1062,61 @@ export function buildHealthSummary(health, features) {
     (item) => item.score !== null && item.score !== undefined,
   );
   if (scored.length > 0) {
-    parts.push(
-      `${scored.map((item) => `${DIMENSION_META[item.key].labelZh} ${item.score.toFixed(1)}`).join('、')}。`,
-    );
+    if (en) {
+      parts.push(
+        `${scored.map((item) => `${DIMENSION_META[item.key].labelEn} ${item.score.toFixed(1)}`).join(', ')}. `,
+      );
+    } else {
+      parts.push(
+        `${scored.map((item) => `${DIMENSION_META[item.key].labelZh} ${item.score.toFixed(1)}`).join('、')}。`,
+      );
+    }
     if (scored.length >= 2) {
       const sorted = [...scored].sort((a, b) => b.score - a.score);
       const best = sorted[0];
       const worst = sorted[sorted.length - 1];
-      parts.push(
-        `相对强项是${DIMENSION_META[best.key].labelZh}（${best.score.toFixed(1)}），相对短板是${DIMENSION_META[worst.key].labelZh}（${worst.score.toFixed(1)}）。`,
-      );
+      if (en) {
+        parts.push(
+          `The relative strength is ${DIMENSION_META[best.key].labelEn} (${best.score.toFixed(1)}), and the relative weak spot is ${DIMENSION_META[worst.key].labelEn} (${worst.score.toFixed(1)}). `,
+        );
+      } else {
+        parts.push(
+          `相对强项是${DIMENSION_META[best.key].labelZh}（${best.score.toFixed(1)}），相对短板是${DIMENSION_META[worst.key].labelZh}（${worst.score.toFixed(1)}）。`,
+        );
+      }
     }
   }
 
   if (features.openrank?.changePct !== null && features.openrank?.changePct !== undefined) {
-    const dir = features.openrank.changePct > 0 ? '上升' : features.openrank.changePct < 0 ? '下降' : '持平';
-    const delta =
-      features.openrank.changePct === 0 ? '' : ` ${formatPctAbs(features.openrank.changePct)}`;
-    parts.push(
-      `近 3 个月 OpenRank 均值 ${formatNumber(features.openrank.recentAvg, 2)}，较此前 3 个月${dir}${delta}。`,
-    );
+    if (en) {
+      const dir = features.openrank.changePct > 0 ? 'up' : features.openrank.changePct < 0 ? 'down' : 'flat';
+      const delta =
+        features.openrank.changePct === 0 ? '' : ` ${formatPctAbs(features.openrank.changePct)}`;
+      parts.push(
+        `The 3-month average OpenRank is ${formatNumber(features.openrank.recentAvg, 2)}, ${dir}${delta} versus the prior 3 months. `,
+      );
+    } else {
+      const dir = features.openrank.changePct > 0 ? '上升' : features.openrank.changePct < 0 ? '下降' : '持平';
+      const delta =
+        features.openrank.changePct === 0 ? '' : ` ${formatPctAbs(features.openrank.changePct)}`;
+      parts.push(
+        `近 3 个月 OpenRank 均值 ${formatNumber(features.openrank.recentAvg, 2)}，较此前 3 个月${dir}${delta}。`,
+      );
+    }
   }
 
   const notable = health.flags.filter((flag) => flag.severity === 'risk' || flag.severity === 'warn');
-  if (notable.length > 0) {
+  if (en) {
+    if (notable.length > 0) {
+      parts.push(
+        `${notable.length} risk/warning signal(s): ${notable.map((flag) => flag.label_en).join(', ')}.`,
+      );
+    } else if (health.flags.length > 0) {
+      parts.push(`${health.flags.length} data note(s); no obvious risk signals found.`);
+    } else {
+      parts.push('No obvious risk signals found.');
+    }
+  } else if (notable.length > 0) {
     parts.push(
       `发现 ${notable.length} 项风险/预警信号：${notable.map((flag) => flag.label_zh).join('、')}。`,
     );
@@ -1040,7 +1126,7 @@ export function buildHealthSummary(health, features) {
     parts.push('未发现明显风险信号。');
   }
 
-  return parts.join('');
+  return en ? parts.join('').trim() : parts.join('');
 }
 
 /**

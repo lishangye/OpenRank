@@ -111,7 +111,7 @@ export function CompareView({
 
   const resolved = useMemo(() => resolveCompareRepos(loadedRepos, names), [loadedRepos, names]);
   const found = resolved.found;
-  const conclusion = useMemo(() => buildCompareConclusion(found), [found]);
+  const conclusion = useMemo(() => buildCompareConclusion(found, lang), [found, lang]);
 
   const rows: CompareRow[] = useMemo(() => {
     if (found.length < 2) return [];
@@ -209,7 +209,7 @@ export function CompareView({
         key: 'coverage',
         label: t('compare.row.coverage'),
         values: found.map(
-          (repo) => `${Math.round(repo.health.dataCoverage * 100)}% · ${repo.health.confidence}`,
+          (repo) => `${Math.round(repo.health.dataCoverage * 100)}% · ${t(`confidence.${repo.health.confidence}`)}`,
         ),
         numeric: found.map((repo) => repo.health.dataCoverage),
       },
@@ -285,7 +285,7 @@ export function CompareView({
           {t('common.backRadar')}
         </a>
         <div className="state state-loading" aria-live="polite">
-          <p>{t('compare.loading', { names: names.slice(0, 3).join('、') })}</p>
+          <p>{t('compare.loading', { names: names.slice(0, 3).join(lang === 'en' ? ', ' : '、') })}</p>
           <p className="muted">{t('compare.loadingDesc')}</p>
         </div>
       </div>
@@ -305,10 +305,10 @@ export function CompareView({
         <div className="state">
           <p>{t('compare.tooFew')}</p>
           {loadErrors.length > 0 ? (
-            <p className="muted">{t('compare.loadErrors', { errors: loadErrors.join('；') })}</p>
+            <p className="muted">{t('compare.loadErrors', { errors: loadErrors.join(lang === 'en' ? '; ' : '；') })}</p>
           ) : null}
           {resolved.missing.length > 0 ? (
-            <p className="muted">{t('compare.missing', { names: resolved.missing.join('、') })}</p>
+            <p className="muted">{t('compare.missing', { names: resolved.missing.join(lang === 'en' ? ', ' : '、') })}</p>
           ) : null}
           {found.length === 1 ? (
             <p>
@@ -371,12 +371,12 @@ export function CompareView({
         {shareState ? <p className="compare-notice" role="status">{shareState}</p> : null}
         {resolved.missing.length > 0 ? (
           <p className="compare-notice" role="status">
-            {t('compare.ignoredMissing', { names: resolved.missing.join('、') })}
+            {t('compare.ignoredMissing', { names: resolved.missing.join(lang === 'en' ? ', ' : '、') })}
           </p>
         ) : null}
         {resolved.overflow.length > 0 ? (
           <p className="compare-notice" role="status">
-            {t('compare.ignoredOverflow', { names: resolved.overflow.join('、') })}
+            {t('compare.ignoredOverflow', { names: resolved.overflow.join(lang === 'en' ? ', ' : '、') })}
           </p>
         ) : null}
       </header>

@@ -21,6 +21,7 @@ import type {
   RiskSeverity,
   Segment,
 } from '../types';
+import type { Lang } from './i18nDict';
 import { classifyDevRepo } from './devDomain';
 import {
   DEV_CACHE_TTL_MS,
@@ -304,7 +305,8 @@ export function computeClientHealth(
     liveActivity,
     liveGuardrail,
   };
-  health.summary = buildHealthSummary(health, features);
+  health.summary = buildHealthSummary(health, features, 'zh');
+  health.summaryEn = buildHealthSummary(health, features, 'en');
   return health;
 }
 
@@ -360,12 +362,19 @@ export interface OpenDiggerResult {
   notFound: number;
   failed: number;
   message: string;
+  messageEn: string;
+  messageZh: string;
 }
 
 export async function fetchOpenDiggerMetrics(
   owner: string,
   repo: string,
-  options: { fetchImpl?: FetchLike; signal?: AbortSignal; timeoutMs?: number } = {},
+  options: {
+    fetchImpl?: FetchLike;
+    signal?: AbortSignal;
+    timeoutMs?: number;
+    lang?: Lang;
+  } = {},
 ): Promise<OpenDiggerResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? OPENDIGGER_TIMEOUT_MS;
@@ -401,12 +410,18 @@ export async function fetchOpenDiggerMetrics(
     : failed > 0 || notFound > 0
       ? 'partial'
       : 'ok';
-  const message = !anyData
+  const messageZh = !anyData
     ? 'OpenDigger 历史指标暂不可用（可能尚未收录该仓库，或公共 OSS 接口 404 / CORS / 网络不可达），已切换为 GitHub 实时活性诊断模式。'
     : status === 'partial'
       ? `OpenDigger 部分指标不可用（成功 ${succeeded}/10，404=${notFound}，异常=${failed}），已按可用指标降级计算。`
       : 'OpenDigger 10 项历史指标已加载。';
-  return { metrics, status, succeeded, notFound, failed, message };
+  const messageEn = !anyData
+    ? 'OpenDigger historical metrics unavailable (this repository may not be indexed yet, or the public OSS endpoint returned 404 / CORS / network error). Switching to GitHub live activity diagnostics mode.'
+    : status === 'partial'
+      ? `OpenDigger partial metrics available (${succeeded}/10 succeeded, 404=${notFound}, errors=${failed}); degraded calculation uses the available metrics.`
+      : 'OpenDigger 10 historical metrics loaded.';
+  const message = options.lang === 'en' ? messageEn : messageZh;
+  return { metrics, status, succeeded, notFound, failed, message, messageEn, messageZh };
 }
 
 export interface LiveRepoResult {
@@ -414,6 +429,8 @@ export interface LiveRepoResult {
   mode: 'full' | 'live-only';
   opendiggerStatus: 'ok' | 'partial' | 'unavailable';
   opendiggerMessage: string;
+  opendiggerMessageEn?: string;
+  opendiggerMessageZh?: string;
   cached: boolean;
   cachedAt: string;
 }
@@ -471,13 +488,25 @@ export function writeLiveRepoCache(
   }
 }
 
-function buildRuleReviewText(repo: {
-  full_name: string;
-  language: string | null;
-  stars: number | null;
-  openrank: number | null;
-  period: string | null;
-}): string {
+function buildRuleReviewText(
+  repo: {
+    full_name: string;
+    language: string | null;
+    stars: number | null;
+    openrank: number | null;
+    period: string | null;
+  },
+  lang: Lang = 'zh',
+): string {
+  if (lang === 'en') {
+    const factsEn: string[] = [];
+    if (repo.language) factsEn.push(`Primary language ${repo.language}`);
+    if (repo.openrank !== null) {
+      factsEn.push(`OpenRank ${repo.openrank.toFixed(2)}${repo.period ? ` (${repo.period})` : ''}`);
+    } else factsEn.push('OpenRank unavailable');
+    if (repo.stars !== null) factsEn.push(`${Math.round(repo.stars).toLocaleString('en-US')} Stars`);
+    return `${factsEn.join(', ')}. Browser live health check result; for reference only.`;
+  }
   const facts: string[] = [];
   if (repo.language) facts.push(`主要语言 ${repo.language}`);
   if (repo.openrank !== null) {
@@ -495,6 +524,36 @@ export interface LiveRepoOptions {
   signal?: AbortSignal;
   now?: () => number;
   opendiggerTimeoutMs?: number;
+  lang?: Lang;
+}
+
+function localizeLiveResult(result: LiveRepoResult, lang: Lang): LiveRepoResult {
+  if (lang === 'zh') {
+    return {
+      ...result,
+      opendiggerMessage: result.opendiggerMessageZh ?? result.opendiggerMessage,
+      repo: {
+        ...result.repo,
+        review: result.repo.review_zh ?? result.repo.review,
+        health: {
+          ...result.repo.health,
+          summary: result.repo.health.summaryZh ?? result.repo.health.summary,
+        },
+      },
+    };
+  }
+  return {
+    ...result,
+    opendiggerMessage: result.opendiggerMessageEn ?? result.opendiggerMessage,
+    repo: {
+      ...result.repo,
+      review: result.repo.review_en ?? result.repo.review,
+      health: {
+        ...result.repo.health,
+        summary: result.repo.health.summaryEn ?? result.repo.health.summary,
+      },
+    },
+  };
 }
 
 /**
@@ -510,11 +569,12 @@ export async function runLiveRepoCheck(
   if (!validPart(owner) || !validPart(repo)) {
     throw new GithubApiError('invalid_user', '仓库名称格式不正确，应为 owner/repo 或 GitHub URL。');
   }
+  const lang: Lang = options.lang ?? 'zh';
   const lookupName = `${owner}/${repo}`;
   const now = options.now ?? Date.now;
   const storage = options.storage;
   const cached = readLiveRepoCache(storage, lookupName, now());
-  if (cached?.fresh) return cached.result;
+  if (cached?.fresh) return localizeLiveResult(cached.result, lang);
 
   const github = await fetchGithubRepoLive(owner, repo, {
     token: options.token,
@@ -537,11 +597,27 @@ export async function runLiveRepoCheck(
   });
   const canonicalFullName = normalized.fullName;
   const [canonicalOwner, canonicalRepo] = canonicalFullName.split('/');
-  const openDigger = await fetchOpenDiggerMetrics(canonicalOwner || owner, canonicalRepo || repo, {
+  const canonicalDiffers =
+    canonicalFullName.toLowerCase() !== lookupName.toLowerCase();
+  let openDigger = await fetchOpenDiggerMetrics(canonicalOwner || owner, canonicalRepo || repo, {
     fetchImpl: options.fetchImpl,
     signal: options.signal,
     timeoutMs: options.opendiggerTimeoutMs,
+    lang,
   });
+  // Renamed/transferred repos: canonical GitHub full_name may not be indexed by OpenDigger
+  // while the original owner/repo path still is (e.g. antfu/ni -> made-in-common/ni).
+  if (canonicalDiffers && openDigger.status === 'unavailable') {
+    const fallback = await fetchOpenDiggerMetrics(owner, repo, {
+      fetchImpl: options.fetchImpl,
+      signal: options.signal,
+      timeoutMs: options.opendiggerTimeoutMs,
+      lang,
+    });
+    if (fallback.status !== 'unavailable' || fallback.succeeded > 0) {
+      openDigger = fallback;
+    }
+  }
 
   const metrics = openDigger.metrics;
   const latestOpenrank = [...metrics]
@@ -575,6 +651,7 @@ export async function runLiveRepoCheck(
         label_zh: 'OpenDigger 历史指标暂不可用',
         label_en: 'OpenDigger historical metrics unavailable',
         evidence: openDigger.message,
+        evidence_en: openDigger.messageEn,
       },
     ];
     const statusText =
@@ -583,6 +660,12 @@ export async function runLiveRepoCheck(
         : live.liveActivity?.daysSincePush !== null && live.liveActivity?.daysSincePush !== undefined
           ? `距最近推送 ${live.liveActivity.daysSincePush} 天`
           : '推送时间未知';
+    const statusTextEn =
+      live.liveActivity?.status === 'archived'
+        ? 'repository archived/disabled'
+        : live.liveActivity?.daysSincePush !== null && live.liveActivity?.daysSincePush !== undefined
+          ? `${live.liveActivity.daysSincePush} days since last push`
+          : 'push time unknown';
     health = {
       score: null,
       rawScore: null,
@@ -600,6 +683,7 @@ export async function runLiveRepoCheck(
       },
       flags: liveDiagnosticFlags,
       summary: `GitHub 实时活性诊断模式：${statusText}，活跃分 ${live.liveActivity?.activityScore ?? '—'}/100。OpenDigger 历史指标暂不可用，因此不计算五维健康分，请结合实时信号、Issue 与项目文档判断。`,
+      summaryEn: `GitHub live activity diagnostics mode: ${statusTextEn}, activity score ${live.liveActivity?.activityScore ?? '—'}/100. OpenDigger historical metrics are unavailable, so no five-dimension health score is computed; judge the project using live signals, issues and documentation.`,
       liveActivity: live.liveActivity,
       liveGuardrail: null,
     };
@@ -639,6 +723,16 @@ export async function runLiveRepoCheck(
       openrank,
       period,
     }),
+    review_en: buildRuleReviewText(
+      {
+        full_name: fullName,
+        language: normalized.language,
+        stars: normalized.stars,
+        openrank,
+        period,
+      },
+      'en',
+    ),
     reviewSource: 'rule',
   };
 
@@ -646,13 +740,21 @@ export async function runLiveRepoCheck(
     repo: resultRepo,
     mode: liveOnly ? 'live-only' : 'full',
     opendiggerStatus: openDigger.status,
-    opendiggerMessage: openDigger.message,
+    opendiggerMessage: lang === 'en' ? openDigger.messageEn : openDigger.messageZh,
+    opendiggerMessageEn: openDigger.messageEn,
+    opendiggerMessageZh: openDigger.messageZh,
     cached: false,
     cachedAt: fetchedAt,
   };
+  // Persist one canonical lookup entry only; writing both lookup and canonical keys
+  // created duplicate, potentially contradictory cache records for renamed repos.
   writeLiveRepoCache(storage, lookupName, result, now());
-  if (fullName.toLowerCase() !== lookupName.toLowerCase()) {
-    writeLiveRepoCache(storage, fullName, result, now());
+  if (canonicalDiffers && storage?.removeItem) {
+    try {
+      storage.removeItem(liveCacheKey(fullName));
+    } catch {
+      // Ignore storage removal errors.
+    }
   }
-  return result;
+  return localizeLiveResult(result, lang);
 }

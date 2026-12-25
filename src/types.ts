@@ -41,6 +41,7 @@ export interface RiskFlag {
   label_zh: string;
   label_en: string;
   evidence: string;
+  evidence_en?: string;
 }
 
 export type LiveActivityStatus = 'active' | 'quiet' | 'stale' | 'archived' | 'unknown';
@@ -123,6 +124,8 @@ export interface HealthInfo {
   dimensions: Record<DimensionKey, number | null>;
   flags: RiskFlag[];
   summary: string;
+  summaryEn?: string;
+  summaryZh?: string;
   liveActivity?: LiveActivity;
   liveGuardrail?: LiveGuardrail | null;
 }
@@ -175,15 +178,19 @@ export interface Repo extends Omit<IndexRepo, 'live' | 'forecast'> {
   forecast: ForecastInfo | null;
   forecastReason: string | null;
   review: string;
+  review_en?: string;
+  review_zh?: string;
   reviewSource: ReviewSource;
 }
 
 export interface InsightPick {
   full_name: string;
   reason: string;
+  reasonEn?: string;
   score: number | null;
   verdict: VerdictKey;
   verdictLabel: string;
+  verdictLabelEn?: string;
   openrankChangePct: number | null;
   starsChangePct: number | null;
   activityChangePct: number | null;

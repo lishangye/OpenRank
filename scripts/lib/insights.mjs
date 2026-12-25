@@ -4,6 +4,7 @@
 import { DOMAIN_LABELS } from './domain.mjs';
 import {
   WINDOW_MONTHS,
+  VERDICT_META,
   computeFeatures,
   formatNumber,
   formatSignedPct,
@@ -22,20 +23,38 @@ function notifyCount(flags) {
   return list.filter((flag) => flag.severity === 'risk' || flag.severity === 'warn').length;
 }
 
-function changePhrase(value, upWord = '上升', downWord = '下降') {
+function changePhrase(value, upWord = '上升', downWord = '下降', flatWord = '持平') {
   if (value === null || value === undefined || !Number.isFinite(value)) return null;
   if (value > 0) return `${upWord} ${formatSignedPct(value).replace('+', '')}`;
   if (value < 0) return `${downWord} ${formatSignedPct(value).replace('-', '')}`;
-  return '持平';
+  return flatWord;
 }
 
-function basePick(repo, health, features, reason) {
+function verdictEn(verdict) {
+  return VERDICT_META[verdict]?.labelEn ?? VERDICT_META.insufficient.labelEn;
+}
+
+const DOMAIN_LABELS_EN = {
+  ai: 'AI / LLM',
+  frontend: 'Frontend',
+  backend: 'Backend',
+  database: 'Database',
+  devops: 'DevOps / Systems',
+  mobile: 'Mobile',
+  learning: 'Learning / Resources',
+  tools: 'Developer Tools',
+  other: 'Other',
+};
+
+function basePick(repo, health, features, reason, reasonEn = reason) {
   return {
     full_name: repo.full_name,
     reason,
+    reasonEn,
     score: health.score,
     verdict: health.verdict,
     verdictLabel: verdictLabel(health.verdict),
+    verdictLabelEn: verdictEn(health.verdict),
     openrankChangePct: features.openrank?.changePct ?? null,
     starsChangePct: features.stars?.changePct ?? null,
     activityChangePct: features.activity?.changePct ?? null,
@@ -69,8 +88,21 @@ function buildRisingCandidates(entries) {
     }
     parts.push(`健康分 ${health.score.toFixed(1)}（${verdictLabel(health.verdict)}）`);
     const reason = `${parts.join('；')}。`;
+    const partsEn = [
+      `3-month average OpenRank ${formatNumber(recentAvg, 2)}, ${formatSignedPct(changePct)} versus the prior 3 months`,
+    ];
+    if (starsChange !== null && starsChange !== undefined) {
+      partsEn.push(`monthly star growth ${formatSignedPct(starsChange)}`);
+    }
+    if (activityChange !== null && activityChange !== undefined && Math.abs(activityChange) >= 5) {
+      partsEn.push(`Activity ${formatSignedPct(activityChange)}`);
+    }
+    partsEn.push(
+      `health score ${health.score.toFixed(1)} (${verdictEn(health.verdict)})`,
+    );
+    const reasonEn = `${partsEn.join('; ')}.`;
     candidates.push({
-      pick: basePick(repo, health, features, reason),
+      pick: basePick(repo, health, features, reason, reasonEn),
       smoothed,
       recentAvg,
       changePct,
@@ -112,8 +144,16 @@ function buildNewEntrantCandidates(entries, { referenceTime, exclude }) {
     const domain = DOMAIN_LABELS[repo.domain];
     if (domain) parts.push(domain);
     const reason = `${parts.join('，')}。`;
+    const partsEn = [];
+    partsEn.push(created ? `Created on GitHub ${created}` : 'Added by the new-repo radar');
+    partsEn.push(`health score ${health.score.toFixed(1)} (${verdictEn(health.verdict)})`);
+    const changeEn = changePhrase(features.openrank?.changePct, 'up', 'down', 'flat');
+    if (changeEn) partsEn.push(`OpenRank over 3 months ${changeEn}`);
+    const domainEn = DOMAIN_LABELS_EN[repo.domain];
+    if (domainEn) partsEn.push(domainEn);
+    const reasonEn = `${partsEn.join(', ')}.`;
     candidates.push({
-      pick: basePick(repo, health, features, reason),
+      pick: basePick(repo, health, features, reason, reasonEn),
       score: health.score,
       changePct: features.openrank?.changePct ?? -Infinity,
     });
@@ -143,21 +183,29 @@ function buildWarningCandidates(entries) {
     // Missing-metrics-only picks without any real decline are not warning picks.
     const realFlags = notableFlags.filter((flag) => flag.id !== 'missing-metrics');
     let reason;
+    let reasonEn;
     if (realFlags.length > 0) {
       const primary = realFlags[0];
       reason =
         realFlags.length > 1
           ? `风险信号（共 ${realFlags.length} 项）：${primary.label_zh} —— ${primary.evidence}`
           : `风险信号：${primary.label_zh} —— ${primary.evidence}`;
+      const primaryEn = primary.evidence_en || primary.label_en;
+      reasonEn =
+        realFlags.length > 1
+          ? `Risk signals (${realFlags.length}): ${primary.label_en} — ${primaryEn}`
+          : `Risk signal: ${primary.label_en} — ${primaryEn}`;
     } else if (decliningOpenrank) {
       reason = `近 3 个月 OpenRank 均值 ${formatNumber(features.openrank.recentAvg, 2)}，较此前 3 个月 ${formatNumber(features.openrank.priorAvg, 2)} ${formatSignedPct(openrankChange)}；健康分 ${health.score === null ? '数据不足' : `${health.score.toFixed(1)}（${verdictLabel(health.verdict)}）`}。`;
+      reasonEn = `The 3-month average OpenRank is ${formatNumber(features.openrank.recentAvg, 2)}, ${formatSignedPct(openrankChange)} from ${formatNumber(features.openrank.priorAvg, 2)} in the prior 3 months; health score ${health.score === null ? 'insufficient' : `${health.score.toFixed(1)} (${verdictEn(health.verdict)})`}.`;
     } else {
       reason = `近 3 个月 Activity 均值 ${formatNumber(features.activity.recentAvg, 1)}，较此前 3 个月 ${formatNumber(features.activity.priorAvg, 1)} ${formatSignedPct(activityChange)}；健康分 ${health.score === null ? '数据不足' : `${health.score.toFixed(1)}（${verdictLabel(health.verdict)}）`}。`;
+      reasonEn = `The 3-month average Activity is ${formatNumber(features.activity.recentAvg, 1)}, ${formatSignedPct(activityChange)} from ${formatNumber(features.activity.priorAvg, 1)} in the prior 3 months; health score ${health.score === null ? 'insufficient' : `${health.score.toFixed(1)} (${verdictEn(health.verdict)})`}.`;
     }
     const riskSeverity = health.flags.some((flag) => flag.severity === 'risk') ? 2 : 1;
     const scoreSort = health.score === null ? 101 : health.score;
     candidates.push({
-      pick: basePick(repo, health, features, reason),
+      pick: basePick(repo, health, features, reason, reasonEn),
       riskSeverity,
       openrankChange: openrankChange ?? 0,
       activityChange: activityChange ?? 0,
@@ -191,8 +239,13 @@ function buildForecastCandidates(entries, { exclude }) {
     const mapeText =
       forecast.backtestMape === null ? '回测样本不足' : `回测 MAPE ${formatNumber(forecast.backtestMape, 1)}%`;
     const reason = `预测未来 ${forecast.horizonMonths} 个月 OpenRank（自 ${forecast.sourcePeriod} 的 ${formatNumber(forecast.sourceValue, 2)} 至 ${finalPoint.month} 约 ${formatNumber(finalPoint.openrank, 2)}）变化 ${formatSignedPct(forecast.changePct)}，置信度${forecast.confidence}，${mapeText}；当前健康分 ${health.score.toFixed(1)}（${verdictLabel(health.verdict)}）。`;
+    const mapeTextEn =
+      forecast.backtestMape === null
+        ? 'insufficient backtest samples'
+        : `backtest MAPE ${formatNumber(forecast.backtestMape, 1)}%`;
+    const reasonEn = `Forecast OpenRank for the next ${forecast.horizonMonths} months (from ${formatNumber(forecast.sourceValue, 2)} in ${forecast.sourcePeriod} to about ${formatNumber(finalPoint.openrank, 2)} in ${finalPoint.month}) changes ${formatSignedPct(forecast.changePct)}, confidence ${forecast.confidence}, ${mapeTextEn}; current health score ${health.score.toFixed(1)} (${verdictEn(health.verdict)}).`;
     candidates.push({
-      pick: basePick(repo, health, features, reason),
+      pick: basePick(repo, health, features, reason, reasonEn),
       scoreSort: forecast.changePct * (confidenceWeight[forecast.confidence] ?? 0.6),
       changePct: forecast.changePct,
     });
@@ -263,6 +316,6 @@ export function buildInsights(repos, { generatedAt, limit = 6 } = {}) {
 }
 
 export { buildInsightPickForTest as _buildInsightPickForTest };
-function buildInsightPickForTest(repo, health, features, reason) {
-  return basePick(repo, health, features, reason);
+function buildInsightPickForTest(repo, health, features, reason, reasonEn) {
+  return basePick(repo, health, features, reason, reasonEn);
 }

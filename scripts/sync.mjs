@@ -2,7 +2,7 @@
 /**
  * Static data pipeline for the OpenRank health & selection radar site.
  *
- * - Legacy baseline: 106 repos from the old rankopen.sql snapshot (enriched with OpenDigger series).
+ * - Legacy baseline: 105 repos from the old rankopen.sql snapshot (enriched with OpenDigger series).
  * - Curated established catalog: scripts/curated-repos.json across 8 domains (metadata snapshot).
  * - Radar discovery: a few modest GitHub Search queries targeting newer but data-covered repos.
  * - OpenDigger multi-metric monthly series (10 metrics) for every catalog repo, with last-good fallback.
@@ -425,20 +425,27 @@ async function fetchRepoMetricMaps(seedMetrics, previous) {
     const endpoint = OPENDIGGER_ENDPOINTS[field];
     const url = `${OPENDIGGER_BASE}/${encodeURIComponent(seedMetrics.owner)}/${encodeURIComponent(seedMetrics.repo)}/${endpoint}.json`;
     stats.requests += 1;
-    try {
-      const raw = await fetchJson(url, {}, OPENDIGGER_TIMEOUT_MS);
-      let parsed = extractMetricMap(field, raw);
-      if (Object.keys(parsed).length === 0 && Object.keys(previousMaps[field]).length > 0) {
-        parsed = previousMaps[field]; // preserve last-good if upstream returned an empty payload
+    let lastError;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        const raw = await fetchJson(url, {}, OPENDIGGER_TIMEOUT_MS);
+        let parsed = extractMetricMap(field, raw);
+        if (Object.keys(parsed).length === 0 && Object.keys(previousMaps[field]).length > 0) {
+          parsed = previousMaps[field]; // preserve last-good if upstream returned an empty payload
+        }
+        maps[field] = parsed;
+        stats.succeeded += 1;
+        lastError = null;
+        break;
+      } catch (error) {
+        lastError = error;
+        if (error.status === 404) break;
+        if (attempt < 2) await sleep(300 * (attempt + 1));
       }
-      maps[field] = parsed;
-      stats.succeeded += 1;
-    } catch (error) {
-      if (error.status === 404) {
-        stats.notFound += 1;
-      } else {
-        stats.failures += 1;
-      }
+    }
+    if (lastError) {
+      if (lastError.status === 404) stats.notFound += 1;
+      else stats.failures += 1;
       maps[field] = previousMaps[field];
     }
   }

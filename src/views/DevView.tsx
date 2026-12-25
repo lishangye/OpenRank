@@ -21,7 +21,7 @@ import {
   type DevDimension,
 } from '../lib/devProfile';
 import { matchReposForDeveloper, type DevMatch } from '../lib/devMatch';
-import { DOMAIN_LABELS, formatScore } from '../lib/health';
+import { DOMAIN_LABELS, DOMAIN_LABELS_EN, formatScore, localizedVerdictLabel } from '../lib/health';
 import { useI18n } from '../lib/i18n';
 import { safeExternalUrl } from '../lib/links';
 import { devHash, repoHash } from '../lib/routes';
@@ -136,42 +136,58 @@ interface LoadedProfile {
   source: LoadSource;
 }
 
-function describeError(error: GithubApiError, login: string): { title: string; body: string } {
+function describeError(
+  error: GithubApiError,
+  login: string,
+  lang: 'zh' | 'en' = 'zh',
+): { title: string; body: string } {
+  const en = lang === 'en';
   switch (error.kind) {
     case 'invalid_user':
       return {
-        title: '用户名格式不正确',
-        body: 'GitHub 用户名只能包含字母、数字与单个连字符，且不能以连字符开头或结尾。',
+        title: en ? 'Invalid username format' : '用户名格式不正确',
+        body: en
+          ? 'GitHub usernames may contain only letters, numbers and single hyphens, and cannot start or end with a hyphen.'
+          : 'GitHub 用户名只能包含字母、数字与单个连字符，且不能以连字符开头或结尾。',
       };
     case 'not_found':
       return {
-        title: `未找到 GitHub 用户 @${login}`,
-        body: '请检查用户名拼写；该账号可能不存在、已改名或已注销。',
+        title: en ? `GitHub user @${login} not found` : `未找到 GitHub 用户 @${login}`,
+        body: en
+          ? 'Check the username spelling; the account may not exist, may have been renamed, or may be deleted.'
+          : '请检查用户名拼写；该账号可能不存在、已改名或已注销。',
       };
     case 'rate_limit': {
       const reset = formatResetTime(error.rateLimit.resetAt);
       const quota =
         error.rateLimit.remaining !== null && error.rateLimit.limit !== null
-          ? `（剩余 ${error.rateLimit.remaining}/${error.rateLimit.limit}）`
+          ? en
+            ? ` (remaining ${error.rateLimit.remaining}/${error.rateLimit.limit})`
+            : `（剩余 ${error.rateLimit.remaining}/${error.rateLimit.limit}）`
           : '';
       return {
-        title: 'GitHub API 请求触发限流',
-        body:
-          `GitHub 匿名 API 配额受限${quota}。预计重置时间：${reset}。` +
-          '每次查询最多使用 3 次请求；你可以在高级选项中填写可选 GitHub Token（仅保存在本会话 sessionStorage，仅发送到 api.github.com）以提高配额，或稍后重试。',
+        title: en ? 'GitHub API rate limit reached' : 'GitHub API 请求触发限流',
+        body: en
+          ? `Anonymous GitHub API quota is limited${quota}. Estimated reset: ${reset}. Each lookup uses at most 3 requests; add an optional GitHub Token in advanced options (kept in this sessionStorage tab, sent only to api.github.com) to raise the quota, or retry later.`
+          : `GitHub 匿名 API 配额受限${quota}。预计重置时间：${reset}。` +
+            '每次查询最多使用 3 次请求；你可以在高级选项中填写可选 GitHub Token（仅保存在本会话 sessionStorage，仅发送到 api.github.com）以提高配额，或稍后重试。',
       };
     }
     case 'network':
       return {
-        title: '网络请求失败',
-        body: '无法连接 api.github.com，请检查网络连接、代理或浏览器拦截设置后重试。',
+        title: en ? 'Network request failed' : '网络请求失败',
+        body: en
+          ? 'Could not reach api.github.com; check your network connection, proxy or browser blocking settings and retry.'
+          : '无法连接 api.github.com，请检查网络连接、代理或浏览器拦截设置后重试。',
       };
     case 'aborted':
-      return { title: '请求已取消', body: '请重试。' };
+      return { title: en ? 'Request cancelled' : '请求已取消', body: en ? 'Please retry.' : '请重试。' };
     default:
       return {
-        title: 'GitHub 数据获取失败',
-        body: `${error.message} 请稍后重试；若持续失败，可检查 GitHub 服务状态。`,
+        title: en ? 'GitHub data fetch failed' : 'GitHub 数据获取失败',
+        body: en
+          ? `${error.message} Please retry later; if it keeps failing, check GitHub service status.`
+          : `${error.message} 请稍后重试；若持续失败，可检查 GitHub 服务状态。`,
       };
   }
 }
@@ -218,7 +234,7 @@ function downloadTextFile(filename: string, content: string): void {
 }
 
 function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: IndexRepo[] }) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const loginResult = useMemo(() => normalizeGithubLogin(rawUsername), [rawUsername]);
   const login = loginResult ?? rawUsername.trim();
   const [profile, setProfile] = useState<LoadedProfile | null>(null);
@@ -238,7 +254,12 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
 
   useEffect(() => {
     if (!loginResult) {
-      setError(new GithubApiError('invalid_user', 'GitHub 用户名格式不正确。'));
+      setError(
+        new GithubApiError(
+          'invalid_user',
+          lang === 'en' ? 'Invalid GitHub username format.' : 'GitHub 用户名格式不正确。',
+        ),
+      );
       setProfile(null);
       setLoading(false);
       setWarning(null);
@@ -281,7 +302,10 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
         const ghError =
           err instanceof GithubApiError
             ? err
-            : new GithubApiError('network', '网络请求失败，请稍后重试。');
+            : new GithubApiError(
+                'network',
+                lang === 'en' ? 'Network request failed; please retry later.' : '网络请求失败，请稍后重试。',
+              );
         if (ghError.kind === 'aborted') return;
         if (ghError.kind === 'rate_limit' && cached) {
           setProfile({
@@ -290,8 +314,10 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
             source: 'stale-cache',
           });
           setWarning(
-            `GitHub API 触发限流（预计重置时间：${formatResetTime(ghError.rateLimit.resetAt)}）。` +
-              `已回退到 ${formatDateTime(cached.entry.cachedAt)} 的本机缓存结果，数据可能不是最新；可在高级选项中填写可选 Token 后点击「重新分析」，或稍后重试。`,
+            lang === 'en'
+              ? `GitHub API rate limit reached (estimated reset: ${formatResetTime(ghError.rateLimit.resetAt)}). Fell back to the local cache from ${formatDateTime(cached.entry.cachedAt)}; data may be out of date. Add an optional Token in advanced options and click "Re-analyze", or retry later.`
+              : `GitHub API 触发限流（预计重置时间：${formatResetTime(ghError.rateLimit.resetAt)}）。` +
+                  `已回退到 ${formatDateTime(cached.entry.cachedAt)} 的本机缓存结果，数据可能不是最新；可在高级选项中填写可选 Token 后点击「重新分析」，或稍后重试。`,
           );
           setError(null);
           setLoading(false);
@@ -305,7 +331,7 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
       cancelled = true;
       controller.abort();
     };
-  }, [loginResult, login, request]);
+  }, [loginResult, login, request, lang]);
 
   const analysis = useMemo(() => {
     if (!profile) return null;
@@ -315,21 +341,21 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
         repos: profile.payload.repos,
         truncated: profile.payload.truncated,
       },
-      { now: Date.now() },
+      { now: Date.now(), lang },
     );
-  }, [profile]);
+  }, [profile, lang]);
 
   const matches = useMemo(
-    () => (analysis ? matchReposForDeveloper(analysis.stats, repos, { limit: 8 }) : []),
-    [analysis, repos],
+    () => (analysis ? matchReposForDeveloper(analysis.stats, repos, { limit: 8, lang }) : []),
+    [analysis, repos, lang],
   );
   const suggestions = useMemo(
-    () => (analysis ? buildLearningSuggestions(analysis.stats, matches) : []),
-    [analysis, matches],
+    () => (analysis ? buildLearningSuggestions(analysis.stats, matches, lang) : []),
+    [analysis, matches, lang],
   );
   const markdown = useMemo(
-    () => (analysis ? buildDevMarkdown(analysis, matches, suggestions) : ''),
-    [analysis, matches, suggestions],
+    () => (analysis ? buildDevMarkdown(analysis, matches, suggestions, lang) : ''),
+    [analysis, matches, suggestions, lang],
   );
 
   const profileUrl =
@@ -385,7 +411,7 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
     setExportNotice(ok ? t('dev.profile.copiedLink') : t('common.copyFailed'));
   }
 
-  const errorInfo = error ? describeError(error, login) : null;
+  const errorInfo = error ? describeError(error, login, lang) : null;
 
   return (
     <div className="dev-view dev-profile-view">
@@ -427,7 +453,9 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
             @{login} · {t('dev.profile.narrativeTitle')}
           </h1>
           <p className="muted">
-            公开数据画像 · 六维透明公式 · 任务侧写 · OpenRank 目录项目匹配
+            {lang === 'en'
+              ? 'Public-data profile · six transparent formulas · task persona · OpenRank catalog match'
+              : '公开数据画像 · 六维透明公式 · 任务侧写 · OpenRank 目录项目匹配'}
           </p>
         </div>
         <div className="dev-head-actions">
@@ -449,12 +477,22 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
         <div className="dev-cache-line">
           <span>
             {profile.source === 'cache'
-              ? `使用本机缓存（缓存于 ${formatDateTime(profile.cachedAt)}，6 小时内不重复请求 GitHub）`
+              ? lang === 'en'
+                ? `Using local cache (cached at ${formatDateTime(profile.cachedAt)}; no GitHub requests within 6 hours)`
+                : `使用本机缓存（缓存于 ${formatDateTime(profile.cachedAt)}，6 小时内不重复请求 GitHub）`
               : profile.source === 'stale-cache'
-                ? `限流回退：使用 ${formatDateTime(profile.cachedAt)} 的本机缓存（可能不是最新）`
-                : `已从 GitHub 获取并更新缓存（${formatDateTime(profile.cachedAt)}）`}
+                ? lang === 'en'
+                  ? `Rate-limit fallback: using local cache from ${formatDateTime(profile.cachedAt)} (may be out of date)`
+                  : `限流回退：使用 ${formatDateTime(profile.cachedAt)} 的本机缓存（可能不是最新）`
+                : lang === 'en'
+                  ? `Fetched from GitHub and updated cache (${formatDateTime(profile.cachedAt)})`
+                  : `已从 GitHub 获取并更新缓存（${formatDateTime(profile.cachedAt)}）`}
           </span>
-          <span className="muted">最多 3 次公开 REST 请求 / 次分析</span>
+          <span className="muted">
+            {lang === 'en'
+              ? 'At most 3 public REST requests per analysis'
+              : '最多 3 次公开 REST 请求 / 次分析'}
+          </span>
         </div>
       ) : null}
 
@@ -515,7 +553,7 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
           {errorInfo ? (
             <div className="dev-banner dev-banner-error" role="alert">
               <p>
-                <strong>{errorInfo.title}：</strong>
+                <strong>{errorInfo.title}{lang === 'en' ? ': ' : '：'}</strong>
                 {errorInfo.body}
               </p>
               <div className="state-actions">
@@ -567,7 +605,11 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
           </p>
         ) : null}
         <p className="panel-note">{t('dev.profile.tokenNote')}</p>
-        <p className="panel-note">当前状态：{hasToken ? '已设置会话 Token（不会显示或记录）' : '未设置（匿名请求）'}</p>
+        <p className="panel-note">
+          {lang === 'en'
+            ? `Current status: ${hasToken ? 'session Token set (never displayed or logged)' : 'not set (anonymous requests)'}`
+            : `当前状态：${hasToken ? '已设置会话 Token（不会显示或记录）' : '未设置（匿名请求）'}`}
+        </p>
       </details>
     </div>
   );
@@ -591,19 +633,29 @@ function DevLoading({ login }: { login: string }) {
 }
 
 function DimBars({ dimensions }: { dimensions: DevDimension[] }) {
+  const { lang } = useI18n();
+  const en = lang === 'en';
   return (
     <div className="dimension-bars dev-dim-bars">
       {dimensions.map((dimension) => {
         const width = Math.max(2, Math.min(100, dimension.score));
+        const label = en ? dimension.labelEn : dimension.label;
+        const secondary = en ? dimension.shortLabelEn : dimension.labelEn;
+        const hint = en ? dimension.hintEn : dimension.hint;
+        const formula = en ? dimension.formulaEn : dimension.formula;
         return (
           <div
             className="dimension-row"
             key={dimension.key}
-            title={`${dimension.label}：${dimension.score.toFixed(1)} / 100。${dimension.hint} 公式：${dimension.formula}`}
+            title={
+              en
+                ? `${label}: ${dimension.score.toFixed(1)} / 100. ${hint} Formula: ${formula}`
+                : `${label}：${dimension.score.toFixed(1)} / 100。${hint} 公式：${formula}`
+            }
           >
             <div className="dimension-row-head">
-              <span className="dimension-name">{dimension.label}</span>
-              <span className="dimension-weight">{dimension.labelEn}</span>
+              <span className="dimension-name">{label}</span>
+              <span className="dimension-weight">{secondary}</span>
               <strong className="dimension-score">{dimension.score.toFixed(1)}</strong>
             </div>
             <div className="dimension-track" aria-hidden="true">
@@ -647,7 +699,7 @@ function DevProfileContent({
             <img
               className="dev-avatar"
               src={avatarUrl}
-              alt={`@${stats.login} 的 GitHub 头像`}
+              alt={lang === 'en' ? `GitHub avatar of @${stats.login}` : `@${stats.login} 的 GitHub 头像`}
               width={84}
               height={84}
               loading="lazy"
@@ -663,7 +715,7 @@ function DevProfileContent({
               <h2>{stats.name ?? stats.login}</h2>
               <span className="dev-login">@{stats.login}</span>
               <a className="external-link" href={githubUrl} target="_blank" rel="noopener noreferrer">
-                GitHub 主页 ↗
+                {lang === 'en' ? 'GitHub profile ↗' : 'GitHub 主页 ↗'}
               </a>
             </div>
             {stats.bio ? <p className="dev-bio">{stats.bio}</p> : null}
@@ -674,7 +726,9 @@ function DevProfileContent({
                 </span>
               ))}
               <span className="dev-stage-badge" title={narrative.stage.reason}>
-                经验阶段：{narrative.stage.label}（{Math.round(narrative.stage.score)}/{narrative.stage.maxScore}）
+                {lang === 'en'
+                  ? `Experience stage: ${narrative.stage.label} (${Math.round(narrative.stage.score)}/${narrative.stage.maxScore})`
+                  : `经验阶段：${narrative.stage.label}（${Math.round(narrative.stage.score)}/${narrative.stage.maxScore}）`}
               </span>
             </div>
             <p className="dev-meta-line">
@@ -688,7 +742,9 @@ function DevProfileContent({
                   </a>
                 </>
               ) : null}
-              {` · 加入 GitHub：${formatDateOnly(stats.accountCreatedAt)}`}
+              {lang === 'en'
+                ? ` · Joined GitHub: ${formatDateOnly(stats.accountCreatedAt)}`
+                : ` · 加入 GitHub：${formatDateOnly(stats.accountCreatedAt)}`}
             </p>
           </div>
           <div className="dev-export-actions">
@@ -703,40 +759,49 @@ function DevProfileContent({
 
         <div className="dev-stat-grid">
           <div>
-            <span className="dev-stat-label">公开仓库</span>
+            <span className="dev-stat-label">{lang === 'en' ? 'Public repos' : '公开仓库'}</span>
             <strong>{formatInteger(stats.fetchedRepoCount)}</strong>
             <span className="dev-stat-sub">
-              原创 {stats.originalCount} · fork {stats.forkedCount}
-              {stats.truncated ? ' · 仅分析最近 200 个' : ''}
+              {lang === 'en'
+                ? `${stats.originalCount} original · ${stats.forkedCount} forks${stats.truncated ? ' · latest 200 only' : ''}`
+                : `原创 ${stats.originalCount} · fork ${stats.forkedCount}${stats.truncated ? ' · 仅分析最近 200 个' : ''}`}
             </span>
           </div>
           <div>
-            <span className="dev-stat-label">原创 Stars</span>
+            <span className="dev-stat-label">{lang === 'en' ? 'Original Stars' : '原创 Stars'}</span>
             <strong>{formatInteger(stats.originalStars)}</strong>
-            <span className="dev-stat-sub">全部 Stars {formatInteger(stats.totalStars)}</span>
+            <span className="dev-stat-sub">
+              {lang === 'en' ? `All Stars ${formatInteger(stats.totalStars)}` : `全部 Stars ${formatInteger(stats.totalStars)}`}
+            </span>
           </div>
           <div>
-            <span className="dev-stat-label">原创 Forks</span>
+            <span className="dev-stat-label">{lang === 'en' ? 'Original Forks' : '原创 Forks'}</span>
             <strong>{formatInteger(stats.originalForks)}</strong>
-            <span className="dev-stat-sub">关注者 {formatInteger(stats.followers)} · 关注 {formatInteger(stats.following)}</span>
+            <span className="dev-stat-sub">
+              {lang === 'en'
+                ? `Followers ${formatInteger(stats.followers)} · Following ${formatInteger(stats.following)}`
+                : `关注者 ${formatInteger(stats.followers)} · 关注 ${formatInteger(stats.following)}`}
+            </span>
           </div>
           <div>
-            <span className="dev-stat-label">账号年龄</span>
-            <strong>{stats.accountAgeYears.toFixed(1)} 年</strong>
-            <span className="dev-stat-sub">{stats.accountAgeDays} 天</span>
+            <span className="dev-stat-label">{lang === 'en' ? 'Account age' : '账号年龄'}</span>
+            <strong>{lang === 'en' ? `${stats.accountAgeYears.toFixed(1)} yr` : `${stats.accountAgeYears.toFixed(1)} 年`}</strong>
+            <span className="dev-stat-sub">{lang === 'en' ? `${stats.accountAgeDays} days` : `${stats.accountAgeDays} 天`}</span>
           </div>
           <div>
-            <span className="dev-stat-label">语言 / 领域</span>
+            <span className="dev-stat-label">{lang === 'en' ? 'Languages / domains' : '语言 / 领域'}</span>
             <strong>
               {stats.languages.length} / {stats.domains.filter((item) => item.domain !== 'other').length}
             </strong>
             <span className="dev-stat-sub">Topics {stats.topics.length}</span>
           </div>
           <div>
-            <span className="dev-stat-label">最近原创推送</span>
+            <span className="dev-stat-label">{lang === 'en' ? 'Latest original push' : '最近原创推送'}</span>
             <strong>{stats.recency.latestPush ? formatDateOnly(stats.recency.latestPush) : '—'}</strong>
             <span className="dev-stat-sub">
-              近 90 天活跃 {stats.recency.active90}/{stats.originalCount}
+              {lang === 'en'
+                ? `Active in 90d ${stats.recency.active90}/${stats.originalCount}`
+                : `近 90 天活跃 ${stats.recency.active90}/${stats.originalCount}`}
             </span>
           </div>
         </div>
@@ -745,7 +810,11 @@ function DevProfileContent({
       <section className="panel" aria-labelledby="dev-narrative-title">
         <div className="panel-head">
           <h2 id="dev-narrative-title">{t('dev.profile.narrativeTitle')}</h2>
-          <span className="dev-section-note">仅用公开数据规则生成，不含推测性事实</span>
+          <span className="dev-section-note">
+            {lang === 'en'
+              ? 'Generated deterministically from public data; no speculative facts'
+              : '仅用公开数据规则生成，不含推测性事实'}
+          </span>
         </div>
         <p className="dev-narrative">{narrative.narrative}</p>
         <p className="dev-role-evidence">{narrative.roleEvidence}</p>
@@ -773,7 +842,11 @@ function DevProfileContent({
       <section className="panel" aria-labelledby="dev-radar-title">
         <div className="panel-head">
           <h2 id="dev-radar-title">{t('dev.profile.radarTitle')}</h2>
-          <span className="dev-section-note">悬停维度条可查看公式；对数/封顶尺度，不代表代码质量</span>
+          <span className="dev-section-note">
+            {lang === 'en'
+              ? 'Hover dimension bars for formulas; log/capped scales, not code quality'
+              : '悬停维度条可查看公式；对数/封顶尺度，不代表代码质量'}
+          </span>
         </div>
         <div className="dev-radar-layout">
           <div className="dev-radar-chart">
@@ -787,11 +860,11 @@ function DevProfileContent({
             {dimensions.map((dimension) => (
               <div className="dimension-doc" key={dimension.key}>
                 <div className="dimension-doc-head">
-                  <strong>{dimension.label}</strong>
-                  <span>{dimension.labelEn}</span>
+                  <strong>{lang === 'en' ? dimension.labelEn : dimension.label}</strong>
+                  <span>{lang === 'en' ? dimension.shortLabelEn : dimension.labelEn}</span>
                 </div>
-                <p>{dimension.formula}</p>
-                <p>{dimension.hint}</p>
+                <p>{lang === 'en' ? dimension.formulaEn : dimension.formula}</p>
+                <p>{lang === 'en' ? dimension.hintEn : dimension.hint}</p>
               </div>
             ))}
           </div>
@@ -801,10 +874,14 @@ function DevProfileContent({
       <div className="dev-two-col">
         <section className="panel" aria-labelledby="dev-lang-title">
           <h2 id="dev-lang-title">{t('dev.profile.languagesTitle')}</h2>
-          <p className="panel-note">基于非 fork 原创仓库；占比分母为原创仓库总数。</p>
-          <h3 className="dev-subhead">主要语言</h3>
+          <p className="panel-note">
+            {lang === 'en'
+              ? 'Based on non-fork original repositories; shares use total original repositories as denominator.'
+              : '基于非 fork 原创仓库；占比分母为原创仓库总数。'}
+          </p>
+          <h3 className="dev-subhead">{lang === 'en' ? 'Top languages' : '主要语言'}</h3>
           {stats.languages.length === 0 ? (
-            <p className="empty-note">暂无原创仓库语言统计。</p>
+            <p className="empty-note">{lang === 'en' ? 'No original-repository language stats yet.' : '暂无原创仓库语言统计。'}</p>
           ) : (
             <div className="dev-share-list">
               {stats.languages.slice(0, 8).map((item) => (
@@ -814,26 +891,26 @@ function DevProfileContent({
                     <span style={{ width: `${Math.max(2, Math.round(item.repoShare * 100))}%` }} />
                   </span>
                   <span className="dev-share-value">
-                    {item.repoCount} 个 · {Math.round(item.repoShare * 100)}%
+                    {lang === 'en' ? `${item.repoCount} repo(s)` : `${item.repoCount} 个`} · {Math.round(item.repoShare * 100)}%
                     {item.stars > 0 ? ` · Stars ${Math.round(item.starsShare * 100)}%` : ''}
                   </span>
                 </div>
               ))}
             </div>
           )}
-          <h3 className="dev-subhead">领域分布（目录九分类）</h3>
+          <h3 className="dev-subhead">{lang === 'en' ? 'Domain distribution (nine catalog categories)' : '领域分布（目录九分类）'}</h3>
           {stats.domains.length === 0 ? (
-            <p className="empty-note">暂无原创仓库领域统计。</p>
+            <p className="empty-note">{lang === 'en' ? 'No original-repository domain stats yet.' : '暂无原创仓库领域统计。'}</p>
           ) : (
             <div className="dev-share-list">
               {stats.domains.map((item) => (
                 <div className="dev-share-row" key={item.domain}>
-                  <span className="dev-share-name">{lang === 'en' ? t(`domain.${item.domain}`) : DOMAIN_LABELS[item.domain] ?? item.domain}</span>
+                  <span className="dev-share-name">{lang === 'en' ? DOMAIN_LABELS_EN[item.domain] ?? t(`domain.${item.domain}`) : DOMAIN_LABELS[item.domain] ?? item.domain}</span>
                   <span className="dev-share-track" aria-hidden="true">
                     <span style={{ width: `${Math.max(2, Math.round(item.repoShare * 100))}%` }} />
                   </span>
                   <span className="dev-share-value">
-                    {item.repoCount} 个 · {Math.round(item.repoShare * 100)}%
+                    {lang === 'en' ? `${item.repoCount} repo(s)` : `${item.repoCount} 个`} · {Math.round(item.repoShare * 100)}%
                   </span>
                 </div>
               ))}
@@ -855,21 +932,31 @@ function DevProfileContent({
 
         <section className="panel" aria-labelledby="dev-tasks-title">
           <h2 id="dev-tasks-title">{t('dev.profile.tasksTitle')}</h2>
-          <p className="panel-note">由语言、领域、Topics 与元信息完整度规则推断，附数据证据；契合度仅供参考。</p>
+          <p className="panel-note">
+            {lang === 'en'
+              ? 'Inferred by rules from languages, domains, Topics and metadata completeness with data evidence; fit is for reference only.'
+              : '由语言、领域、Topics 与元信息完整度规则推断，附数据证据；契合度仅供参考。'}
+          </p>
           <div className="dev-task-list">
             {taskPersona.map((task) => (
               <article className="dev-task-card" key={task.key}>
                 <div className="dev-task-head">
                   <h3>{task.title}</h3>
-                  <span className="dev-fit-badge">契合度 {task.fit.toFixed(0)}</span>
+                  <span className="dev-fit-badge">
+                    {lang === 'en' ? `Fit ${task.fit.toFixed(0)}` : `契合度 ${task.fit.toFixed(0)}`}
+                  </span>
                 </div>
                 <p className="dev-task-evidence">{task.evidence}</p>
-                <p className="dev-task-suggestion">建议：{task.suggestion}</p>
+                <p className="dev-task-suggestion">
+                  {lang === 'en' ? `Suggestion: ${task.suggestion}` : `建议：${task.suggestion}`}
+                </p>
               </article>
             ))}
           </div>
           <p className="panel-note">
-            说明：无原创仓库或公开数据不足时，不会编造匹配证据，只会给出低契合度提示。
+            {lang === 'en'
+              ? 'Note: with no original repositories or limited public data, no match evidence is fabricated; only low-fit guidance is shown.'
+              : '说明：无原创仓库或公开数据不足时，不会编造匹配证据，只会给出低契合度提示。'}
           </p>
         </section>
       </div>
@@ -877,10 +964,18 @@ function DevProfileContent({
       <section className="panel" aria-labelledby="dev-repos-title">
         <div className="panel-head">
           <h2 id="dev-repos-title">{t('dev.profile.reposTitle')}</h2>
-          <span className="dev-section-note">按 Stars 排序（并列按最近推送）；全部为 fork 时展示 fork</span>
+          <span className="dev-section-note">
+            {lang === 'en'
+              ? 'Sorted by Stars (ties by latest push); shows forks when all repos are forks'
+              : '按 Stars 排序（并列按最近推送）；全部为 fork 时展示 fork'}
+          </span>
         </div>
         {stats.topRepos.length === 0 ? (
-          <p className="empty-note">该账号暂无可展示的公开仓库，可能是仓库均为私有或尚未创建公开仓库。</p>
+          <p className="empty-note">
+            {lang === 'en'
+              ? 'This account has no public repositories to show; they may all be private or none created yet.'
+              : '该账号暂无可展示的公开仓库，可能是仓库均为私有或尚未创建公开仓库。'}
+          </p>
         ) : (
           <div className="dev-repo-grid">
             {stats.topRepos.map((repo) => (
@@ -898,14 +993,24 @@ function DevProfileContent({
                 {repo.description ? (
                   <p className="dev-repo-desc">{repo.description}</p>
                 ) : (
-                  <p className="dev-repo-desc dev-repo-desc-empty">暂无仓库描述</p>
+                  <p className="dev-repo-desc dev-repo-desc-empty">
+                    {lang === 'en' ? 'No repository description' : '暂无仓库描述'}
+                  </p>
                 )}
                 <div className="dev-repo-meta">
-                  <span className="pill pill-lang">{repo.language ?? '未标注语言'}</span>
+                  <span className="pill pill-lang">
+                    {repo.language ?? (lang === 'en' ? 'Language not labeled' : '未标注语言')}
+                  </span>
                   <span>★ {formatInteger(repo.stars)}</span>
                   <span>Forks {formatInteger(repo.forks)}</span>
-                  <span>推送 {formatDateOnly(repo.pushedAt)}</span>
-                  {repo.license ? <span>License {repo.license}</span> : <span>无 License 标识</span>}
+                  <span>
+                    {lang === 'en' ? `Pushed ${formatDateOnly(repo.pushedAt)}` : `推送 ${formatDateOnly(repo.pushedAt)}`}
+                  </span>
+                  {repo.license ? (
+                    <span>License {repo.license}</span>
+                  ) : (
+                    <span>{lang === 'en' ? 'No License detected' : '无 License 标识'}</span>
+                  )}
                 </div>
                 {repo.topics.length > 0 ? (
                   <div className="tag-row">
@@ -927,13 +1032,19 @@ function DevProfileContent({
           <h2 id="dev-match-title">{t('dev.profile.matchTitle')}</h2>
           <span className="dev-section-note">
             {catalogCount > 0
-              ? `已基于 ${formatInteger(catalogCount)} 个静态目录项目匹配，多样性惩罚避免同领域扎堆`
-              : '静态目录暂不可用'}
+              ? lang === 'en'
+                ? `Matched against ${formatInteger(catalogCount)} static catalog projects with a diversity penalty to avoid same-domain crowding`
+                : `已基于 ${formatInteger(catalogCount)} 个静态目录项目匹配，多样性惩罚避免同领域扎堆`
+              : lang === 'en'
+                ? 'Static catalog unavailable'
+                : '静态目录暂不可用'}
           </span>
         </div>
         {matches.length === 0 ? (
           <p className="empty-note">
-            静态项目目录为空或尚未加载完成，暂时无法生成项目匹配；开发者侧写本身不受影响。请稍后刷新重试。
+            {lang === 'en'
+              ? 'The static catalog is empty or not loaded yet, so no project matches can be generated; the developer profile itself is unaffected. Refresh and retry later.'
+              : '静态项目目录为空或尚未加载完成，暂时无法生成项目匹配；开发者侧写本身不受影响。请稍后刷新重试。'}
           </p>
         ) : (
           <div className="dev-match-grid">
@@ -944,9 +1055,16 @@ function DevProfileContent({
                   <a className="dev-match-name" href={repoHash(match.repo.full_name)}>
                     {match.repo.full_name}
                   </a>
-                  <span className="dev-match-score" title="匹配度为语言/领域/Topics 重合度 + 目录健康与活跃平手参考">
+                  <span
+                    className="dev-match-score"
+                    title={
+                      lang === 'en'
+                        ? 'Match score is language/domain/Topics overlap plus catalog health/activity tie-breakers'
+                        : '匹配度为语言/领域/Topics 重合度 + 目录健康与活跃平手参考'
+                    }
+                  >
                     {match.matchScore.toFixed(0)}
-                    <small> 分</small>
+                    <small>{lang === 'en' ? ' pts' : ' 分'}</small>
                   </span>
                 </div>
                 <div className="badge-row">
@@ -954,7 +1072,14 @@ function DevProfileContent({
                   {match.repo.language ? <span className="pill pill-lang">{match.repo.language}</span> : null}
                   {typeof match.repo.health?.score === 'number' ? (
                     <span className="dev-match-health">
-                      <VerdictBadge verdict={match.repo.health.verdict} label={`健康 ${formatScore(match.repo.health.score)} · ${match.repo.health.verdictLabel}`} />
+                      <VerdictBadge
+                        verdict={match.repo.health.verdict}
+                        label={
+                          lang === 'en'
+                            ? `Health ${formatScore(match.repo.health.score)} · ${localizedVerdictLabel(match.repo.health.verdict, 'en')}`
+                            : `健康 ${formatScore(match.repo.health.score)} · ${match.repo.health.verdictLabel}`
+                        }
+                      />
                     </span>
                   ) : null}
                   <LiveStatusBadge live={match.repo.live} />
@@ -967,7 +1092,9 @@ function DevProfileContent({
                   ))}
                 </ul>
                 <div className="dev-match-foot">
-                  <span className="muted">目录 Stars {formatInteger(match.repo.stars)}</span>
+                  <span className="muted">
+                    {lang === 'en' ? `Catalog Stars ${formatInteger(match.repo.stars)}` : `目录 Stars ${formatInteger(match.repo.stars)}`}
+                  </span>
                   <a href={repoHash(match.repo.full_name)}>{t('common.viewReport')}</a>
                 </div>
               </article>
@@ -975,15 +1102,16 @@ function DevProfileContent({
           </div>
         )}
         <p className="panel-note">
-          匹配逻辑：语言匹配（45 分，按你原创仓库语言占比×2 封顶）+ 领域匹配（25 分，按领域占比×2 封顶）+ Topics 重叠（15
-          分）+ 目录健康分/实时活跃/预测上升参考（最多 15 分）；目录健康分只作平手参考与理由，不代表你的技能水平。
+          {lang === 'en'
+            ? 'Matching logic: language match (45 pts, 2× your original-repo language share, capped) + domain match (25 pts, 2× domain share, capped) + Topics overlap (15 pts) + catalog health/live/forecast-rising reference (up to 15 pts); catalog health is only a tie-breaker and reason, not your skill level.'
+            : '匹配逻辑：语言匹配（45 分，按你原创仓库语言占比×2 封顶）+ 领域匹配（25 分，按领域占比×2 封顶）+ Topics 重叠（15 分）+ 目录健康分/实时活跃/预测上升参考（最多 15 分）；目录健康分只作平手参考与理由，不代表你的技能水平。'}
         </p>
       </section>
 
       <section className="panel" aria-labelledby="dev-suggest-title">
         <h2 id="dev-suggest-title">{t('dev.profile.suggestTitle')}</h2>
         {suggestions.length === 0 ? (
-          <p className="empty-note">暂无建议。</p>
+          <p className="empty-note">{lang === 'en' ? 'No suggestions.' : '暂无建议。'}</p>
         ) : (
           <ol className="dev-suggestion-list">
             {suggestions.map((item) => (
@@ -992,7 +1120,9 @@ function DevProfileContent({
           </ol>
         )}
         <p className="panel-note">
-          以上建议只基于本次聚合的真实字段与目录匹配结果生成，不构成能力评价或保证；请结合具体仓库代码与文档判断。
+          {lang === 'en'
+            ? 'Suggestions are generated only from the real aggregated fields and catalog matching results; they are not a capability judgement or guarantee. Judge by specific repository code and documentation.'
+            : '以上建议只基于本次聚合的真实字段与目录匹配结果生成，不构成能力评价或保证；请结合具体仓库代码与文档判断。'}
         </p>
       </section>
 
@@ -1009,8 +1139,9 @@ function DevProfileContent({
           </div>
         </div>
         <p className="panel-note">
-          当前链接可直接分享（hash 路由，包含用户名）；Markdown
-          包含侧写、六维分数、代表仓库、任务侧写与项目匹配，全部在浏览器内生成。
+          {lang === 'en'
+            ? 'This link can be shared directly (hash route with username); the Markdown includes the narrative, six-dimension scores, representative repositories, task persona and project matches, all generated in your browser.'
+            : '当前链接可直接分享（hash 路由，包含用户名）；Markdown 包含侧写、六维分数、代表仓库、任务侧写与项目匹配，全部在浏览器内生成。'}
         </p>
         <details className="dev-markdown-preview">
           <summary>{lang === 'en' ? `Preview Markdown (${markdown.length} chars)` : `预览 Markdown（${markdown.length} 字符）`}</summary>

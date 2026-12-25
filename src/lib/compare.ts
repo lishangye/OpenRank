@@ -1,10 +1,16 @@
 import type { DimensionKey, Repo } from '../types';
+import type { Lang } from './i18nDict';
 import {
   CONFIDENCE_LABELS,
+  CONFIDENCE_LABELS_EN,
   DIMENSION_LABELS,
+  DIMENSION_LABELS_EN,
   DIMENSION_ORDER,
+  VERDICT_LABELS_EN,
   formatScore,
   formatSignedPercent,
+  localizedFlagEvidence,
+  localizedFlagLabel,
   notableRiskCount,
   windowStats,
 } from './health';
@@ -95,14 +101,29 @@ function bestRepoByDimension(repos: Repo[], dimension: DimensionKey): { repo: Re
   return best;
 }
 
-export function buildCompareConclusion(repos: Repo[]): CompareConclusion {
+export function buildCompareConclusion(
+  repos: Repo[],
+  lang: Lang = 'zh',
+): CompareConclusion {
+  const en = lang === 'en';
   const list = repos.slice(0, MAX_COMPARE);
   if (list.length < 2) {
     return {
-      headline: '至少选择 2 个有数据的项目才能生成选型结论。',
+      headline: en
+        ? 'Select at least 2 projects with data to generate a selection conclusion.'
+        : '至少选择 2 个有数据的项目才能生成选型结论。',
       points: [],
     };
   }
+
+  const verdictOf = (repo: Repo) =>
+    en ? VERDICT_LABELS_EN[repo.health.verdict] : repo.health.verdictLabel;
+  const confidenceOf = (repo: Repo) =>
+    en ? CONFIDENCE_LABELS_EN[repo.health.confidence] : CONFIDENCE_LABELS[repo.health.confidence];
+  const dimensionLabel = (dimension: DimensionKey) =>
+    en ? DIMENSION_LABELS_EN[dimension] : DIMENSION_LABELS[dimension];
+  const joinList = (items: string[]) => items.join(en ? ', ' : '、');
+  const sep = en ? '; ' : '；';
 
   const scored = list
     .filter((repo) => typeof repo.health?.score === 'number' && Number.isFinite(repo.health.score))
@@ -112,25 +133,46 @@ export function buildCompareConclusion(repos: Repo[]): CompareConclusion {
   let headline: string;
 
   if (scored.length === 0) {
-    headline = '所选项目均缺少足够的 OpenDigger 指标，暂时无法给出可靠的健康对比。';
+    headline = en
+      ? 'None of the selected projects have enough OpenDigger metrics to produce a reliable health comparison.'
+      : '所选项目均缺少足够的 OpenDigger 指标，暂时无法给出可靠的健康对比。';
     points.push(
-      '数据覆盖不足：请先补充查看 GitHub 活跃度、项目文档与社区信息，不要仅凭本页做依赖决策。',
+      en
+        ? 'Insufficient data coverage: check live GitHub activity, documentation and community signals before relying on this page for a dependency decision.'
+        : '数据覆盖不足：请先补充查看 GitHub 活跃度、项目文档与社区信息，不要仅凭本页做依赖决策。',
     );
     return { headline, points };
   }
 
   const best = scored[0];
-  headline =
-    scored.length === 1
-      ? `仅 ${best.full_name} 有足够指标给出健康分（${formatScore(best.health.score)}，${best.health.verdictLabel}），其余项目数据不足。`
-      : `${best.full_name} 综合健康分最高（${formatScore(best.health.score)}，${best.health.verdictLabel}，置信度${CONFIDENCE_LABELS[best.health.confidence]}），可作为优先考察对象。`;
+  if (!en) {
+    headline =
+      scored.length === 1
+        ? `仅 ${best.full_name} 有足够指标给出健康分（${formatScore(best.health.score)}，${best.health.verdictLabel}），其余项目数据不足。`
+        : `${best.full_name} 综合健康分最高（${formatScore(best.health.score)}，${best.health.verdictLabel}，置信度${CONFIDENCE_LABELS[best.health.confidence]}），可作为优先考察对象。`;
+  } else {
+    headline =
+      scored.length === 1
+        ? `Only ${best.full_name} has enough metrics for a health score (${formatScore(best.health.score)}, ${verdictOf(best)}); the other projects have insufficient data.`
+        : `${best.full_name} has the highest overall health score (${formatScore(best.health.score)}, ${verdictOf(best)}, confidence ${confidenceOf(best)}) and is the top candidate for evaluation.`;
+  }
 
   // 1) Overall score + coverage comparison.
   const overallParts = list.map((repo) => {
-    const scoreText = repo.health.score === null ? '数据不足' : `${formatScore(repo.health.score)}（${repo.health.verdictLabel}）`;
-    return `${repo.full_name} ${scoreText}，置信度${CONFIDENCE_LABELS[repo.health.confidence]}`;
+    if (en) {
+      const scoreText =
+        repo.health.score === null
+          ? 'insufficient data'
+          : `${formatScore(repo.health.score)} (${verdictOf(repo)})`;
+      return `${repo.full_name} ${scoreText}, confidence ${confidenceOf(repo)}`;
+    }
+    const scoreText =
+      repo.health.score === null
+        ? '数据不足'
+        : `${formatScore(repo.health.score)}（${verdictOf(repo)}）`;
+    return `${repo.full_name} ${scoreText}，置信度${confidenceOf(repo)}`;
   });
-  points.push(`综合健康度：${overallParts.join('；')}。`);
+  points.push(en ? `Overall health: ${overallParts.join(sep)}.` : `综合健康度：${overallParts.join(sep)}。`);
 
   // 2) Dimension winners with real numbers.
   const dimensionLeads: string[] = [];
@@ -139,22 +181,31 @@ export function buildCompareConclusion(repos: Repo[]): CompareConclusion {
     if (!leader) continue;
     const availableCount = list.filter((repo) => typeof repo.health.dimensions[dimension] === 'number').length;
     if (availableCount === 0) continue;
-    dimensionLeads.push(`${DIMENSION_LABELS[dimension]} ${leader.repo.full_name}（${formatScore(leader.score)}）`);
+    dimensionLeads.push(
+      `${dimensionLabel(dimension)} ${leader.repo.full_name}${en ? ` (${formatScore(leader.score)})` : `（${formatScore(leader.score)}）`}`,
+    );
   }
   if (dimensionLeads.length > 0) {
-    points.push(`分维度领先：${dimensionLeads.join('；')}。`);
+    points.push(en ? `Dimension leaders: ${dimensionLeads.join(sep)}.` : `分维度领先：${dimensionLeads.join(sep)}。`);
   }
 
   // 3) Momentum and risk flags.
   const momentumParts = list.map((repo) => {
     const stats = windowStats(repo.metrics, 'openrank');
     const change = stats?.changePct;
-    const trends =
-      change === null || change === undefined ? 'OpenRank 环比数据不足' : `OpenRank 近 3 月 ${formatSignedPercent(change)}`;
+    const trends = en
+      ? change === null || change === undefined
+        ? 'OpenRank change data insufficient'
+        : `OpenRank last 3 months ${formatSignedPercent(change)}`
+      : change === null || change === undefined
+        ? 'OpenRank 环比数据不足'
+        : `OpenRank 近 3 月 ${formatSignedPercent(change)}`;
     const risks = notableRiskCount(repo.health);
-    return `${repo.full_name}（${trends}，风险/预警 ${risks} 项）`;
+    return en
+      ? `${repo.full_name} (${trends}, ${risks} risk/warn item(s))`
+      : `${repo.full_name}（${trends}，风险/预警 ${risks} 项）`;
   });
-  points.push(`趋势与风险：${momentumParts.join('；')}。`);
+  points.push(en ? `Trends and risks: ${momentumParts.join(sep)}.` : `趋势与风险：${momentumParts.join(sep)}。`);
 
   // 4) Selection advice based on data.
   const advice: string[] = [];
@@ -165,11 +216,15 @@ export function buildCompareConclusion(repos: Repo[]): CompareConclusion {
     const leaderRisks = notableRiskCount(leader.health);
     if (scoreGap < 5) {
       advice.push(
-        `${leader.full_name} 与 ${runnerUp.full_name} 健康分仅差 ${formatScore(scoreGap)} 分，差距不大，建议按具体场景（增长、社区响应、生态匹配度）选择`,
+        en
+          ? `${leader.full_name} and ${runnerUp.full_name} differ by only ${formatScore(scoreGap)} points, so choose based on your scenario (growth, community responsiveness, ecosystem fit)`
+          : `${leader.full_name} 与 ${runnerUp.full_name} 健康分仅差 ${formatScore(scoreGap)} 分，差距不大，建议按具体场景（增长、社区响应、生态匹配度）选择`,
       );
     } else {
       advice.push(
-        `优先看整体健康度与风险：${leader.full_name} 领先 ${formatScore(scoreGap)} 分且风险/预警 ${leaderRisks} 项，适合作为默认候选`,
+        en
+          ? `Prioritize overall health and risk: ${leader.full_name} leads by ${formatScore(scoreGap)} points with ${leaderRisks} risk/warn item(s), making it a reasonable default candidate`
+          : `优先看整体健康度与风险：${leader.full_name} 领先 ${formatScore(scoreGap)} 分且风险/预警 ${leaderRisks} 项，适合作为默认候选`,
       );
     }
   }
@@ -177,7 +232,9 @@ export function buildCompareConclusion(repos: Repo[]): CompareConclusion {
   const communityLeader = bestRepoByDimension(list, 'community');
   if (growthLeader && communityLeader && growthLeader.repo.full_name !== communityLeader.repo.full_name) {
     advice.push(
-      `如果更看重增长势头，${growthLeader.repo.full_name} 的增长趋势更高（${formatScore(growthLeader.score)}），但其社区与响应为 ${formatScore(growthLeader.repo.health.dimensions.community)}，需确认维护响应能否跟上；${communityLeader.repo.full_name} 的社区与响应更稳（${formatScore(communityLeader.score)}）`,
+      en
+        ? `If growth momentum matters more, ${growthLeader.repo.full_name} has stronger growth (${formatScore(growthLeader.score)}), but its community & responsiveness is ${formatScore(growthLeader.repo.health.dimensions.community)}, so confirm maintainer responsiveness; ${communityLeader.repo.full_name} has steadier community & responsiveness (${formatScore(communityLeader.score)})`
+        : `如果更看重增长势头，${growthLeader.repo.full_name} 的增长趋势更高（${formatScore(growthLeader.score)}），但其社区与响应为 ${formatScore(growthLeader.repo.health.dimensions.community)}，需确认维护响应能否跟上；${communityLeader.repo.full_name} 的社区与响应更稳（${formatScore(communityLeader.score)}）`,
     );
   }
   const risky = list.filter(
@@ -190,18 +247,31 @@ export function buildCompareConclusion(repos: Repo[]): CompareConclusion {
       (item) =>
         item.id !== 'missing-metrics' && (item.severity === 'risk' || item.severity === 'warn'),
     );
-    if (flag) advice.push(`${repo.full_name} 有风险/预警：${flag.label_zh}（${flag.evidence}），选型前建议重点核实`);
+    if (flag) {
+      advice.push(
+        en
+          ? `${repo.full_name} has a risk/warning: ${localizedFlagLabel(flag, 'en')} (${localizedFlagEvidence(flag, 'en')}), verify it before adoption`
+          : `${repo.full_name} 有风险/预警：${flag.label_zh}（${flag.evidence}），选型前建议重点核实`,
+      );
+    }
   }
   const insufficient = list.filter((repo) => repo.health.score === null);
   if (insufficient.length > 0) {
+    const names = insufficient.map((repo) => repo.full_name);
     advice.push(
-      `${insufficient.map((repo) => repo.full_name).join('、')} 的 OpenDigger 指标不足，健康分不可用；不要仅凭缺数据判断项目好坏`,
+      en
+        ? `${joinList(names)} have insufficient OpenDigger metrics and no health score; do not judge project quality solely by missing data`
+        : `${joinList(names)} 的 OpenDigger 指标不足，健康分不可用；不要仅凭缺数据判断项目好坏`,
     );
   }
   if (advice.length === 0) {
-    advice.push('各项目健康度接近，建议结合实际使用场景、文档完整度与社区沟通体验做最终决定');
+    advice.push(
+      en
+        ? 'All projects are close in health; make the final call based on your use case, documentation quality and community responsiveness'
+        : '各项目健康度接近，建议结合实际使用场景、文档完整度与社区沟通体验做最终决定',
+    );
   }
-  points.push(`怎么选：${advice.join('；')}。`);
+  points.push(en ? `How to choose: ${advice.join(sep)}.` : `怎么选：${advice.join(sep)}。`);
 
   return { headline, points };
 }

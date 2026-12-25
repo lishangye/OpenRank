@@ -29,15 +29,21 @@ import {
   DIMENSION_DESCRIPTIONS_EN,
   DIMENSION_ORDER,
   DIMENSION_WEIGHTS,
+  formatHealthSummary,
   formatScore,
   formatSignedPercent,
 } from '../lib/health';
 import { useI18n } from '../lib/i18n';
 import type { TranslationKey } from '../lib/i18nDict';
 import { OPEN_SODA_AWARD_URL, REPO_REQUEST_URL } from '../lib/links';
+import { formatInsightReason, formatInsightVerdictLabel } from '../lib/insights';
 import {
+  SEGMENT_ORDER,
+  VERDICT_ORDER,
   deriveDomains,
   deriveLanguages,
+  deriveSegmentCounts,
+  deriveVerdictCounts,
   filterAndSortRepos,
   sortRepos,
   type SortKey,
@@ -49,7 +55,7 @@ import {
   computeWatchlistChanges,
   type WatchlistChange,
 } from '../lib/watchlist';
-import type { DatasetMeta, Domain, IndexRepo, InsightPick, Insights } from '../types';
+import type { DatasetMeta, Domain, IndexRepo, InsightPick, Insights, Segment, VerdictKey } from '../types';
 
 const PAGE_SIZE = 18;
 const MAX_COMPARE = 3;
@@ -118,6 +124,8 @@ export function HomeView({
   const [query, setQuery] = useState('');
   const [language, setLanguage] = useState('');
   const [domain, setDomain] = useState('');
+  const [verdict, setVerdict] = useState('');
+  const [segment, setSegment] = useState('');
   const [sort, setSort] = useState<SortKey>('health');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -149,6 +157,8 @@ export function HomeView({
 
   const languages = useMemo(() => deriveLanguages(repos), [repos]);
   const domains = useMemo(() => deriveDomains(repos), [repos]);
+  const verdictCounts = useMemo(() => deriveVerdictCounts(repos), [repos]);
+  const segmentCounts = useMemo(() => deriveSegmentCounts(repos), [repos]);
   const repoMap = useMemo(() => {
     const map = new Map<string, IndexRepo>();
     for (const repo of repos) map.set(repo.full_name.toLowerCase(), repo);
@@ -163,23 +173,33 @@ export function HomeView({
         query,
         language,
         domain,
+        verdict,
+        segment,
         favoritesOnly,
         favorites,
         sort,
       }),
-    [repos, query, language, domain, favoritesOnly, favorites, sort],
+    [repos, query, language, domain, verdict, segment, favoritesOnly, favorites, sort],
   );
 
   const pageItems = filtered.slice(0, visibleCount);
 
   const hasFilters =
-    searchInput.trim() !== '' || language !== '' || domain !== '' || sort !== 'health' || favoritesOnly;
+    searchInput.trim() !== '' ||
+    language !== '' ||
+    domain !== '' ||
+    verdict !== '' ||
+    segment !== '' ||
+    sort !== 'health' ||
+    favoritesOnly;
 
   function clearFilters() {
     setSearchInput('');
     setQuery('');
     setLanguage('');
     setDomain('');
+    setVerdict('');
+    setSegment('');
     setSort('health');
     setFavoritesOnly(false);
     setVisibleCount(PAGE_SIZE);
@@ -438,6 +458,42 @@ export function HomeView({
             </select>
           </div>
           <div className="field">
+            <label htmlFor="verdict-select">{t('home.controls.verdict')}</label>
+            <select
+              id="verdict-select"
+              value={verdict}
+              onChange={(event) => {
+                setVerdict(event.target.value);
+                setVisibleCount(PAGE_SIZE);
+              }}
+            >
+              <option value="">{t('home.controls.allVerdicts')}</option>
+              {VERDICT_ORDER.filter((item) => verdictCounts[item] > 0).map((item) => (
+                <option key={item} value={item}>
+                  {t(`verdict.${item}`)} ({verdictCounts[item]})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label htmlFor="segment-select">{t('home.controls.segment')}</label>
+            <select
+              id="segment-select"
+              value={segment}
+              onChange={(event) => {
+                setSegment(event.target.value);
+                setVisibleCount(PAGE_SIZE);
+              }}
+            >
+              <option value="">{t('home.controls.allSegments')}</option>
+              {SEGMENT_ORDER.filter((item) => segmentCounts[item] > 0).map((item) => (
+                <option key={item} value={item}>
+                  {t(`segment.${item}`)} ({segmentCounts[item]})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
             <label htmlFor="sort-select">{t('home.controls.sort')}</label>
             <select
               id="sort-select"
@@ -506,6 +562,8 @@ export function HomeView({
         <span>
           {t('home.results.count', { count: formatInteger(filtered.length) })}
           {domain ? ` (${t(`domain.${domain as Domain}`)})` : ''}
+          {verdict ? ` (${t(`verdict.${verdict as VerdictKey}`)})` : ''}
+          {segment ? ` (${t(`segment.${segment as Segment}`)})` : ''}
           {sort !== 'health'
             ? t('home.results.sortedBy', {
                 sort: t(SORT_OPTIONS.find((item) => item.value === sort)?.labelKey ?? 'sort.health'),
@@ -671,16 +729,19 @@ function InsightCard({
   compareDisabled: boolean;
   onToggleCompare: (fullName: string) => void;
 }) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   return (
     <li className="radar-card">
       <div className="radar-card-head">
         <a className="radar-repo" href={repoHash(pick.full_name)}>
           {pick.full_name}
         </a>
-        <VerdictBadge verdict={pick.verdict} label={pick.verdictLabel} />
+        <VerdictBadge
+          verdict={pick.verdict}
+          label={formatInsightVerdictLabel(pick, lang)}
+        />
       </div>
-      <p className="radar-reason">{pick.reason}</p>
+      <p className="radar-reason">{formatInsightReason(pick, lang, repo)}</p>
       <div className="radar-card-foot">
         <span className="radar-meta">
           {repo?.domain ? t(`domain.${repo.domain}`) : ''}
@@ -722,7 +783,7 @@ function RepoCard({
   onToggleFavorite,
   onToggleCompare,
 }: RepoCardProps) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const href = repoHash(repo.full_name);
   const visibleTags = repo.tags.slice(0, 4);
 
@@ -798,7 +859,7 @@ function RepoCard({
           <ForecastBadge forecast={repo.forecast} />
         </div>
 
-        <p className="card-summary">{repo.health.summary}</p>
+        <p className="card-summary">{formatHealthSummary(repo, lang)}</p>
 
         <p className="repo-activity">
           {repo.period ? t('common.period', { period: repo.period }) : t('common.noPeriod')}

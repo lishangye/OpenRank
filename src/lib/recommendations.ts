@@ -12,7 +12,71 @@ export type RecommendationCategory =
 
 export interface RecommendationLink {
   label: string;
+  label_en?: string;
   url: string;
+}
+
+const HAN_RE = /[\u3400-\u9fff]/;
+
+const CONFIDENCE_LABELS_ZH: Record<string, string> = {
+  high: '高',
+  medium: '中',
+  low: '低',
+  insufficient: '不足',
+};
+
+const VERDICT_LABELS_ZH: Record<string, string> = {
+  excellent: '优秀',
+  good: '良好',
+  fair: '一般',
+  caution: '需谨慎',
+  insufficient: '数据不足',
+};
+
+const LINK_LABEL_EN: Record<string, string> = {
+  'GitHub 仓库': 'GitHub repository',
+  'Issue 列表': 'Issues',
+  '最近提交': 'Recent commits',
+  '贡献者': 'Contributors',
+  '最久未更新 Issue': 'Oldest open issues',
+  'LICENSE 文件': 'LICENSE file',
+  '变更请求': 'Change requests',
+  Releases: 'Releases',
+  Pulse: 'Pulse',
+  Tags: 'Tags',
+  OpenDigger: 'OpenDigger',
+  'good first issue': 'good first issue',
+};
+
+export function localizedRecommendationLinkLabel(label: string, lang: 'zh' | 'en'): string {
+  if (lang === 'zh') return label;
+  if (LINK_LABEL_EN[label]) return LINK_LABEL_EN[label];
+  return HAN_RE.test(label) ? 'Open' : label;
+}
+
+function flagEvidenceForLang(flag: RiskFlag, lang: 'zh' | 'en'): string {
+  if (lang === 'zh') return flag.evidence;
+  if (flag.evidence_en && !HAN_RE.test(flag.evidence_en)) return flag.evidence_en;
+  if (!HAN_RE.test(flag.evidence)) return flag.evidence;
+  return flag.label_en || 'Evidence unavailable in English.';
+}
+
+function confidenceZh(value: string): string {
+  return CONFIDENCE_LABELS_ZH[value] ?? '不足';
+}
+
+function verdictZh(value: string, fallback?: string): string {
+  return VERDICT_LABELS_ZH[value] ?? fallback ?? value;
+}
+
+function withEnglishLinkLabels(rec: Recommendation): Recommendation {
+  return {
+    ...rec,
+    links: rec.links.map((link) => ({
+      ...link,
+      label_en: link.label_en ?? localizedRecommendationLinkLabel(link.label, 'en'),
+    })),
+  };
 }
 
 export interface Recommendation {
@@ -411,7 +475,10 @@ export function generateRecommendations(repo: Repo): Recommendation[] {
       title_zh: '避免用于新生产依赖：仓库已归档',
       title_en: 'Avoid for new production use: repository is archived',
       why_zh: liveFlag('live-archived')?.evidence ?? `GitHub 实时元数据（${live?.fetchedAt?.slice(0, 10) ?? '—'} 抓取）显示仓库已归档（archived=true）。`,
-      why_en: `Live GitHub metadata (fetched ${live?.fetchedAt?.slice(0, 10) ?? '—'}) reports the repository is archived (archived=true).`,
+      why_en: (() => {
+        const flag = liveFlag('live-archived');
+        return flag ? flagEvidenceForLang(flag, 'en') : `Live GitHub metadata (fetched ${live?.fetchedAt?.slice(0, 10) ?? '—'}) reports the repository is archived (archived=true).`;
+      })(),
       steps_zh: [
         '先确认是否有官方继任者、替代项目或迁移指南',
         '若必须使用，锁定当前版本并记录归档风险与安全补丁来源',
@@ -436,7 +503,10 @@ export function generateRecommendations(repo: Repo): Recommendation[] {
       title_zh: '避免依赖：仓库已被 GitHub 禁用',
       title_en: 'Avoid depending on this repo: it is disabled',
       why_zh: liveFlag('live-disabled')?.evidence ?? 'GitHub 实时元数据显示仓库已被禁用（disabled=true）。',
-      why_en: 'Live GitHub metadata reports the repository is disabled (disabled=true).',
+      why_en: (() => {
+        const flag = liveFlag('live-disabled');
+        return flag ? flagEvidenceForLang(flag, 'en') : 'Live GitHub metadata reports the repository is disabled (disabled=true).';
+      })(),
       steps_zh: ['确认禁用原因与是否有迁移仓库', '寻找替代项目或 fork，并重新评估许可证与维护情况'],
       steps_en: ['Confirm the reason and whether a replacement repository exists', 'Look for an alternative or fork and re-evaluate license and maintenance'],
       links: [{ label: 'GitHub 仓库', url: urls.repo }],
@@ -450,7 +520,10 @@ export function generateRecommendations(repo: Repo): Recommendation[] {
       title_zh: '超过 1 年未推送：按停更项目评估',
       title_en: 'No push for over a year: evaluate as low-maintenance',
       why_zh: liveFlag('live-inactive')?.evidence ?? 'GitHub 最近推送时间距实时抓取已超过 365 天。',
-      why_en: 'Latest GitHub push is more than 365 days before the live fetch time.',
+      why_en: (() => {
+        const flag = liveFlag('live-inactive');
+        return flag ? flagEvidenceForLang(flag, 'en') : 'Latest GitHub push is more than 365 days before the live fetch time.';
+      })(),
       steps_zh: [
         '核对 Issue/讨论是否仍有维护者响应，以及是否有未合并的修复',
         '新项目选型优先考虑活跃替代；如必须使用请锁定版本',
@@ -474,7 +547,10 @@ export function generateRecommendations(repo: Repo): Recommendation[] {
       title_zh: '超过 180 天未推送：确认维护是否放缓',
       title_en: 'No push for over 180 days: confirm maintenance pace',
       why_zh: liveFlag('live-stale-push')?.evidence ?? 'GitHub 最近推送时间距实时抓取已超过 180 天。',
-      why_en: 'Latest GitHub push is more than 180 days before the live fetch time.',
+      why_en: (() => {
+        const flag = liveFlag('live-stale-push');
+        return flag ? flagEvidenceForLang(flag, 'en') : 'Latest GitHub push is more than 180 days before the live fetch time.';
+      })(),
       steps_zh: [
         '查看最近 Release、Issue 回复与分支动态，判断是否进入低频维护',
         '若用于生产，锁定版本并关注后续推送变化',
@@ -497,7 +573,10 @@ export function generateRecommendations(repo: Repo): Recommendation[] {
       title_zh: '最新 Release 较早：核对发布节奏与分发方式',
       title_en: 'Latest release is old: verify release cadence and distribution',
       why_zh: liveFlag('live-release-gap')?.evidence ?? '最新 Release 距今超过 365 天。',
-      why_en: 'The latest GitHub release is older than 365 days.',
+      why_en: (() => {
+        const flag = liveFlag('live-release-gap');
+        return flag ? flagEvidenceForLang(flag, 'en') : 'The latest GitHub release is older than 365 days.';
+      })(),
       steps_zh: [
         '查看 Release notes、Tags 与包管理器版本，确认是否通过其他渠道发布',
         '使用前确认你依赖的功能与安全修复是否已包含在可用版本中',
@@ -519,7 +598,10 @@ export function generateRecommendations(repo: Repo): Recommendation[] {
       title_zh: '未发现 GitHub Release：确认分发与版本固定方式',
       title_en: 'No GitHub release found: confirm distribution and pinning',
       why_zh: liveFlag('live-no-release')?.evidence ?? 'GitHub Releases API 未返回已发布 Release。',
-      why_en: 'The GitHub Releases API returned no published release.',
+      why_en: (() => {
+        const flag = liveFlag('live-no-release');
+        return flag ? flagEvidenceForLang(flag, 'en') : 'The GitHub Releases API returned no published release.';
+      })(),
       steps_zh: [
         '查看 Tags、包管理器或官方文档，确认推荐的安装与升级方式',
         '使用前选择可追溯的 commit/tag 并锁定版本',
@@ -545,7 +627,7 @@ export function generateRecommendations(repo: Repo): Recommendation[] {
       title_zh: mapped.title_zh,
       title_en: mapped.title_en,
       why_zh: flag.evidence,
-      why_en: `OpenDigger evidence: ${flag.label_en}. ${flag.evidence}`,
+      why_en: `OpenDigger evidence: ${flag.label_en}. ${flagEvidenceForLang(flag, 'en')}`,
       steps_zh: mapped.steps_zh,
       steps_en: mapped.steps_en,
       links: mapped.links,
@@ -713,7 +795,7 @@ export function generateRecommendations(repo: Repo): Recommendation[] {
       category: 'selection',
       title_zh: verdict === 'excellent' ? '可优先考察：仍需代码审查与许可证核实' : '可列入候选：结合许可证、安全与文档核实',
       title_en: verdict === 'excellent' ? 'Prioritize evaluation; still review code, license and security' : 'Shortlist as a candidate; verify license, security and docs',
-      why_zh: `综合健康分 ${fmtScore(repo.health.score)}（${repo.health.verdictLabel}，置信度${repo.health.confidence}）；健康分只反映 OpenDigger 活跃与社区指标。`,
+      why_zh: `综合健康分 ${fmtScore(repo.health.score)}（${verdictZh(verdict, repo.health.verdictLabel)}，置信度${confidenceZh(repo.health.confidence)}）；健康分只反映 OpenDigger 活跃与社区指标。`,
       why_en: `Overall health score is ${fmtScore(repo.health.score)} (${verdict}, confidence ${repo.health.confidence}); the score only reflects OpenDigger activity and community metrics.`,
       steps_zh: [
         '完成许可证、依赖安全与代码质量审查',
@@ -730,7 +812,7 @@ export function generateRecommendations(repo: Repo): Recommendation[] {
   const forecast = repo.forecast;
   if (forecast) {
     const finalPoint = forecast.points[forecast.points.length - 1];
-    const forecastWhyZh = `预测未来 ${forecast.horizonMonths} 个月 OpenRank（自 ${forecast.sourcePeriod} 的 ${fmtScore(forecast.sourceValue)} 到 ${finalPoint.month} 约 ${fmtScore(finalPoint.openrank)}）变化 ${fmtPct(forecast.changePct)}，置信度${forecast.confidence}${forecast.backtestMape !== null ? `，回测 MAPE ${fmtScore(forecast.backtestMape)}%` : ''}。预测锚定最新采样月，并非相对今天。`;
+    const forecastWhyZh = `预测未来 ${forecast.horizonMonths} 个月 OpenRank（自 ${forecast.sourcePeriod} 的 ${fmtScore(forecast.sourceValue)} 到 ${finalPoint.month} 约 ${fmtScore(finalPoint.openrank)}）变化 ${fmtPct(forecast.changePct)}，置信度${confidenceZh(forecast.confidence)}${forecast.backtestMape !== null ? `，回测 MAPE ${fmtScore(forecast.backtestMape)}%` : ''}。预测锚定最新采样月，并非相对今天。`;
     const forecastWhyEn = `Forecast for the next ${forecast.horizonMonths} months of OpenRank (from ${fmtScore(forecast.sourceValue)} in ${forecast.sourcePeriod} to ~${fmtScore(finalPoint.openrank)} in ${finalPoint.month}) is ${fmtPct(forecast.changePct)} with ${forecast.confidence} confidence${forecast.backtestMape !== null ? ` and backtest MAPE ${fmtScore(forecast.backtestMape)}%` : ''}. Anchored to the latest sampled month, not today.`;
     if (forecast.direction === 'falling') {
       add({
@@ -783,7 +865,7 @@ export function generateRecommendations(repo: Repo): Recommendation[] {
     (a, b) =>
       PRIORITY_ORDER[a.rec.priority] - PRIORITY_ORDER[b.rec.priority] || a.index - b.index,
   );
-  return indexed.map((item) => item.rec);
+  return indexed.map((item) => withEnglishLinkLabels(item.rec));
 }
 
 function dimensionLabelZh(key: DimensionKey): string {
