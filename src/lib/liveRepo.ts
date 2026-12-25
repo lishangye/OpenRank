@@ -116,8 +116,13 @@ export function parseRepoInput(raw: string | null | undefined): ParsedRepoInput 
   let owner: string;
   let repo: string;
   if (urlMatch) {
-    owner = decodeURIComponent(urlMatch[1]);
-    repo = decodeURIComponent(urlMatch[2]);
+    try {
+      owner = decodeURIComponent(urlMatch[1]);
+      repo = decodeURIComponent(urlMatch[2]);
+    } catch (error) {
+      if (error instanceof URIError) return null;
+      throw error;
+    }
   } else {
     const parts = value.split('/');
     if (parts.length !== 2) return null;
