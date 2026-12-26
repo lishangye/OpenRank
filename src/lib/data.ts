@@ -28,7 +28,7 @@ export interface LoadedDataset {
 export { repoShardFilename };
 
 function dataUrl(file: string): string {
-  return new URL(`${import.meta.env.BASE_URL}data/${file}`, window.location.href).toString();
+  return new URL(`${import.meta.env?.BASE_URL ?? './'}data/${file}`, window.location.href).toString();
 }
 
 async function fetchJson(url: string, signal?: AbortSignal): Promise<unknown> {
@@ -225,39 +225,66 @@ export const loadDataset = loadIndex;
 
 const shardCache = new Map<string, Promise<Repo>>();
 
+function createAbortError(signal?: AbortSignal): DOMException {
+  if (signal?.reason instanceof DOMException && signal.reason.name === 'AbortError') {
+    return signal.reason;
+  }
+  return new DOMException('The operation was aborted.', 'AbortError');
+}
+
+/** Let one caller opt out of a shared request without cancelling it for other callers. */
+function abortable<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) return Promise.reject(createAbortError(signal));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(createAbortError(signal));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (reason) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(reason);
+      },
+    );
+  });
+}
+
 /** Load one full repo detail shard on demand, cached in memory by lowercase full_name. */
 export async function loadRepoShard(
   ownerOrFullName: string,
   repoName?: string,
   signal?: AbortSignal,
 ): Promise<Repo> {
+  if (signal?.aborted) throw createAbortError(signal);
   const fullName =
     repoName === undefined
       ? ownerOrFullName
       : `${ownerOrFullName}/${repoName}`;
   const key = fullName.trim().toLowerCase();
-  const cached = shardCache.get(key);
-  if (cached && !signal) return cached;
-  let filename: string;
-  try {
-    filename = repoShardFilename(fullName);
-  } catch {
-    throw new Error(`仓库名称不合法：${fullName}`);
-  }
-  const request = (async () => {
-    const raw = await fetchJson(dataUrl(`repos/${filename}`), signal);
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-      throw new Error(`分片数据格式不正确：${filename}`);
+  let request = shardCache.get(key);
+  if (!request) {
+    let filename: string;
+    try {
+      filename = repoShardFilename(fullName);
+    } catch {
+      throw new Error(`仓库名称不合法：${fullName}`);
     }
-    return raw as Repo;
-  })();
-  if (!signal) {
+    request = (async () => {
+      const raw = await fetchJson(dataUrl(`repos/${filename}`));
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        throw new Error(`分片数据格式不正确：${filename}`);
+      }
+      return raw as Repo;
+    })();
     shardCache.set(key, request);
     request.catch(() => {
       if (shardCache.get(key) === request) shardCache.delete(key);
     });
   }
-  return request;
+  return abortable(request, signal);
 }
 
 export function clearRepoShardCache(): void {

@@ -6,7 +6,12 @@ import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { App } from '../src/App';
-import { decodeIndexEntry, repoShardFilename } from '../src/lib/data';
+import {
+  clearRepoShardCache,
+  decodeIndexEntry,
+  loadRepoShard,
+  repoShardFilename,
+} from '../src/lib/data';
 import {
   buildCompareConclusion,
   findBestIndices,
@@ -1105,6 +1110,75 @@ test('#/dev renders immediately without waiting for index.json to finish loading
     const homeMarkup = renderToStaticMarkup(createElement(App));
     assert.match(homeMarkup, /正在加载静态目录索引/);
   } finally {
+    (globalThis as { window?: unknown }).window = originalWindow;
+  }
+});
+
+test('loadRepoShard caches with AbortSignal and does not poison other callers', async () => {
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  const originalFetch = globalThis.fetch;
+  (globalThis as { window?: unknown }).window = {
+    location: { href: 'http://localhost/' },
+  };
+  try {
+    clearRepoShardCache();
+    let fetchCount = 0;
+    globalThis.fetch = (async () => {
+      fetchCount += 1;
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({ full_name: 'owner/repo' }),
+      } as Response;
+    }) as typeof fetch;
+
+    const first = new AbortController();
+    const second = new AbortController();
+    const a = await loadRepoShard('owner', 'repo', first.signal);
+    const b = await loadRepoShard('owner', 'repo', second.signal);
+    assert.equal(a.full_name, 'owner/repo');
+    assert.equal(b.full_name, 'owner/repo');
+    assert.equal(fetchCount, 1);
+
+    clearRepoShardCache();
+    fetchCount = 0;
+    let resolveFetch: ((value: Response) => void) | undefined;
+    globalThis.fetch = (() => {
+      fetchCount += 1;
+      return new Promise<Response>((resolve) => {
+        resolveFetch = resolve;
+      });
+    }) as typeof fetch;
+
+    const aborted = new AbortController();
+    const healthy = new AbortController();
+    const pendingAborted = loadRepoShard('owner', 'repo', aborted.signal);
+    const pendingHealthy = loadRepoShard('owner', 'repo', healthy.signal);
+    aborted.abort();
+    await assert.rejects(
+      pendingAborted,
+      (error: unknown) => error instanceof DOMException && error.name === 'AbortError',
+    );
+    assert.ok(resolveFetch);
+    resolveFetch({
+      ok: true,
+      status: 200,
+      json: async () => ({ full_name: 'owner/repo' }),
+    } as Response);
+    const recovered = await pendingHealthy;
+    assert.equal(recovered.full_name, 'owner/repo');
+    assert.equal(fetchCount, 1);
+
+    const alreadyAborted = new AbortController();
+    alreadyAborted.abort();
+    await assert.rejects(
+      loadRepoShard('owner', 'repo', alreadyAborted.signal),
+      (error: unknown) => error instanceof DOMException && error.name === 'AbortError',
+    );
+    assert.equal(fetchCount, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    clearRepoShardCache();
     (globalThis as { window?: unknown }).window = originalWindow;
   }
 });
