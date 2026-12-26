@@ -13,6 +13,8 @@ import { DetailView } from './views/DetailView';
 import { HomeView } from './views/HomeView';
 import { DevView } from './views/DevView';
 
+type CatalogError = { kind: 'message'; message: string } | { kind: 'fallback' };
+
 export function App() {
   return (
     <I18nProvider>
@@ -28,7 +30,7 @@ function AppShell() {
   const [meta, setMeta] = useState<DatasetMeta | null>(null);
   const [insights, setInsights] = useState<Insights | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<CatalogError | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
   const { favorites, toggleFavorite } = useFavorites();
@@ -57,11 +59,21 @@ function AppShell() {
       })
       .catch((err: unknown) => {
         if (err instanceof DOMException && err.name === 'AbortError') return;
-        setError(err instanceof Error ? err.message : t('app.error'));
+        setError(
+          err instanceof Error && err.message
+            ? { kind: 'message', message: err.message }
+            : { kind: 'fallback' },
+        );
         setLoading(false);
       });
     return () => controller.abort();
-  }, [reloadKey, t]);
+  }, [reloadKey]);
+
+  const errorMessage = error
+    ? error.kind === 'message'
+      ? error.message
+      : t('app.error')
+    : null;
 
   const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
   const repoMap = useMemo(() => {
@@ -104,7 +116,7 @@ function AppShell() {
         allRepos={repos ?? []}
         meta={meta}
         catalogLoading={loading && repos === null}
-        catalogError={repos === null ? error : null}
+        catalogError={repos === null ? errorMessage : null}
         favorites={favoriteSet}
         onToggleFavorite={toggleFavorite}
         notes={notes}
@@ -119,10 +131,10 @@ function AppShell() {
         <p>{t('app.loading')}</p>
       </div>
     );
-  } else if (error) {
+  } else if (errorMessage) {
     content = (
       <div className="state state-error" role="alert">
-        <p>{error}</p>
+        <p>{errorMessage}</p>
         <button type="button" className="btn" onClick={() => setReloadKey((key) => key + 1)}>
           {t('app.retry')}
         </button>
