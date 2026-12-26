@@ -1005,7 +1005,7 @@ function DevProfileContent({
                     {repo.language ?? (lang === 'en' ? 'Language not labeled' : '未标注语言')}
                   </span>
                   <span>★ {formatInteger(repo.stars)}</span>
-                  <span>Forks {formatInteger(repo.forks)}</span>
+                  <span>{t('detail.live.forks')} {formatInteger(repo.forks)}</span>
                   <span>
                     {lang === 'en' ? `Pushed ${formatDateOnly(repo.pushedAt)}` : `推送 ${formatDateOnly(repo.pushedAt)}`}
                   </span>
