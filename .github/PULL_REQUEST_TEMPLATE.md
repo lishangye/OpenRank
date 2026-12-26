@@ -14,6 +14,7 @@
 
 - [ ] `npm ci`
 - [ ] `npm run typecheck`
+- [ ] `npm run lint`
 - [ ] `npm test`
 - [ ] `npm run build`
 - [ ] 本地 `npm run dev` 或 `npm run preview` 手动验证受影响路由（请说明）
@@ -31,4 +32,4 @@
 - [ ] 已保留现有功能与数据口径（如改模型/预测/同步逻辑，已说明兼容性并更新测试）
 - [ ] 未提交无关生成物或大文件（如确需更新数据快照/截图，已说明原因）
 - [ ] 已阅读 [CONTRIBUTING.md](https://github.com/lishangye/OpenRank/blob/main/CONTRIBUTING.md) 与 [CODE_OF_CONDUCT.md](https://github.com/lishangye/OpenRank/blob/main/CODE_OF_CONDUCT.md)，安全问题遵循 [SECURITY.md](https://github.com/lishangye/OpenRank/blob/main/SECURITY.md)
-- [ ] 期望 CI（`typecheck` / `test` / `build`）全部通过
+- [ ] 期望 CI（`typecheck` / `lint` / `test` / `build`）全部通过

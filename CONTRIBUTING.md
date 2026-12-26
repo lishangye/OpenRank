@@ -16,6 +16,7 @@ npm run dev
 | 命令 | 说明 |
 | --- | --- |
 | `npm run typecheck` | TypeScript 类型检查（`src` + `tests`） |
+| `npm run lint` | ESLint 代码检查 |
 | `npm test` | 前端纯逻辑（`tsx --test`）+ 脚本/模型/数据校验（`node --test`） |
 | `npm run build` | 构建静态站点到 `dist/` |
 | `npm run preview` | 本地预览 `dist/`（默认 4173） |
@@ -28,9 +29,9 @@ npm run dev
 
 - **分支**：从 `main` 创建短分支，例如 `fix/compare-basket`、`docs/community-files`。
 - **提交信息**：使用简洁的约定式前缀，如 `feat:`、`fix:`、`docs:`、`test:`、`chore:`、`refactor:`，说明改了什么与为什么；避免混入无关格式化或生成物。
-- **PR**：填写 [Pull Request 模板](.github/PULL_REQUEST_TEMPLATE.md)，说明变更摘要、类型、已运行的检查（`typecheck`、`test`、`build`）、UI 变更截图与 checklist；关联相关 Issue。
+- **PR**：填写 [Pull Request 模板](.github/PULL_REQUEST_TEMPLATE.md)，说明变更摘要、类型、已运行的检查（`typecheck`、`lint`、`test`、`build`）、UI 变更截图与 checklist；关联相关 Issue。
 - **范围**：保持现有功能与数据口径不变，避免无关重构；新增/修改模型、预测、匹配或同步逻辑时同步更新 `docs/` 与测试。
-- **CI 要求**：`.github/workflows/ci.yml` 会在 PR 上运行 `npm ci`、`npm run typecheck`、`npm test`、`npm run build`，全部通过才可合并；`pages.yml` 在 `main` 上构建并部署 GitHub Pages。
+- **CI 要求**：`.github/workflows/ci.yml` 会在 PR 上运行 `npm ci`、`npm run typecheck`、`npm run lint`、`npm test`、`npm run build`，全部通过才可合并；`pages.yml` 在 `main` 上构建并部署 GitHub Pages。
 - **UI 变更**：请用本地 `npm run dev` 或 `npm run preview` 验证首页、详情、对比与 `#/dev` 等受影响路由，并在 PR 附截图（注意隐藏个人 Token/隐私）。
 - **依赖**：非必要不新增依赖；如确需新增，说明理由并确保 lockfile 一致。
 

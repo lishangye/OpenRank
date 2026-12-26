@@ -25,7 +25,7 @@
 - **行动建议（Evidence → Prescription → Track）**：规则生成中英双语行动建议与「适合谁」提示，每条附证据、步骤和链接，可在详情页勾选追踪并保存到本机 localStorage，也会写入 Markdown 导出；
 - **本周异动雷达**：上升最快 / 值得关注的新项目 / 风险预警 / 预测上升四组卡片；
 - **项目对比**：`#/compare?repos=a/b,c/d` 并排对比五维与关键指标、预测方向与实时信号，高亮每行最优，并自动生成数据支撑的「怎么选」结论；
-- **开发者侧写与项目匹配**：`#/dev` 输入 GitHub 用户名（`#/dev/<username>` 可分享），浏览器内聚合公开仓库生成六维画像、中文侧写、任务侧写，并结合本目录 263 个项目给出带理由的个性化匹配与 Markdown 导出（详见[开发者侧写与项目匹配](developer-profile.md)）；
+- **开发者侧写与项目匹配**：`#/dev` 输入 GitHub 用户名（`#/dev/<username>` 可分享），浏览器内聚合公开仓库生成六维画像、中文侧写、任务侧写，并结合本目录 262 个项目给出带理由的个性化匹配与 Markdown 导出（详见[开发者侧写与项目匹配](developer-profile.md)）；
 - **体检报告**：五维柱状条 + 雷达图、风险证据、实时信号、关键指标表、OpenRank / Activity / Stars 月度趋势、预测图、行动建议、同类项目推荐、Markdown 报告复制/导出。
 
 整个站点 **100% 静态**：React 19 + Vite + TypeScript，hash 路由，无后端、无数据库、无登录；数据由 Node 22 脚本在构建/CI 阶段离线生成到 `public/data/`，可直接部署 GitHub Pages 或任意静态托管。
@@ -34,5 +34,5 @@
 
 - 旧 Java 技术栈保存在标签 `legacy-java-v1`（commit `79fbdc6`）与 git 历史中；当前分支已移除 `pom.xml`、`mvnw*`、`.mvn/`、旧 Java 源码/资源、旧 `Dockerfile`、`rankopen.sql` 等。
 - 旧 `src/main/resources/application.yml` 曾包含明文数据库/Redis 密码、JWT secret、DashScope/Agent API Key 和 GitHub token，它们仍存在于 git 历史与旧标签中；**请尽快轮换这些旧密钥**。当前代码与生成数据不包含任何旧密钥。更多安全说明见 [SECURITY.md](../SECURITY.md)。
-- 旧版 `rankopen.sql` 中用户/收藏等非仓库表未迁移；`scripts/legacy-repos.json` 保留旧榜单 106 条仓库基线。
+- 旧版 `rankopen.sql` 中用户/收藏等非仓库表未迁移；`scripts/legacy-repos.json` 保留旧榜单 105 条仓库基线。
 - 当前项目使用 [MIT License](../LICENSE) © 2026 lishangye。
