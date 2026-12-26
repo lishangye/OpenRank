@@ -772,7 +772,7 @@ export function DetailView({
                     <dd>{formatInteger(repo.live.openIssues)}</dd>
                   </div>
                   <div>
-                    <dt>Forks</dt>
+                    <dt>{t('detail.live.forks')}</dt>
                     <dd>{formatInteger(repo.live.forks)}</dd>
                   </div>
                   <div>
@@ -790,7 +790,7 @@ export function DetailView({
                     <dd>{repo.live.defaultBranch ?? '—'}</dd>
                   </div>
                   <div>
-                    <dt>Homepage</dt>
+                    <dt>{t('detail.live.homepage')}</dt>
                     <dd>
                       {repo.live.homepage ? (
                         homepageUrl ? (
