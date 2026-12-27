@@ -25,12 +25,35 @@ const CONFIDENCE_LABELS_ZH: Record<string, string> = {
   insufficient: '不足',
 };
 
+const CONFIDENCE_LABELS_EN: Record<string, string> = {
+  high: 'High',
+  medium: 'Medium',
+  low: 'Low',
+  insufficient: 'Insufficient',
+};
+
 const VERDICT_LABELS_ZH: Record<string, string> = {
   excellent: '优秀',
   good: '良好',
   fair: '一般',
   caution: '需谨慎',
   insufficient: '数据不足',
+};
+
+const VERDICT_LABELS_EN: Record<string, string> = {
+  excellent: 'Excellent',
+  good: 'Good',
+  fair: 'Fair',
+  caution: 'Caution',
+  insufficient: 'Insufficient',
+};
+
+const DIMENSION_LABELS_EN: Record<string, string> = {
+  activity: 'Activity',
+  community: 'Community & Responsiveness',
+  growth: 'Growth',
+  sustainability: 'Sustainability & Risk',
+  influence: 'Influence',
 };
 
 const LINK_LABEL_EN: Record<string, string> = {
@@ -67,6 +90,18 @@ function confidenceZh(value: string): string {
 
 function verdictZh(value: string, fallback?: string): string {
   return VERDICT_LABELS_ZH[value] ?? fallback ?? value;
+}
+
+function confidenceEn(value: string): string {
+  return CONFIDENCE_LABELS_EN[value] ?? 'Insufficient';
+}
+
+function verdictEn(value: string, fallback?: string): string {
+  return VERDICT_LABELS_EN[value] ?? fallback ?? value;
+}
+
+function dimensionLabelEn(key: DimensionKey): string {
+  return DIMENSION_LABELS_EN[key] ?? key;
 }
 
 function withEnglishLinkLabels(rec: Recommendation): Recommendation {
@@ -712,7 +747,7 @@ export function generateRecommendations(repo: Repo): Recommendation[] {
       title_zh: rule.title_zh,
       title_en: rule.title_en,
       why_zh: `「${dimensionLabelZh(dimension)}」维度得分 ${fmtScore(score)} / 100（目录内百分位），低于 50 分。`,
-      why_en: `The ${dimension} dimension scores ${fmtScore(score)} / 100 (catalog percentile), below 50.`,
+      why_en: `The ${dimensionLabelEn(dimension)} dimension scores ${fmtScore(score)} / 100 (catalog percentile), below 50.`,
       steps_zh: rule.steps_zh,
       steps_en: rule.steps_en,
       links: rule.links(fullName),
@@ -728,8 +763,8 @@ export function generateRecommendations(repo: Repo): Recommendation[] {
       category: 'selection',
       title_zh: '谨慎用于生产选型：先小范围验证并准备替代方案',
       title_en: 'Use caution for production: pilot first and prepare alternatives',
-      why_zh: `综合健康分 ${fmtScore(score)}（需谨慎），基于 OpenDigger 月度指标与目录内百分位。`,
-      why_en: `Overall health score is ${fmtScore(score)} (caution), based on OpenDigger monthly metrics and catalog percentiles.`,
+      why_zh: `综合健康分 ${fmtScore(score)}（${verdictZh(verdict, repo.health.verdictLabel)}），基于 OpenDigger 月度指标与目录内百分位。`,
+      why_en: `Overall health score is ${fmtScore(score)} (${verdictEn(verdict, repo.health.verdictLabel)}), based on OpenDigger monthly metrics and catalog percentiles.`,
       steps_zh: [
         '先列出你的核心使用场景与不可接受的失败方式',
         '在小范围 PoC 中验证性能、稳定性与维护响应',
@@ -776,8 +811,8 @@ export function generateRecommendations(repo: Repo): Recommendation[] {
       category: 'selection',
       title_zh: '可先小范围试用，按场景验证关键能力',
       title_en: 'Pilot in a small scope and validate key capabilities',
-      why_zh: `综合健康分 ${fmtScore(repo.health.score)}（一般），可作为候选但建议先做场景验证。`,
-      why_en: `Overall health score is ${fmtScore(repo.health.score)} (fair); a reasonable candidate, but validate against your use case first.`,
+      why_zh: `综合健康分 ${fmtScore(repo.health.score)}（${verdictZh(verdict, repo.health.verdictLabel)}），可作为候选但建议先做场景验证。`,
+      why_en: `Overall health score is ${fmtScore(repo.health.score)} (${verdictEn(verdict, repo.health.verdictLabel)}); a reasonable candidate, but validate against your use case first.`,
       steps_zh: [
         '用真实任务跑一个小型 PoC，记录问题与社区响应速度',
         '与同类候选项目并排对比后再决定是否深入采用',
@@ -796,7 +831,7 @@ export function generateRecommendations(repo: Repo): Recommendation[] {
       title_zh: verdict === 'excellent' ? '可优先考察：仍需代码审查与许可证核实' : '可列入候选：结合许可证、安全与文档核实',
       title_en: verdict === 'excellent' ? 'Prioritize evaluation; still review code, license and security' : 'Shortlist as a candidate; verify license, security and docs',
       why_zh: `综合健康分 ${fmtScore(repo.health.score)}（${verdictZh(verdict, repo.health.verdictLabel)}，置信度${confidenceZh(repo.health.confidence)}）；健康分只反映 OpenDigger 活跃与社区指标。`,
-      why_en: `Overall health score is ${fmtScore(repo.health.score)} (${verdict}, confidence ${repo.health.confidence}); the score only reflects OpenDigger activity and community metrics.`,
+      why_en: `Overall health score is ${fmtScore(repo.health.score)} (${verdictEn(verdict, repo.health.verdictLabel)}, confidence: ${confidenceEn(repo.health.confidence)}); the score only reflects OpenDigger activity and community metrics.`,
       steps_zh: [
         '完成许可证、依赖安全与代码质量审查',
         '结合自身场景做小范围试用，并关注风险/预警信号',
@@ -813,7 +848,7 @@ export function generateRecommendations(repo: Repo): Recommendation[] {
   if (forecast) {
     const finalPoint = forecast.points[forecast.points.length - 1];
     const forecastWhyZh = `预测未来 ${forecast.horizonMonths} 个月 OpenRank（自 ${forecast.sourcePeriod} 的 ${fmtScore(forecast.sourceValue)} 到 ${finalPoint.month} 约 ${fmtScore(finalPoint.openrank)}）变化 ${fmtPct(forecast.changePct)}，置信度${confidenceZh(forecast.confidence)}${forecast.backtestMape !== null ? `，回测 MAPE ${fmtScore(forecast.backtestMape)}%` : ''}。预测锚定最新采样月，并非相对今天。`;
-    const forecastWhyEn = `Forecast for the next ${forecast.horizonMonths} months of OpenRank (from ${fmtScore(forecast.sourceValue)} in ${forecast.sourcePeriod} to ~${fmtScore(finalPoint.openrank)} in ${finalPoint.month}) is ${fmtPct(forecast.changePct)} with ${forecast.confidence} confidence${forecast.backtestMape !== null ? ` and backtest MAPE ${fmtScore(forecast.backtestMape)}%` : ''}. Anchored to the latest sampled month, not today.`;
+    const forecastWhyEn = `Forecast for the next ${forecast.horizonMonths} months of OpenRank (from ${fmtScore(forecast.sourceValue)} in ${forecast.sourcePeriod} to ~${fmtScore(finalPoint.openrank)} in ${finalPoint.month}) is ${fmtPct(forecast.changePct)} (confidence: ${confidenceEn(forecast.confidence)})${forecast.backtestMape !== null ? ` with backtest MAPE ${fmtScore(forecast.backtestMape)}%` : ''}. Anchored to the latest sampled month, not today.`;
     if (forecast.direction === 'falling') {
       add({
         id: 'forecast-falling',
