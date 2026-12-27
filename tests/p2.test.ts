@@ -369,3 +369,58 @@ test('local user data export/import validates payloads and supports merge and ov
     { favorites: before.favorites, notes: before.notes, compare: before.compare, actionPlan: before.actionPlan },
   );
 });
+
+test('user data import errors carry field and repo name for localized messages', () => {
+  const storage = memoryStorage();
+
+  const unsupportedVersion = validateUserDataPayload({
+    version: 2,
+    favorites: [],
+    notes: {},
+    compare: [],
+    actionPlan: {},
+  });
+  const versionField = unsupportedVersion.ok ? undefined : unsupportedVersion.field;
+  assert.equal(unsupportedVersion.ok, false);
+  assert.equal(!unsupportedVersion.ok && unsupportedVersion.errorKey, 'userData.invalidField');
+  assert.equal(versionField, 'version');
+
+  const invalidRepo = validateUserDataPayload({
+    version: 1,
+    favorites: ['bad'],
+    notes: {},
+    compare: [],
+    actionPlan: {},
+  });
+  const invalidRepoName = invalidRepo.ok ? undefined : invalidRepo.name;
+  assert.equal(invalidRepo.ok, false);
+  assert.equal(!invalidRepo.ok && invalidRepo.errorKey, 'userData.invalidRepo');
+  assert.equal(invalidRepoName, 'bad');
+
+  const importedVersionError = importUserData({ version: 2 }, 'merge', storage);
+  assert.equal(importedVersionError.ok, false);
+  assert.equal(importedVersionError.errorKey, 'userData.invalidField');
+  assert.equal(importedVersionError.field, 'version');
+
+  const importedRepoError = importUserData(
+    { version: 1, favorites: ['bad'], notes: {}, compare: [], actionPlan: {} },
+    'merge',
+    storage,
+  );
+  assert.equal(importedRepoError.ok, false);
+  assert.equal(importedRepoError.errorKey, 'userData.invalidRepo');
+  assert.equal(importedRepoError.name, 'bad');
+
+  for (const lang of ['en', 'zh'] as const) {
+    const fieldMessage = translate(lang, 'userData.invalidField', {
+      field: versionField || '—',
+      name: '—',
+    });
+    assert.ok(fieldMessage.includes('version'), `${lang} field message was: ${fieldMessage}`);
+    const repoMessage = translate(lang, 'userData.invalidRepo', {
+      field: '—',
+      name: invalidRepoName || '—',
+    });
+    assert.ok(repoMessage.includes('bad'), `${lang} repo message was: ${repoMessage}`);
+  }
+});

@@ -255,7 +255,7 @@ export function HomeView({
         );
       } else {
         const message = result.errorKey
-          ? t(result.errorKey, { field: '', name: '' })
+          ? t(result.errorKey, { field: result.field || '—', name: result.name || '—' })
           : result.error ?? '';
         setUserDataNotice(t('userData.importError', { error: message }));
       }
