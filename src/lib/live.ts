@@ -19,6 +19,7 @@ export interface LiveStatus {
   daysSincePush: number | null;
   activityScore: number | null;
   detail: string;
+  detailEn: string;
 }
 
 export const LIVE_ACTIVITY_STATUS_LABELS: Record<LiveActivityStatus, string> = {
@@ -27,6 +28,14 @@ export const LIVE_ACTIVITY_STATUS_LABELS: Record<LiveActivityStatus, string> = {
   stale: '停更警告',
   archived: '已归档',
   unknown: '状态未知',
+};
+
+export const LIVE_ACTIVITY_STATUS_LABELS_EN: Record<LiveActivityStatus, string> = {
+  active: 'Active in last 90 days',
+  quiet: 'Recently quiet',
+  stale: 'Inactivity warning',
+  archived: 'Archived',
+  unknown: 'Status unknown',
 };
 
 export function daysBetweenIso(laterIso: string, earlierIso: string): number | null {
@@ -63,6 +72,7 @@ export function getLiveStatus(
       daysSincePush: days,
       activityScore: activityScore ?? 0,
       detail: `GitHub 实时信号：仓库已归档（${fetchedDate} 抓取，实时护栏封顶为需谨慎 ≤${GUARDRAILS.archived.capScore} 分）`,
+      detailEn: `GitHub live signal: repository is archived (fetched ${fetchedDate}, live guardrail caps score at Caution ≤${GUARDRAILS.archived.capScore})`,
     };
   }
   if (live?.disabled) {
@@ -75,6 +85,7 @@ export function getLiveStatus(
       daysSincePush: days,
       activityScore: activityScore ?? 0,
       detail: `GitHub 实时信号：仓库已禁用（${fetchedDate} 抓取，实时护栏封顶为需谨慎 ≤${GUARDRAILS.disabled.capScore} 分）`,
+      detailEn: `GitHub live signal: repository is disabled (fetched ${fetchedDate}, live guardrail caps score at Caution ≤${GUARDRAILS.disabled.capScore})`,
     };
   }
   if (days === null) {
@@ -83,16 +94,20 @@ export function getLiveStatus(
       key: activity.status,
       status: activity.status,
       labelZh: LIVE_ACTIVITY_STATUS_LABELS[activity.status],
-      labelEn: activity.status,
+      labelEn: LIVE_ACTIVITY_STATUS_LABELS_EN[activity.status],
       tone: activity.status === 'active' ? 'ok' : activity.status === 'quiet' ? 'quiet' : 'warn',
       daysSincePush: null,
       activityScore,
       detail: `GitHub 实时活跃状态：${LIVE_ACTIVITY_STATUS_LABELS[activity.status]}`,
+      detailEn: `GitHub live activity status: ${LIVE_ACTIVITY_STATUS_LABELS_EN[activity.status]}`,
     };
   }
   const pushSummary = pushedDate
     ? `最近推送于 ${pushedDate}，距实时抓取 ${days} 天`
     : `距最近推送 ${days} 天`;
+  const pushSummaryEn = pushedDate
+    ? `last pushed ${pushedDate}, ${days} days before the live fetch`
+    : `${days} days since last push`;
   if (days >= LIVE_STALE_DAYS) {
     return {
       key: 'stale',
@@ -103,6 +118,7 @@ export function getLiveStatus(
       daysSincePush: days,
       activityScore,
       detail: `${pushSummary}（≥${LIVE_STALE_DAYS} 天未推送，实时护栏封顶为需谨慎 ≤${GUARDRAILS.inactive365d.capScore} 分）`,
+      detailEn: `${pushSummaryEn} (no push for ≥${LIVE_STALE_DAYS} days, live guardrail caps score at Caution ≤${GUARDRAILS.inactive365d.capScore})`,
     };
   }
   if (days >= LIVE_HALF_YEAR_DAYS) {
@@ -115,6 +131,7 @@ export function getLiveStatus(
       daysSincePush: days,
       activityScore,
       detail: `${pushSummary}（≥${LIVE_HALF_YEAR_DAYS} 天未推送，实时护栏封顶为一般 ≤${GUARDRAILS.stale180d.capScore} 分）`,
+      detailEn: `${pushSummaryEn} (no push for ≥${LIVE_HALF_YEAR_DAYS} days, live guardrail caps score at Fair ≤${GUARDRAILS.stale180d.capScore})`,
     };
   }
   if (days > LIVE_ACTIVE_DAYS) {
@@ -127,6 +144,7 @@ export function getLiveStatus(
       daysSincePush: days,
       activityScore,
       detail: `${pushSummary}（${LIVE_ACTIVE_DAYS + 1}–${LIVE_HALF_YEAR_DAYS - 1} 天未推送）`,
+      detailEn: `${pushSummaryEn} (no push for ${LIVE_ACTIVE_DAYS + 1}–${LIVE_HALF_YEAR_DAYS - 1} days)`,
     };
   }
   return {
@@ -138,6 +156,7 @@ export function getLiveStatus(
     daysSincePush: days,
     activityScore,
     detail: `${pushSummary}（近 ${LIVE_ACTIVE_DAYS} 天活跃）`,
+    detailEn: `${pushSummaryEn} (active in the last ${LIVE_ACTIVE_DAYS} days)`,
   };
 }
 

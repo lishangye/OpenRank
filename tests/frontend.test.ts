@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { App } from '../src/App';
+import { LiveStatusBadge } from '../src/components/Badges';
+import { I18nProvider } from '../src/lib/i18n';
 import {
   clearRepoShardCache,
   decodeIndexEntry,
@@ -1052,6 +1054,140 @@ test('live status helper and Markdown export include live signals, forecast and 
   const markdownNoData = buildMarkdownReport(noForecast);
   assert.match(markdownNoData, /暂不提供预测：missing_series/);
   assert.doesNotMatch(markdownNoData, /## 实时信号/);
+});
+
+test('LiveStatusBadge localizes tooltip detail and labels in EN while keeping ZH', () => {
+  const HAN_RE = /[\u3400-\u9fff]/;
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  function renderBadge(lang: 'en' | 'zh', props: Parameters<typeof LiveStatusBadge>[0]): string {
+    const makeStorage = () => {
+      const map = new Map<string, string>();
+      return {
+        getItem: (key: string) => map.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          map.set(key, value);
+        },
+        removeItem: (key: string) => {
+          map.delete(key);
+        },
+      };
+    };
+    (globalThis as { window?: unknown }).window = {
+      location: {
+        search: `?lang=${lang}`,
+        hash: '',
+        href: `http://localhost/?lang=${lang}`,
+        origin: 'http://localhost',
+        pathname: '/',
+      },
+      localStorage: makeStorage(),
+      sessionStorage: makeStorage(),
+      scrollTo: () => undefined,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+    try {
+      return renderToStaticMarkup(
+        createElement(I18nProvider, null, createElement(LiveStatusBadge, props)),
+      );
+    } finally {
+      (globalThis as { window?: unknown }).window = originalWindow;
+    }
+  }
+
+  const archived = liveInfo({ archived: true });
+  const stale180 = liveInfo({ pushedAt: '2026-05-01T00:00:00.000Z' });
+  const inactive365 = liveInfo({ pushedAt: '2024-01-01T00:00:00.000Z' });
+  const quiet = liveInfo({ pushedAt: '2026-09-01T00:00:00.000Z' });
+  const active = liveInfo();
+  const daysNull = liveInfo({
+    pushedAt: null,
+    liveActivity: { status: 'stale', daysSincePush: null, daysSinceRelease: null, activityScore: 42 },
+  });
+
+  const cases: Array<{
+    name: string;
+    props: Parameters<typeof LiveStatusBadge>[0];
+    enDetail: RegExp;
+    enLabel: string;
+    zhDetail: RegExp;
+  }> = [
+    {
+      name: 'archived',
+      props: { live: archived },
+      enDetail: /repository is archived.*live guardrail caps score at Caution ≤39/,
+      enLabel: 'Archived',
+      zhDetail: /仓库已归档/,
+    },
+    {
+      name: 'stale180',
+      props: { live: stale180 },
+      enDetail: /no push for ≥180 days.*live guardrail caps score at Fair ≤62/,
+      enLabel: 'Stale 180d+',
+      zhDetail: /≥180 天未推送/,
+    },
+    {
+      name: 'inactive365',
+      props: { live: inactive365 },
+      enDetail: /no push for ≥365 days.*live guardrail caps score at Caution ≤45/,
+      enLabel: 'Inactive >1y',
+      zhDetail: /≥365 天未推送/,
+    },
+    {
+      name: 'quiet',
+      props: { live: quiet },
+      enDetail: /no push for 91–179 days/,
+      enLabel: 'Quiet (91-179d)',
+      zhDetail: /91–179 天未推送/,
+    },
+    {
+      name: 'active',
+      props: { live: active },
+      enDetail: /last pushed 2026-12-20, 4 days before the live fetch \(active in the last 90 days\)/,
+      enLabel: 'Active (<=90d)',
+      zhDetail: /近 90 天活跃/,
+    },
+    {
+      name: 'days-null',
+      props: { live: daysNull },
+      enDetail: /GitHub live activity status: Inactivity warning/,
+      enLabel: 'Inactivity warning',
+      zhDetail: /GitHub 实时活跃状态：停更警告/,
+    },
+  ];
+
+  for (const item of cases) {
+    const en = renderBadge('en', item.props);
+    assert.equal(HAN_RE.test(en), false, `EN ${item.name} badge leaked Chinese: ${en}`);
+    assert.match(en, item.enDetail, `EN ${item.name} detail`);
+    const visibleEn = en.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    assert.ok(visibleEn.includes(item.enLabel), `EN ${item.name} label: ${en}`);
+    assert.match(en, /class="live-badge live-badge-/);
+
+    const zh = renderBadge('zh', item.props);
+    assert.match(zh, HAN_RE, `ZH ${item.name} badge should show Chinese: ${zh}`);
+    assert.match(zh, item.zhDetail, `ZH ${item.name} detail`);
+  }
+
+  // days === null must map every status to a human-readable EN label, never the raw enum.
+  const statusLabels = [
+    'active',
+    'quiet',
+    'stale',
+    'archived',
+  ] as const;
+  for (const status of statusLabels) {
+    const statusWithNullDays = getLiveStatus(
+      liveInfo({
+        pushedAt: null,
+        liveActivity: { status, daysSincePush: null, daysSinceRelease: null, activityScore: 42 },
+      }),
+    );
+    assert.ok(statusWithNullDays);
+    assert.notEqual(statusWithNullDays.labelEn, status);
+    assert.equal(HAN_RE.test(statusWithNullDays.labelEn), false);
+    assert.equal(HAN_RE.test(statusWithNullDays.detailEn), false);
+  }
 });
 
 
