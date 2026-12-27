@@ -275,6 +275,7 @@ export interface UserDataValidationError {
     | 'userData.tooManyCompare'
     | 'userData.invalidJson';
   field?: string;
+  name?: string;
 }
 
 export type UserDataValidationResult = UserDataValidationOk | UserDataValidationError;
@@ -309,6 +310,7 @@ function validateRepoList(value: unknown, field: string): string[] | UserDataVal
         error: `Invalid repository name in ${field}: ${item}`,
         errorKey: 'userData.invalidRepo',
         field,
+        name: item,
       };
     }
     if (!seen.has(item)) {
@@ -368,6 +370,7 @@ export function validateUserDataPayload(input: unknown): UserDataValidationResul
         error: `Invalid repository name in notes: ${key}`,
         errorKey: 'userData.invalidRepo',
         field: 'notes',
+        name: key,
       };
     }
     if (typeof value !== 'string') {
@@ -404,6 +407,7 @@ export function validateUserDataPayload(input: unknown): UserDataValidationResul
         error: `Invalid repository name in actionPlan: ${key}`,
         errorKey: 'userData.invalidRepo',
         field: 'actionPlan',
+        name: key,
       };
     }
     if (!Array.isArray(value) || value.some((item) => typeof item !== 'string' || !item.trim())) {
@@ -535,6 +539,8 @@ export interface UserDataImportResult {
   mode: UserDataImportMode;
   error?: string;
   errorKey?: UserDataValidationError['errorKey'];
+  field?: string;
+  name?: string;
   data?: UserDataExport;
 }
 
@@ -554,6 +560,7 @@ export function importUserData(
       mode,
       error: 'mode must be merge or overwrite',
       errorKey: 'userData.invalidField',
+      field: 'mode',
     };
   }
   const validation =
@@ -564,6 +571,8 @@ export function importUserData(
       mode,
       error: validation.error,
       errorKey: validation.errorKey,
+      field: validation.field,
+      name: validation.name,
     };
   }
   const incoming = validation.data;
