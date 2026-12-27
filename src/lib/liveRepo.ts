@@ -330,6 +330,24 @@ export function forecastOpenrank(
 // OpenDigger fetch + cache + orchestration
 // ---------------------------------------------------------------------------
 
+function createAbortError(signal?: AbortSignal): DOMException {
+  if (signal?.reason instanceof DOMException && signal.reason.name === 'AbortError') {
+    return signal.reason;
+  }
+  return new DOMException('The operation was aborted.', 'AbortError');
+}
+
+function isAbortError(error: unknown): boolean {
+  return (
+    (error instanceof DOMException || error instanceof Error) &&
+    error.name === 'AbortError'
+  );
+}
+
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) throw createAbortError(signal);
+}
+
 async function fetchWithTimeout(
   fetchImpl: FetchLike,
   url: string,
@@ -337,7 +355,11 @@ async function fetchWithTimeout(
   outerSignal?: AbortSignal,
 ): Promise<Response> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
   const onAbort = () => controller.abort();
   if (outerSignal) {
     if (outerSignal.aborted) controller.abort();
@@ -354,6 +376,15 @@ async function fetchWithTimeout(
       throw error;
     }
     return response;
+  } catch (error) {
+    // Internal per-request timeouts degrade like other OpenDigger failures; only
+    // outer AbortSignal cancellations should propagate as AbortError.
+    if (timedOut && !outerSignal?.aborted) {
+      const timeoutError = new Error('Request timed out');
+      timeoutError.name = 'TimeoutError';
+      throw timeoutError;
+    }
+    throw error;
   } finally {
     clearTimeout(timer);
     outerSignal?.removeEventListener('abort', onAbort);
@@ -383,6 +414,7 @@ export async function fetchOpenDiggerMetrics(
 ): Promise<OpenDiggerResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? OPENDIGGER_TIMEOUT_MS;
+  throwIfAborted(options.signal);
   const fields = Object.keys(OPENDIGGER_ENDPOINTS);
   let succeeded = 0;
   let notFound = 0;
@@ -399,6 +431,8 @@ export async function fetchOpenDiggerMetrics(
         else notFound += 1;
         return [field, map] as const;
       } catch (error) {
+        if (options.signal?.aborted) throw createAbortError(options.signal);
+        if (isAbortError(error)) throw error;
         const status = (error as { status?: number })?.status;
         if (status === 404) notFound += 1;
         else failed += 1;
@@ -406,6 +440,7 @@ export async function fetchOpenDiggerMetrics(
       }
     }),
   );
+  throwIfAborted(options.signal);
   const maps: Record<string, Record<string, number>> = {};
   for (const [field, map] of results) maps[field] = map;
   const metrics = buildMultiMetricSeries(maps, 12);
@@ -574,6 +609,7 @@ export async function runLiveRepoCheck(
   if (!validPart(owner) || !validPart(repo)) {
     throw new GithubApiError('invalid_user', '仓库名称格式不正确，应为 owner/repo 或 GitHub URL。');
   }
+  throwIfAborted(options.signal);
   const lang: Lang = options.lang ?? 'zh';
   const lookupName = `${owner}/${repo}`;
   const now = options.now ?? Date.now;
@@ -581,12 +617,24 @@ export async function runLiveRepoCheck(
   const cached = readLiveRepoCache(storage, lookupName, now());
   if (cached?.fresh) return localizeLiveResult(cached.result, lang);
 
-  const github = await fetchGithubRepoLive(owner, repo, {
-    token: options.token,
-    fetchImpl: options.fetchImpl,
-    signal: options.signal,
-    now: options.now,
-  });
+  let github: Awaited<ReturnType<typeof fetchGithubRepoLive>>;
+  try {
+    github = await fetchGithubRepoLive(owner, repo, {
+      token: options.token,
+      fetchImpl: options.fetchImpl,
+      signal: options.signal,
+      now: options.now,
+    });
+  } catch (error) {
+    if (
+      options.signal?.aborted ||
+      (error instanceof GithubApiError && error.kind === 'aborted')
+    ) {
+      throw createAbortError(options.signal);
+    }
+    throw error;
+  }
+  throwIfAborted(options.signal);
   const rawRepo =
     github.repoData && typeof github.repoData === 'object' && !Array.isArray(github.repoData)
       ? (github.repoData as Record<string, unknown>)
@@ -610,6 +658,7 @@ export async function runLiveRepoCheck(
     timeoutMs: options.opendiggerTimeoutMs,
     lang,
   });
+  throwIfAborted(options.signal);
   // Renamed/transferred repos: canonical GitHub full_name may not be indexed by OpenDigger
   // while the original owner/repo path still is (e.g. antfu/ni -> made-in-common/ni).
   if (canonicalDiffers && openDigger.status === 'unavailable') {
@@ -619,6 +668,7 @@ export async function runLiveRepoCheck(
       timeoutMs: options.opendiggerTimeoutMs,
       lang,
     });
+    throwIfAborted(options.signal);
     if (fallback.status !== 'unavailable' || fallback.succeeded > 0) {
       openDigger = fallback;
     }
@@ -753,6 +803,7 @@ export async function runLiveRepoCheck(
   };
   // Persist one canonical lookup entry only; writing both lookup and canonical keys
   // created duplicate, potentially contradictory cache records for renamed repos.
+  throwIfAborted(options.signal);
   writeLiveRepoCache(storage, lookupName, result, now());
   if (canonicalDiffers && storage?.removeItem) {
     try {

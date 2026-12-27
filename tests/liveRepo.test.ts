@@ -16,9 +16,11 @@ import {
   type StorageLike,
 } from '../src/lib/github';
 import {
+  LIVE_REPO_CACHE_PREFIX,
   OPENDIGGER_ENDPOINTS,
   calibrateRawScore,
   computeClientHealth,
+  fetchOpenDiggerMetrics,
   parseRepoInput,
   runLiveRepoCheck,
   scoreFromQuantiles,
@@ -339,6 +341,53 @@ test('OpenDigger 404/CORS degrades gracefully to GitHub live diagnostic mode', a
     assert.match(markdown, /数据不足/);
     assert.match(markdown, /实时信号/);
   }
+});
+
+test('aborted OpenDigger requests propagate AbortError and never write live cache', async () => {
+  function abortingFetch(controller: AbortController): FetchLike {
+    return async (input) => {
+      if (input === 'https://api.github.com/repos/octo/demo') {
+        return jsonResponse(githubRepoPayload('octo/demo'));
+      }
+      if (input === 'https://api.github.com/repos/octo/demo/releases/latest') {
+        return jsonResponse({ message: 'Not Found' }, 404);
+      }
+      if (input.startsWith('https://oss.x-lab.info/open_digger/github/octo/demo/')) {
+        // Simulate an in-flight OpenDigger request cancelled mid-check.
+        controller.abort();
+        throw new DOMException('The operation was aborted.', 'AbortError');
+      }
+      return jsonResponse({ message: 'Not Found' }, 404);
+    };
+  }
+
+  const metricsController = new AbortController();
+  await assert.rejects(
+    () =>
+      fetchOpenDiggerMetrics('octo', 'demo', {
+        fetchImpl: abortingFetch(metricsController),
+        signal: metricsController.signal,
+      }),
+    (error: unknown) => error instanceof DOMException && error.name === 'AbortError',
+  );
+
+  const storage = memoryStorage();
+  const checkController = new AbortController();
+  await assert.rejects(
+    () =>
+      runLiveRepoCheck('octo', 'demo', {
+        meta: META,
+        storage,
+        fetchImpl: abortingFetch(checkController),
+        signal: checkController.signal,
+        now: () => NOW,
+      }),
+    (error: unknown) => error instanceof DOMException && error.name === 'AbortError',
+  );
+  assert.deepEqual(
+    [...storage.map.keys()].filter((key) => key.startsWith(LIVE_REPO_CACHE_PREFIX)),
+    [],
+  );
 });
 
 test('GitHub 404 and 403 rate-limit errors are explicit and do not call OpenDigger', async () => {
