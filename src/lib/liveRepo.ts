@@ -481,8 +481,88 @@ interface LiveRepoCacheEntry {
   result: LiveRepoResult;
 }
 
+const LIVE_REPO_MODES: ReadonlyArray<LiveRepoResult['mode']> = ['full', 'live-only'];
+const OPENDIGGER_STATUSES: ReadonlyArray<LiveRepoResult['opendiggerStatus']> = [
+  'ok',
+  'partial',
+  'unavailable',
+];
+const VERDICTS: ReadonlyArray<HealthInfo['verdict']> = [
+  'excellent',
+  'good',
+  'fair',
+  'caution',
+  'insufficient',
+];
+const CONFIDENCE_LEVELS: ReadonlyArray<HealthInfo['confidence']> = [
+  'high',
+  'medium',
+  'low',
+  'insufficient',
+];
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isNullableFiniteNumber(value: unknown): value is number | null {
+  return value === null || (typeof value === 'number' && Number.isFinite(value));
+}
+
+function isOptionalString(value: unknown): value is string | undefined | null {
+  return value === undefined || value === null || typeof value === 'string';
+}
+
+/** Runtime shape guard for cached live results; mirrors the fields consumers dereference. */
+export function isLiveRepoResult(value: unknown): value is LiveRepoResult {
+  if (!isPlainObject(value) || !isPlainObject(value.repo)) return false;
+  const repo = value.repo;
+  if (typeof repo.full_name !== 'string' || repo.full_name.trim() === '') return false;
+  if (!isPlainObject(repo.health)) return false;
+  const health = repo.health;
+  if (!isPlainObject(health.dimensions)) return false;
+  for (const dimension of DIMENSION_KEYS) {
+    if (!isNullableFiniteNumber(health.dimensions[dimension])) return false;
+  }
+  if (!Array.isArray(health.flags)) return false;
+  if (typeof health.summary !== 'string') return false;
+  if (!isOptionalString(health.summaryEn) || !isOptionalString(health.summaryZh)) return false;
+  if (!VERDICTS.includes(health.verdict as HealthInfo['verdict'])) return false;
+  if (!CONFIDENCE_LEVELS.includes(health.confidence as HealthInfo['confidence'])) return false;
+  if (!isNullableFiniteNumber(health.dataCoverage) || health.dataCoverage === null) return false;
+  if (typeof health.verdictLabel !== 'string') return false;
+  if (typeof repo.review !== 'string') return false;
+  if (!isOptionalString(repo.review_en) || !isOptionalString(repo.review_zh)) return false;
+  if (!Array.isArray(repo.metrics)) return false;
+  if (repo.live !== null && !isPlainObject(repo.live)) return false;
+  if (repo.forecast !== null && !isPlainObject(repo.forecast)) return false;
+  if (repo.forecastReason !== null && typeof repo.forecastReason !== 'string') return false;
+  if (!LIVE_REPO_MODES.includes(value.mode as LiveRepoResult['mode'])) return false;
+  if (!OPENDIGGER_STATUSES.includes(value.opendiggerStatus as LiveRepoResult['opendiggerStatus'])) {
+    return false;
+  }
+  if (typeof value.opendiggerMessage !== 'string') return false;
+  if (
+    !isOptionalString(value.opendiggerMessageEn) ||
+    !isOptionalString(value.opendiggerMessageZh)
+  ) {
+    return false;
+  }
+  if (typeof value.cached !== 'boolean') return false;
+  if (typeof value.cachedAt !== 'string') return false;
+  return true;
+}
+
 function liveCacheKey(fullName: string): string {
   return `${LIVE_REPO_CACHE_PREFIX}${fullName.trim().toLowerCase()}`;
+}
+
+function removeLiveRepoCacheEntry(storage: StorageLike, fullName: string): void {
+  try {
+    storage.removeItem?.(liveCacheKey(fullName));
+  } catch {
+    // Best-effort cleanup of corrupted cache entries.
+  }
 }
 
 export function readLiveRepoCache(
@@ -494,17 +574,33 @@ export function readLiveRepoCache(
   try {
     const raw = storage.getItem(liveCacheKey(fullName));
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<LiveRepoCacheEntry>;
-    if (parsed.version !== 1 || typeof parsed.cachedAt !== 'string' || !parsed.result) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainObject(parsed)) {
+      removeLiveRepoCacheEntry(storage, fullName);
+      return null;
+    }
+    const cachedResult = parsed.result;
+    if (
+      parsed.version !== 1 ||
+      typeof parsed.cachedAt !== 'string' ||
+      !isLiveRepoResult(cachedResult)
+    ) {
+      removeLiveRepoCacheEntry(storage, fullName);
+      return null;
+    }
     const cachedMs = Date.parse(parsed.cachedAt);
-    if (!Number.isFinite(cachedMs)) return null;
+    if (!Number.isFinite(cachedMs)) {
+      removeLiveRepoCacheEntry(storage, fullName);
+      return null;
+    }
     const ageMs = Math.max(0, now - cachedMs);
     return {
-      result: { ...(parsed.result as LiveRepoResult), cached: true },
+      result: { ...cachedResult, cached: true },
       fresh: ageMs < LIVE_REPO_CACHE_TTL_MS,
       ageMs,
     };
   } catch {
+    removeLiveRepoCacheEntry(storage, fullName);
     return null;
   }
 }
