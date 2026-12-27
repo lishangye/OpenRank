@@ -737,6 +737,7 @@ export const INDEX_SCHEMA = {
     'historicalScore',
     'historicalVerdict',
     'reason_zh',
+    'reason_en',
   ],
   live: [
     'pushedAt',
@@ -786,7 +787,23 @@ function compactLiveGuardrail(guardrail) {
     guardrail.historicalScore ?? 0,
     guardrail.historicalVerdict ?? 'caution',
     guardrail.reason_zh ?? '',
+    guardrail.reason_en ?? '',
   ];
+}
+
+export function guardrailFallbackReasonEn(rule, capScore) {
+  switch (rule) {
+    case 'archived':
+      return `Live GitHub metadata reports repository is archived (archived=true); capped at caution (<=${capScore})`;
+    case 'disabled':
+      return `Live GitHub metadata reports repository is disabled (disabled=true); capped at caution (<=${capScore})`;
+    case 'inactive-365d':
+      return `No GitHub push for 365+ days; capped at caution (<=${capScore})`;
+    case 'stale-180d':
+      return `No GitHub push for 180+ days; capped at fair (<=${capScore})`;
+    default:
+      return `Live GitHub activity guardrail applied; capped at ${capScore}`;
+  }
 }
 
 function compactHealth(health) {
@@ -901,16 +918,23 @@ export function decodeIndexEntry(raw) {
         }
       : undefined,
     liveGuardrail: guardrailRaw
-      ? {
-          rule: String(guardrailRaw[0] ?? 'archived'),
-          capScore: Number(guardrailRaw[1] ?? 0),
-          capVerdict: guardrailRaw[2] === 'fair' ? 'fair' : 'caution',
-          downgraded: Boolean(guardrailRaw[3]),
-          historicalScore: Number(guardrailRaw[4] ?? 0),
-          historicalVerdict: typeof guardrailRaw[5] === 'string' ? guardrailRaw[5] : 'caution',
-          reason_zh: String(guardrailRaw[6] ?? ''),
-          reason_en: '',
-        }
+      ? (() => {
+          const rule = String(guardrailRaw[0] ?? 'archived');
+          const capScore = Number(guardrailRaw[1] ?? 0);
+          const reasonEnRaw = typeof guardrailRaw[7] === 'string' ? guardrailRaw[7] : '';
+          return {
+            rule,
+            capScore,
+            capVerdict: guardrailRaw[2] === 'fair' ? 'fair' : 'caution',
+            downgraded: Boolean(guardrailRaw[3]),
+            historicalScore: Number(guardrailRaw[4] ?? 0),
+            historicalVerdict: typeof guardrailRaw[5] === 'string' ? guardrailRaw[5] : 'caution',
+            reason_zh: String(guardrailRaw[6] ?? ''),
+            reason_en: reasonEnRaw.trim()
+              ? reasonEnRaw
+              : guardrailFallbackReasonEn(rule, capScore),
+          };
+        })()
       : null,
   };
 

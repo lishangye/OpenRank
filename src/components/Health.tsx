@@ -1,4 +1,4 @@
-import type { HealthInfo, RiskFlag, VerdictKey } from '../types';
+import type { HealthInfo, LiveGuardrail, RiskFlag, VerdictKey } from '../types';
 import {
   DIMENSION_ORDER,
   DIMENSION_WEIGHTS,
@@ -11,6 +11,28 @@ import {
   notableRiskCount,
 } from '../lib/health';
 import { useI18n } from '../lib/i18n';
+
+
+function guardrailFallbackReasonEn(rule: string, capScore: number): string {
+  switch (rule) {
+    case 'archived':
+      return `Live GitHub metadata reports repository is archived (archived=true); capped at caution (<=${capScore})`;
+    case 'disabled':
+      return `Live GitHub metadata reports repository is disabled (disabled=true); capped at caution (<=${capScore})`;
+    case 'inactive-365d':
+      return `No GitHub push for 365+ days; capped at caution (<=${capScore})`;
+    case 'stale-180d':
+      return `No GitHub push for 180+ days; capped at fair (<=${capScore})`;
+    default:
+      return `Live GitHub activity guardrail applied; capped at ${capScore}`;
+  }
+}
+
+function englishGuardrailReason(guardrail: LiveGuardrail): string {
+  const reason = guardrail.reason_en;
+  if (reason && reason.trim() && !containsHan(reason)) return reason;
+  return guardrailFallbackReasonEn(guardrail.rule, guardrail.capScore);
+}
 
 export function VerdictBadge({
   verdict,
@@ -45,10 +67,20 @@ export function HealthBadge({
 }) {
   const { lang, t } = useI18n();
   const downgraded = hasLiveGuardrailDowngrade(health);
+  const noticeHealth =
+    lang === 'en' && health.liveGuardrail
+      ? {
+          ...health,
+          liveGuardrail: {
+            ...health.liveGuardrail,
+            reason_en: englishGuardrailReason(health.liveGuardrail),
+          },
+        }
+      : health;
   return (
     <div
       className={`health-badge verdict-${health.verdict} ${large ? 'health-badge-large' : ''}`}
-      title={formatGuardrailNotice(health, lang) ?? undefined}
+      title={formatGuardrailNotice(noticeHealth, lang) ?? undefined}
     >
       <span className="health-score">{health.score === null ? '—' : formatScore(health.score)}</span>
       <span className="health-badge-text">
@@ -84,7 +116,7 @@ export function GuardrailCallout({
   };
   const histVerdict =
     verdictLabels[guardrail.historicalVerdict] ?? guardrail.historicalVerdict;
-  const reason = lang === 'en' ? guardrail.reason_en : guardrail.reason_zh;
+  const reason = lang === 'en' ? englishGuardrailReason(guardrail) : guardrail.reason_zh;
   const finalVerdict =
     lang === 'en' ? t(`verdict.${health.verdict}`) : health.verdictLabel;
   if (compact) {

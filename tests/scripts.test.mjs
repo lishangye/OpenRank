@@ -960,5 +960,39 @@ test('per-repo shard filenames are safe, lowercase and round-trip index entries'
   }
 
   const rebuilt = buildIndex(repos, { generatedAt: index.generatedAt });
-  assert.equal(Buffer.byteLength(JSON.stringify(rebuilt)), Buffer.byteLength(JSON.stringify(index)));
+  assert.equal(rebuilt.schema.liveGuardrail.length, 8);
+  assert.equal(rebuilt.schema.liveGuardrail[7], 'reason_en');
+  const legacyRebuilt = JSON.parse(JSON.stringify(rebuilt));
+  legacyRebuilt.schema.liveGuardrail = legacyRebuilt.schema.liveGuardrail.slice(0, 7);
+  for (const entry of legacyRebuilt.repos) {
+    if (Array.isArray(entry.health[11])) entry.health[11] = entry.health[11].slice(0, 7);
+  }
+  assert.equal(Buffer.byteLength(JSON.stringify(legacyRebuilt)), Buffer.byteLength(JSON.stringify(index)));
+});
+
+test('decoded liveGuardrail entries synthesize English reasons for 7-element entries and preserve 8th field', () => {
+  const HAN_RE = /[\u3400-\u9fff]/;
+  const index = JSON.parse(readFileSync(path.join(ROOT, 'public/data/index.json'), 'utf8'));
+  const rawWithGuardrail = index.repos.find((entry) => Array.isArray(entry.health?.[11]));
+  assert.ok(rawWithGuardrail, 'committed index.json should contain at least one live guardrail entry');
+  const decoded = decodeIndexEntry(rawWithGuardrail);
+  assert.ok(decoded?.health.liveGuardrail);
+  const legacyReasonEn = decoded.health.liveGuardrail.reason_en;
+  assert.ok(legacyReasonEn.trim().length > 0, 'decoded reason_en must not be empty');
+  assert.equal(HAN_RE.test(legacyReasonEn), false, `reason_en contains Han characters: ${legacyReasonEn}`);
+  assert.match(legacyReasonEn, /(archived|disabled|365\+ days|180\+ days)/);
+
+  const raw8 = structuredClone(rawWithGuardrail);
+  raw8.health[11] = [
+    'stale-180d',
+    62,
+    'fair',
+    true,
+    68.8,
+    'good',
+    'GitHub 最近推送距实时抓取已 312 天（≥180 天），结论封顶为「一般」（≤62 分）',
+    'Verified verbatim English guardrail reason.',
+  ];
+  const decoded8 = decodeIndexEntry(raw8);
+  assert.equal(decoded8?.health.liveGuardrail?.reason_en, 'Verified verbatim English guardrail reason.');
 });

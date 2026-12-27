@@ -5,7 +5,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { VerdictBadge } from '../src/components/Health';
+import { GuardrailCallout, VerdictBadge } from '../src/components/Health';
 import { TrendChart } from '../src/components/TrendChart';
 import { buildCompareConclusion } from '../src/lib/compare';
 import {
@@ -19,6 +19,7 @@ import {
   formatHealthSummary,
   localizedConfidenceLabel,
 } from '../src/lib/health';
+import { decodeIndexEntry } from '../src/lib/data';
 import { I18nProvider } from '../src/lib/i18n';
 import { LANG_STORAGE_KEY } from '../src/lib/i18n';
 import {
@@ -212,6 +213,57 @@ test('EN health summary, verdict badge and evidence rows never render Chinese', 
     );
     noHan(markup, 'EN VerdictBadge');
     assert.match(markup, />Good</);
+  } finally {
+    restore();
+  }
+});
+
+test('EN GuardrailCallout keeps a non-empty English reason and clean separator', () => {
+  const index = JSON.parse(readFileSync(path.join(ROOT, 'public/data/index.json'), 'utf8'));
+  const rawWithGuardrail = index.repos.find((entry: { health?: unknown[] }) => Array.isArray(entry.health?.[11]));
+  assert.ok(rawWithGuardrail, 'committed index.json should contain at least one live guardrail entry');
+  const decoded = decodeIndexEntry(rawWithGuardrail);
+  assert.ok(decoded?.health.liveGuardrail);
+  const restore = stubWindow('en');
+  try {
+    const markup = renderToStaticMarkup(
+      createElement(
+        I18nProvider,
+        null,
+        createElement(GuardrailCallout, { health: decoded.health, compact: true }),
+      ),
+    );
+    noHan(markup, 'EN GuardrailCallout markup');
+    assert.doesNotMatch(markup, /·\s*<\/p>/);
+    assert.match(markup, /(archived|disabled|365\+ days|180\+ days)/);
+
+    const emptyReasonMarkup = renderToStaticMarkup(
+      createElement(
+        I18nProvider,
+        null,
+        createElement(GuardrailCallout, {
+          health: health({
+            score: 62,
+            verdict: 'fair',
+            verdictLabel: '一般',
+            liveGuardrail: {
+              rule: 'stale-180d',
+              capScore: 62,
+              capVerdict: 'fair',
+              downgraded: true,
+              historicalScore: 68.8,
+              historicalVerdict: 'good',
+              reason_zh: '中文原因',
+              reason_en: '',
+            },
+          }),
+          compact: true,
+        }),
+      ),
+    );
+    noHan(emptyReasonMarkup, 'EN GuardrailCallout fallback markup');
+    assert.doesNotMatch(emptyReasonMarkup, /·\s*<\/p>/);
+    assert.match(emptyReasonMarkup, /No GitHub push for 180\+ days/);
   } finally {
     restore();
   }

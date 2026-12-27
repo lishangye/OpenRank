@@ -79,17 +79,35 @@ function decodeLiveActivity(raw: unknown): LiveActivity | undefined {
   };
 }
 
+function guardrailFallbackReasonEn(rule: string, capScore: number): string {
+  switch (rule) {
+    case 'archived':
+      return `Live GitHub metadata reports repository is archived (archived=true); capped at caution (<=${capScore})`;
+    case 'disabled':
+      return `Live GitHub metadata reports repository is disabled (disabled=true); capped at caution (<=${capScore})`;
+    case 'inactive-365d':
+      return `No GitHub push for 365+ days; capped at caution (<=${capScore})`;
+    case 'stale-180d':
+      return `No GitHub push for 180+ days; capped at fair (<=${capScore})`;
+    default:
+      return `Live GitHub activity guardrail applied; capped at ${capScore}`;
+  }
+}
+
 function decodeGuardrail(raw: unknown): LiveGuardrail | null {
   if (!Array.isArray(raw)) return null;
+  const rule = asString(raw[0], 'archived');
+  const capScore = asNumber(raw[1]) ?? 0;
+  const reasonEnRaw = asString(raw[7]);
   return {
-    rule: asString(raw[0], 'archived') as LiveGuardrail['rule'],
-    capScore: asNumber(raw[1]) ?? 0,
+    rule: rule as LiveGuardrail['rule'],
+    capScore,
     capVerdict: raw[2] === 'fair' ? 'fair' : 'caution',
     downgraded: Boolean(raw[3]),
     historicalScore: asNumber(raw[4]) ?? 0,
     historicalVerdict: asString(raw[5], 'caution') as VerdictKey,
     reason_zh: asString(raw[6]),
-    reason_en: '',
+    reason_en: reasonEnRaw.trim() ? reasonEnRaw : guardrailFallbackReasonEn(rule, capScore),
   };
 }
 
