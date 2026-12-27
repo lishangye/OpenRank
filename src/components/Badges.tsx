@@ -98,10 +98,11 @@ export function LiveStatusBadge({
     status.activityScore !== null
       ? ` · ${t('badges.live.activityScore', { score: status.activityScore })}`
       : '';
+  const detail = lang === 'en' ? status.detailEn : status.detail;
   return (
     <span
       className={`live-badge live-badge-${status.tone}`}
-      title={`${status.detail}${scoreNote}`}
+      title={`${detail}${scoreNote}`}
     >
       <span className="live-dot" aria-hidden="true">
         ●
