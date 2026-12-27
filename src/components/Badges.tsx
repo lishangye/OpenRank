@@ -75,7 +75,7 @@ export function ForecastBadge({
         direction: dir,
         pct,
         period: forecast.sourcePeriod,
-        confidence: forecast.confidence,
+        confidence: t(`confidence.${forecast.confidence}`),
         mape,
       })}
     >

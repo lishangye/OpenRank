@@ -404,6 +404,70 @@ test('ZH recommendations map confidence enums to Chinese and avoid raw Why prefi
   assert.equal(localizedConfidenceLabel('low', 'zh'), '低');
 });
 
+test('EN recommendations use localized verdict and confidence labels instead of raw enums', () => {
+  const repo = makeRepo({
+    full_name: 'good/healthy-project',
+    health: health({
+      score: 88,
+      verdict: 'excellent',
+      verdictLabel: '优秀',
+      confidence: 'high',
+      dimensions: { activity: 90, community: 82, growth: 88, sustainability: 80, influence: 85 },
+    }),
+    live: liveInfo(),
+    forecast: {
+      horizonMonths: 6,
+      method: 'damped-log-linear-trend',
+      sourcePeriod: '2026-02',
+      sourceValue: 1200,
+      points: [
+        { month: '2026-03', openrank: 1230 },
+        { month: '2026-04', openrank: 1260 },
+      ],
+      direction: 'rising',
+      changePct: 5,
+      confidence: 'low',
+      backtestMape: 5,
+      backtestPoints: 6,
+      volatilityPct: 5,
+      bandPct: 10,
+    },
+  });
+  const recs = generateRecommendations(repo);
+  const verdictRec = recs.find((rec) => rec.id === 'verdict-excellent');
+  assert.ok(verdictRec);
+  assert.match(verdictRec.why_en, /\(Excellent, confidence: High\)/);
+  assert.doesNotMatch(verdictRec.why_en, /\(excellent, confidence high\)/);
+  const forecastRec = recs.find((rec) => rec.id === 'forecast-rising');
+  assert.ok(forecastRec);
+  assert.match(forecastRec.why_en, /\(confidence: Low\)/);
+  assert.doesNotMatch(forecastRec.why_en, /with low confidence/);
+  for (const rec of recs) {
+    assert.doesNotMatch(rec.why_en, /\b(excellent|good|fair|caution|insufficient)\b\s*,/);
+    assert.doesNotMatch(rec.why_en, /confidence (high|medium|low|insufficient)\b/);
+  }
+
+  const fairRec = generateRecommendations(
+    makeRepo({
+      full_name: 'fair/project',
+      health: health({ verdict: 'fair', verdictLabel: '一般', confidence: 'medium' }),
+    }),
+  ).find((rec) => rec.id === 'verdict-fair');
+  assert.ok(fairRec);
+  assert.match(fairRec.why_en, /\(Fair\)/);
+  assert.doesNotMatch(fairRec.why_en, /\(fair\)/);
+
+  const cautionRec = generateRecommendations(
+    makeRepo({
+      full_name: 'caution/project',
+      health: health({ verdict: 'caution', verdictLabel: '需谨慎', confidence: 'low' }),
+    }),
+  ).find((rec) => rec.id === 'verdict-caution');
+  assert.ok(cautionRec);
+  assert.match(cautionRec.why_en, /\(Caution\)/);
+  assert.doesNotMatch(cautionRec.why_en, /\(caution\)/);
+});
+
 test('EN developer narrative, task persona, matches, suggestions and Markdown have zero Chinese', () => {
   const user = {
     id: 1,

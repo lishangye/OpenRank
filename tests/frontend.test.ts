@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { App } from '../src/App';
-import { LiveStatusBadge } from '../src/components/Badges';
+import { ForecastBadge, LiveStatusBadge } from '../src/components/Badges';
 import { I18nProvider } from '../src/lib/i18n';
 import {
   clearRepoShardCache,
@@ -1190,6 +1190,57 @@ test('LiveStatusBadge localizes tooltip detail and labels in EN while keeping ZH
   }
 });
 
+
+test('ForecastBadge localizes confidence enum in tooltip title for ZH and EN', () => {
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  function renderBadge(lang: 'en' | 'zh'): string {
+    const makeStorage = () => {
+      const map = new Map<string, string>();
+      return {
+        getItem: (key: string) => map.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          map.set(key, value);
+        },
+        removeItem: (key: string) => {
+          map.delete(key);
+        },
+      };
+    };
+    (globalThis as { window?: unknown }).window = {
+      location: {
+        search: `?lang=${lang}`,
+        hash: '',
+        href: `http://localhost/?lang=${lang}`,
+        origin: 'http://localhost',
+        pathname: '/',
+      },
+      localStorage: makeStorage(),
+      sessionStorage: makeStorage(),
+      scrollTo: () => undefined,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+    try {
+      return renderToStaticMarkup(
+        createElement(
+          I18nProvider,
+          null,
+          createElement(ForecastBadge, { forecast: forecastInfo({ confidence: 'medium' }) }),
+        ),
+      );
+    } finally {
+      (globalThis as { window?: unknown }).window = originalWindow;
+    }
+  }
+
+  const zh = renderBadge('zh');
+  assert.match(zh, /title="[^"]*置信度 中[^"]*"/);
+  assert.doesNotMatch(zh, /置信度 medium/);
+
+  const en = renderBadge('en');
+  assert.match(en, /title="[^"]*confidence Medium[^"]*"/);
+  assert.doesNotMatch(en, /confidence medium/);
+});
 
 test('client index decoder mirrors index.json and safe shard filenames', () => {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
