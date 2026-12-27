@@ -22,6 +22,7 @@ import {
   computeClientHealth,
   fetchOpenDiggerMetrics,
   parseRepoInput,
+  readLiveRepoCache,
   runLiveRepoCheck,
   scoreFromQuantiles,
   type LiveRepoResult,
@@ -303,6 +304,106 @@ test('runLiveRepoCheck full mode uses <=2 GitHub calls, 10 OpenDigger metrics, f
   // After TTL expiry the network path runs again.
   await runLiveRepoCheck('octo', 'demo', { meta: META, storage, fetchImpl, now: () => NOW + 7 * 60 * 60 * 1000 });
   assert.equal(calls.length, callsBefore + 12);
+});
+
+async function seedValidLiveCache(): Promise<{
+  storage: ReturnType<typeof memoryStorage>;
+  key: string;
+  entry: Record<string, unknown>;
+}> {
+  const storage = memoryStorage();
+  const { fetchImpl } = mockFetch();
+  await runLiveRepoCheck('octo', 'demo', {
+    meta: META,
+    storage,
+    fetchImpl,
+    now: () => NOW,
+  });
+  const key = `${LIVE_REPO_CACHE_PREFIX}octo/demo`;
+  const raw = storage.map.get(key);
+  assert.ok(raw, 'seeded live cache entry');
+  return { storage, key, entry: JSON.parse(raw) as Record<string, unknown> };
+}
+
+test('readLiveRepoCache rejects malformed cached result and removes corrupted key', () => {
+  const storage = memoryStorage();
+  const key = `${LIVE_REPO_CACHE_PREFIX}octo/demo`;
+  storage.setItem(
+    key,
+    JSON.stringify({ version: 1, cachedAt: '2026-12-25T00:00:00.000Z', result: {} }),
+  );
+  assert.equal(readLiveRepoCache(storage, 'octo/demo', NOW + 1000), null);
+  assert.equal(storage.map.has(key), false);
+});
+
+test('readLiveRepoCache rejects wrong cache version and removes the entry', async () => {
+  const { storage, key, entry } = await seedValidLiveCache();
+  storage.setItem(key, JSON.stringify({ ...entry, version: 2 }));
+  assert.equal(readLiveRepoCache(storage, 'octo/demo', NOW + 1000), null);
+  assert.equal(storage.map.has(key), false);
+});
+
+test('readLiveRepoCache rejects invalid cachedAt and removes the entry', async () => {
+  const { storage, key, entry } = await seedValidLiveCache();
+  storage.setItem(key, JSON.stringify({ ...entry, cachedAt: 'not-a-timestamp' }));
+  assert.equal(readLiveRepoCache(storage, 'octo/demo', NOW + 1000), null);
+  assert.equal(storage.map.has(key), false);
+});
+
+test('readLiveRepoCache rejects unparseable JSON and removes the entry', () => {
+  const storage = memoryStorage();
+  const key = `${LIVE_REPO_CACHE_PREFIX}octo/demo`;
+  storage.setItem(key, '{not json');
+  assert.equal(readLiveRepoCache(storage, 'octo/demo', NOW + 1000), null);
+  assert.equal(storage.map.has(key), false);
+});
+
+test('runLiveRepoCheck falls back to network when cached result is malformed', async () => {
+  const storage = memoryStorage();
+  const key = `${LIVE_REPO_CACHE_PREFIX}octo/demo`;
+  storage.setItem(
+    key,
+    JSON.stringify({
+      version: 1,
+      cachedAt: '2026-12-25T00:00:00.000Z',
+      result: {},
+    }),
+  );
+  const { fetchImpl, calls } = mockFetch();
+  const result = await runLiveRepoCheck('octo', 'demo', {
+    meta: META,
+    storage,
+    fetchImpl,
+    now: () => NOW + 1000,
+  });
+  assert.equal(result.repo.full_name, 'octo/demo');
+  assert.equal(result.mode, 'full');
+  assert.equal(result.cached, false);
+  assert.equal(calls.filter((url) => url.startsWith('https://api.github.com/')).length, 2);
+  const rewritten = readLiveRepoCache(storage, 'octo/demo', NOW + 2000);
+  assert.ok(rewritten);
+  assert.equal(rewritten.fresh, true);
+  assert.equal(rewritten.result.repo.full_name, 'octo/demo');
+});
+
+test('readLiveRepoCache keeps valid cached result fresh', async () => {
+  const { storage } = await seedValidLiveCache();
+  const cached = readLiveRepoCache(storage, 'octo/demo', NOW + 60_000);
+  assert.ok(cached);
+  assert.equal(cached.fresh, true);
+  assert.equal(cached.ageMs, 60_000);
+  assert.equal(cached.result.cached, true);
+  assert.equal(cached.result.repo.full_name, 'octo/demo');
+  const result = await runLiveRepoCheck('octo', 'demo', {
+    meta: META,
+    storage,
+    fetchImpl: async () => {
+      throw new Error('network should not be called for a fresh cached result');
+    },
+    now: () => NOW + 60_000,
+  });
+  assert.equal(result.cached, true);
+  assert.equal(result.repo.full_name, 'octo/demo');
 });
 
 test('OpenDigger 404/CORS degrades gracefully to GitHub live diagnostic mode', async () => {
