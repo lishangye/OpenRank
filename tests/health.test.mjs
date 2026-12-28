@@ -509,7 +509,7 @@ test('buildInsights includes low-confidence forecasts and downweights them in ra
   });
   const specs = [
     ['forecast/low', 'low', 100],
-    ['forecast/medium', 'medium', 50],
+    ['forecast/medium', 'medium', 70],
     ['forecast/high', 'high', 40],
   ];
   const repos = specs.map(([full_name, confidence, changePct]) =>
@@ -525,7 +525,7 @@ test('buildInsights includes low-confidence forecasts and downweights them in ra
   const insights = buildInsights(repos, { generatedAt: '2026-12-24T00:00:00Z' });
   assert.deepEqual(
     insights.forecasts.map((pick) => pick.full_name),
-    ['forecast/low', 'forecast/medium', 'forecast/high'],
+    ['forecast/medium', 'forecast/low', 'forecast/high'],
   );
   assert.match(insights.method, /低置信度项目仍可入选/);
   assert.match(insights.method, /低 0\.6/);
