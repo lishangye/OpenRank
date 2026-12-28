@@ -57,7 +57,8 @@ import {
   PRIORITY_LABELS,
   localizedRecommendationLinkLabel,
 } from '../lib/recommendations';
-import { compareHash, repoHash } from '../lib/routes';
+import { compareHash } from '../lib/routes';
+import { canonicalUrl, homePath, repoPath } from '../lib/site';
 import { computeTrend } from '../lib/trend';
 import type { DatasetMeta, IndexRepo, Repo, RepoSource } from '../types';
 
@@ -65,6 +66,7 @@ interface DetailViewProps {
   owner: string;
   name: string;
   indexRepo: IndexRepo | undefined;
+  initialRepo?: Repo | null;
   allRepos: IndexRepo[];
   meta?: DatasetMeta | null;
   catalogLoading: boolean;
@@ -95,6 +97,7 @@ export function DetailView({
   owner,
   name,
   indexRepo,
+  initialRepo = null,
   allRepos,
   meta = null,
   catalogLoading,
@@ -114,7 +117,7 @@ export function DetailView({
   const recLang = manualRecLang ?? lang;
   const { actionPlan, toggleAction } = useActionPlan();
 
-  const [shardRepo, setShardRepo] = useState<Repo | null>(null);
+  const [shardRepo, setShardRepo] = useState<Repo | null>(initialRepo);
   const [shardLoading, setShardLoading] = useState(false);
   const [shardError, setShardError] = useState<string | null>(null);
   const [shardRetryKey, setShardRetryKey] = useState(0);
@@ -131,6 +134,16 @@ export function DetailView({
   // Load full detail shard on demand when the repo is in the catalog index.
   useEffect(() => {
     if (!indexRepo) return;
+    if (
+      initialRepo &&
+      initialRepo.full_name.toLowerCase() === indexRepo.full_name.toLowerCase() &&
+      shardRetryKey === 0
+    ) {
+      setShardRepo(initialRepo);
+      setShardLoading(false);
+      setShardError(null);
+      return;
+    }
     let cancelled = false;
     const controller = new AbortController();
     setShardLoading(true);
@@ -151,7 +164,7 @@ export function DetailView({
       cancelled = true;
       controller.abort();
     };
-  }, [indexRepo, shardRetryKey]);
+  }, [indexRepo, initialRepo, shardRetryKey]);
 
   // Repo not in catalog: run browser-direct live health check automatically.
   useEffect(() => {
@@ -200,7 +213,7 @@ export function DetailView({
   const audienceHints = useMemo(() => (repo ? buildAudienceHints(repo) : []), [repo]);
 
   const backLink = (
-    <a className="back-link" href="#/">
+    <a className="back-link" href={homePath(lang)}>
       {t('common.backRadar')}
     </a>
   );
@@ -279,7 +292,7 @@ export function DetailView({
             <button type="button" className="btn" onClick={() => setShardRetryKey((key) => key + 1)}>
               {t('common.retry')}
             </button>
-            <a className="btn" href="#/">
+            <a className="btn" href={homePath(lang)}>
               {t('common.backHome')}
             </a>
           </div>
@@ -342,7 +355,7 @@ export function DetailView({
             <button type="button" className="btn btn-primary" onClick={() => setLiveRetryKey((key) => key + 1)}>
               {t('common.retry')}
             </button>
-            <a className="btn" href="#/">
+            <a className="btn" href={homePath(lang)}>
               {t('common.backHome')}
             </a>
             <a className="btn" href={REPO_REQUEST_URL} target="_blank" rel="noopener noreferrer">
@@ -613,7 +626,7 @@ export function DetailView({
             <h2 id="readme-badge-title">{t('detail.badge.title')}</h2>
             <a
               className="external-link"
-              href={`https://lishangye.github.io/OpenRank/#/repo/${repo.full_name}`}
+              href={canonicalUrl(repoPath(repo.full_name, lang))}
               target="_blank"
               rel="noreferrer noopener"
             >
@@ -1113,7 +1126,7 @@ export function DetailView({
                   return (
                     <div className="similar-card" key={item.full_name}>
                       <div className="similar-card-head">
-                        <a href={repoHash(item.full_name)}>{item.full_name}</a>
+                        <a href={repoPath(item.full_name, lang)}>{item.full_name}</a>
                         <VerdictBadge
                           verdict={item.health.verdict}
                           label={lang === 'en' ? t(`verdict.${item.health.verdict}`) : item.health.verdictLabel}

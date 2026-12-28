@@ -25,7 +25,8 @@ import { matchReposForDeveloper, type DevMatch } from '../lib/devMatch';
 import { DOMAIN_LABELS, DOMAIN_LABELS_EN, formatScore, localizedVerdictLabel } from '../lib/health';
 import { useI18n } from '../lib/i18n';
 import { safeExternalUrl } from '../lib/links';
-import { devHash, repoHash } from '../lib/routes';
+import { devHash } from '../lib/routes';
+import { repoPath } from '../lib/site';
 import type { IndexRepo } from '../types';
 
 const EXAMPLES = ['antfu', 'torvalds', 'sindresorhus'];
@@ -1055,7 +1056,7 @@ function DevProfileContent({
               <article className="dev-match-card" key={match.repo.full_name}>
                 <div className="dev-match-head">
                   <span className="dev-match-rank">#{index + 1}</span>
-                  <a className="dev-match-name" href={repoHash(match.repo.full_name)}>
+                  <a className="dev-match-name" href={repoPath(match.repo.full_name, lang)}>
                     {match.repo.full_name}
                   </a>
                   <span
@@ -1098,7 +1099,7 @@ function DevProfileContent({
                   <span className="muted">
                     {lang === 'en' ? `Catalog Stars ${formatInteger(match.repo.stars)}` : `目录 Stars ${formatInteger(match.repo.stars)}`}
                   </span>
-                  <a href={repoHash(match.repo.full_name)}>{t('common.viewReport')}</a>
+                  <a href={repoPath(match.repo.full_name, lang)}>{t('common.viewReport')}</a>
                 </div>
               </article>
             ))}

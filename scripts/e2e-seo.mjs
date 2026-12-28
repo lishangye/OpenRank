@@ -1,0 +1,500 @@
+#!/usr/bin/env node
+/**
+ * Browser regression for the generated site hosted under /OpenRank/ with a
+ * plain static server (no rewrite fallback, directory redirects + 404.html).
+ * Covers no-JS access, deep links/refresh, language switching and URL priority,
+ * history back/forward, legacy hash routes, rankings, compare, developer page
+ * (with mocked GitHub API), asset base paths and 390px responsive overflow.
+ */
+import assert from 'node:assert/strict';
+import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const DIST = path.join(ROOT, 'dist');
+const BASE = '/OpenRank/';
+const ORIGIN = 'https://lishangye.github.io';
+
+if (!existsSync(path.join(DIST, 'index.html'))) {
+  console.error('[e2e-seo] dist/index.html missing; run `npm run build` first.');
+  process.exit(1);
+}
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.md': 'text/markdown; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+function safeResolve(urlPath) {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(urlPath);
+  } catch {
+    return null;
+  }
+  const relative = decoded.replace(/^\/+/, '');
+  const full = path.resolve(DIST, relative);
+  if (full !== DIST && !full.startsWith(`${DIST}${path.sep}`)) return null;
+  return full;
+}
+
+function startStaticServer() {
+  const server = createServer((req, res) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405);
+      res.end();
+      return;
+    }
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    if (!url.pathname.startsWith(BASE)) {
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('Not found outside /OpenRank/');
+      return;
+    }
+    let relative = url.pathname.slice(BASE.length);
+    if (relative === '') relative = 'index.html';
+    let file = safeResolve(relative);
+    if (!file) {
+      res.writeHead(400);
+      res.end('Bad path');
+      return;
+    }
+    if (existsSync(file) && statSync(file).isDirectory()) {
+      if (!url.pathname.endsWith('/')) {
+        res.writeHead(301, { location: `${url.pathname}/${url.search}` });
+        res.end();
+        return;
+      }
+      file = path.join(file, 'index.html');
+    } else if (!existsSync(file) && !path.extname(file) && existsSync(path.join(file, 'index.html'))) {
+      // Directory without trailing slash, like GitHub Pages.
+      res.writeHead(301, { location: `${url.pathname}/${url.search}` });
+      res.end();
+      return;
+    }
+    if (!existsSync(file) || statSync(file).isDirectory()) {
+      // GitHub Pages project-site behaviour: serve 404.html with HTTP 404, no rewrite.
+      const notFound = path.join(DIST, '404.html');
+      res.writeHead(404, { 'content-type': 'text/html; charset=utf-8' });
+      if (req.method === 'HEAD') res.end();
+      else createReadStream(notFound).pipe(res);
+      return;
+    }
+    const ext = path.extname(file).toLowerCase();
+    res.writeHead(200, {
+      'content-type': MIME[ext] ?? 'application/octet-stream',
+      'cache-control': 'no-cache',
+    });
+    if (req.method === 'HEAD') res.end();
+    else createReadStream(file).pipe(res);
+  });
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      resolve({ server, baseUrl: `http://127.0.0.1:${address.port}${BASE}` });
+    });
+  });
+}
+
+function findChromeExecutable() {
+  if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) {
+    return process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+  }
+  const candidates = [
+    '/usr/bin/google-chrome',
+    '/usr/bin/google-chrome-stable',
+    '/usr/bin/chromium',
+    '/usr/bin/chromium-browser',
+  ];
+  const cacheRoot = path.join(process.env.HOME ?? '', '.cache', 'ms-playwright');
+  if (existsSync(cacheRoot)) {
+    for (const entry of readdirSync(cacheRoot)) {
+      if (!entry.startsWith('chromium-')) continue;
+      candidates.push(path.join(cacheRoot, entry, 'chrome-linux64', 'chrome'));
+      candidates.push(path.join(cacheRoot, entry, 'chrome-linux', 'chrome'));
+    }
+  }
+  for (const candidate of candidates) {
+    if (candidate && existsSync(candidate)) return candidate;
+  }
+  return undefined;
+}
+
+const results = [];
+function pass(name) {
+  results.push(name);
+  console.log(`  ok - ${name}`);
+}
+
+async function run() {
+  const { server, baseUrl } = await startStaticServer();
+  const executablePath = findChromeExecutable();
+  const browser = await chromium.launch({
+    headless: true,
+    executablePath,
+    args: ['--no-sandbox'],
+  });
+  const localOrigin = new URL(baseUrl).origin;
+
+  async function newPage({ javaScriptEnabled = true, viewport = { width: 1280, height: 900 } } = {}) {
+    const context = await browser.newContext({ javaScriptEnabled, viewport });
+    await context.route('**/*', async (route) => {
+      const url = route.request().url();
+      if (url.startsWith(localOrigin)) {
+        await route.continue();
+      } else if (url.startsWith('https://api.github.com/')) {
+        // Handled by per-test mocks below when registered earlier.
+        await route.abort();
+      } else {
+        await route.abort();
+      }
+    });
+    const page = await context.newPage();
+    return { context, page };
+  }
+
+  try {
+    // ---------------------------------------------------------------------
+    // 1) No-JS access and static traversal
+    // ---------------------------------------------------------------------
+    {
+      const { context, page } = await newPage({ javaScriptEnabled: false });
+
+      const home = await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+      assert.equal(home.status(), 200);
+      assert.match(await page.locator('h1').innerText(), /OpenRank/);
+      const homeText = await page.locator('body').innerText();
+      assert.match(homeText, /262 个项目/);
+      assert.match(homeText, /2026-12-25/);
+      assert.ok(await page.locator('link[rel="stylesheet"]').count() >= 1);
+      const homeLinks = await page.locator('a[href^="/OpenRank/repo/"]').evaluateAll((els) =>
+        els.map((el) => el.getAttribute('href')),
+      );
+      assert.ok(new Set(homeLinks).size >= 262, `expected all 262 repo links on home, got ${new Set(homeLinks).size}`);
+      assert.ok(homeLinks.includes('/OpenRank/repo/astral-sh/uv/'));
+
+      const repo = await page.goto(`${baseUrl}repo/astral-sh/uv/`, { waitUntil: 'domcontentloaded' });
+      assert.equal(repo.status(), 200);
+      assert.equal(await page.locator('h1').innerText(), 'astral-sh/uv');
+      const repoText = await page.locator('body').innerText();
+      assert.match(repoText, /综合健康分 95\.0/);
+      assert.match(repoText, /OpenRank/);
+      assert.match(repoText, /2026-12-25/);
+      assert.match(repoText, /精选成熟项目/);
+      assert.ok(await page.locator('a[href="/OpenRank/repo/astral-sh/ruff/"]').count() >= 1);
+      const canonical = await page.locator('link[rel="canonical"]').getAttribute('href');
+      assert.equal(canonical, `${ORIGIN}/OpenRank/repo/astral-sh/uv/`);
+      const alternates = await page.locator('link[rel="alternate"][hreflang]').evaluateAll((els) =>
+        Object.fromEntries(els.map((el) => [el.getAttribute('hreflang'), el.getAttribute('href')])),
+      );
+      assert.equal(alternates.en, `${ORIGIN}/OpenRank/en/repo/astral-sh/uv/`);
+      assert.equal(alternates['x-default'], `${ORIGIN}/OpenRank/repo/astral-sh/uv/`);
+      const ldTypes = await page.locator('script[type="application/ld+json"]').evaluateAll((els) =>
+        els.map((el) => JSON.parse(el.textContent)['@type']),
+      );
+      assert.ok(ldTypes.includes('SoftwareSourceCode'));
+      assert.ok(ldTypes.includes('BreadcrumbList'));
+      assert.ok(ldTypes.includes('ItemList'));
+
+      const enRepo = await page.goto(`${baseUrl}en/repo/astral-sh/uv/`, { waitUntil: 'domcontentloaded' });
+      assert.equal(enRepo.status(), 200);
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      assert.equal(await page.locator('h1').innerText(), 'astral-sh/uv');
+      const enText = await page.locator('body').innerText();
+      assert.match(enText, /Overall health score 95\.0/);
+      assert.doesNotMatch(enText, /综合健康分/);
+
+      const languages = await page.goto(`${baseUrl}rankings/languages/`, { waitUntil: 'domcontentloaded' });
+      assert.equal(languages.status(), 200);
+      assert.match(await page.locator('h1').innerText(), /编程语言排行榜/);
+      assert.ok((await page.locator('table tbody tr').count()) >= 20);
+      assert.match(await page.locator('main').innerText(), /排名方法/);
+      assert.match(await page.locator('main').innerText(), /样本/);
+      assert.match(await page.locator('main').innerText(), /2026-12-25/);
+
+      const topics = await page.goto(`${baseUrl}en/rankings/topics/`, { waitUntil: 'domcontentloaded' });
+      assert.equal(topics.status(), 200);
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      assert.match(await page.locator('h1').innerText(), /Tech stack & topic rankings/i);
+      assert.ok((await page.locator('table tbody tr').count()) >= 50);
+      assert.ok(await page.locator('main a[href^="/OpenRank/en/repo/"]').count() > 0);
+
+      // Mixed-case original path redirects to the lowercase canonical page
+      await page.goto(`${baseUrl}repo/freeCodeCamp/freeCodeCamp/`, { waitUntil: 'domcontentloaded' });
+      await page.waitForURL(`${baseUrl}repo/freecodecamp/freecodecamp/`);
+      assert.equal(await page.locator('h1').innerText(), 'freeCodeCamp/freeCodeCamp');
+      assert.equal(
+        await page.locator('link[rel="canonical"]').getAttribute('href'),
+        `${ORIGIN}/OpenRank/repo/freecodecamp/freecodecamp/`,
+      );
+
+      const notFound = await page.goto(`${baseUrl}no-such-page/`, { waitUntil: 'domcontentloaded' });
+      assert.equal(notFound.status(), 404);
+      assert.equal(await page.locator('meta[name="robots"]').getAttribute('content'), 'noindex, follow');
+      assert.match(await page.locator('body').innerText(), /not found|未找到/i);
+
+      const trailing = await page.goto(`${baseUrl}repo/astral-sh/uv`, { waitUntil: 'domcontentloaded' });
+      assert.equal(trailing.status(), 200);
+      assert.equal(new URL(page.url()).pathname, `${BASE}repo/astral-sh/uv/`);
+      await context.close();
+      pass('no-JS static hosting under /OpenRank/: content, all-project links, rankings, 404 and trailing slash');
+    }
+
+    // ---------------------------------------------------------------------
+    // 2) Progressive first packet, no home flash while data loads
+    // ---------------------------------------------------------------------
+    {
+      const { context, page } = await newPage();
+      let delayedOnce = false;
+      await page.route('**/data/index.json', async (route) => {
+        if (!delayedOnce) {
+          delayedOnce = true;
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
+        await route.continue();
+      });
+      await page.goto(`${baseUrl}repo/astral-sh/uv/`, { waitUntil: 'domcontentloaded' });
+      const h1Before = await page.locator('h1').innerText();
+      assert.equal(h1Before, 'astral-sh/uv');
+      assert.doesNotMatch(await page.locator('main').innerText(), /正在加载静态目录索引/);
+      await page.waitForTimeout(750);
+      assert.equal(await page.locator('h1').innerText(), 'astral-sh/uv');
+      assert.ok(await page.locator('.detail-actions button').count() >= 4);
+      assert.equal(await page.title(), 'astral-sh/uv · 开源项目体检报告与健康分 · OpenRank');
+      await context.close();
+      pass('direct repo page keeps static detail while data loads, then becomes interactive without home flash');
+    }
+
+    // ---------------------------------------------------------------------
+    // 3) Main browser flows, language URL priority, history, legacy hash routes
+    // ---------------------------------------------------------------------
+    {
+      const { context, page } = await newPage();
+      const localErrors = [];
+      page.on('pageerror', (error) => localErrors.push(`pageerror: ${error.message}`));
+      page.on('response', (response) => {
+        if (response.url().startsWith(localOrigin) && response.status() >= 400) {
+          localErrors.push(`${response.status()} ${response.url()}`);
+        }
+      });
+
+      await page.goto(baseUrl, { waitUntil: 'networkidle' });
+      await page.waitForSelector('.repo-card');
+      assert.match(await page.locator('h1').innerText(), /OpenRank/);
+      assert.equal(await page.locator('meta[name="google-site-verification"]').count(), 1);
+      assert.equal(
+        await page.locator('meta[name="google-site-verification"]').getAttribute('content'),
+        'q9ZkT_xg0zZU3UCrrKjbzyX3u7rY1iwdKWDSkHEiiFw',
+      );
+
+      // Interactive search filter regression
+      await page.fill('#search-input', 'astral-sh/uv');
+      await page.waitForTimeout(350);
+      assert.match(await page.locator('.results-head').innerText(), /共 1 个结果/);
+      assert.match(await page.locator('.repo-card').first().innerText(), /astral-sh\/uv/);
+      await page.fill('#search-input', '');
+      await page.waitForTimeout(350);
+
+      // Navigate via in-app links to rankings -> repo (pushState, no full reload)
+      await page.click('nav a[href="/OpenRank/rankings/"]');
+      await page.waitForURL(`${baseUrl}rankings/`);
+      assert.match(await page.locator('h1').innerText(), /OpenRank 排行榜/);
+      await page.click('a[href="/OpenRank/rankings/languages/"]');
+      await page.waitForURL(`${baseUrl}rankings/languages/`);
+      assert.ok((await page.locator('table tbody tr').count()) >= 20);
+      await page.click('table a[href="/OpenRank/repo/astral-sh/uv/"]');
+      await page.waitForURL(`${baseUrl}repo/astral-sh/uv/`);
+      await page.waitForSelector('h1.detail-title');
+      assert.equal(await page.locator('h1.detail-title').innerText(), 'astral-sh/uv');
+      assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), `${ORIGIN}/OpenRank/repo/astral-sh/uv/`);
+
+      // Language switch updates URL + head + canonical + hreflang, then back
+      await page.click('.lang-switch button:has-text("EN")');
+      await page.waitForURL(`${baseUrl}en/repo/astral-sh/uv/`);
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), `${ORIGIN}/OpenRank/en/repo/astral-sh/uv/`);
+      assert.match(await page.locator('h1.detail-title').innerText(), /astral-sh\/uv/);
+      assert.match(await page.locator('.health-summary-full').innerText(), /Overall health score/);
+      assert.equal(await page.evaluate(() => localStorage.getItem('openrank:lang')), 'en');
+
+      await page.click('.lang-switch button:has-text("中文")');
+      await page.waitForURL(`${baseUrl}repo/astral-sh/uv/`);
+      assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
+      assert.match(await page.locator('.health-summary-full').innerText(), /综合健康分/);
+
+      // History back/forward across language URLs
+      await page.goBack();
+      await page.waitForURL(`${baseUrl}en/repo/astral-sh/uv/`);
+      assert.match(await page.locator('.health-summary-full').innerText(), /Overall health score/);
+      await page.goForward();
+      await page.waitForURL(`${baseUrl}repo/astral-sh/uv/`);
+      assert.match(await page.locator('.health-summary-full').innerText(), /综合健康分/);
+
+      // Refresh a deep English URL after storing the opposite language: URL wins.
+      await page.evaluate(() => localStorage.setItem('openrank:lang', 'zh'));
+      await page.goto(`${baseUrl}en/repo/astral-sh/uv/`, { waitUntil: 'networkidle' });
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      assert.match(await page.locator('.health-summary-full').innerText(), /Overall health score/);
+      await page.evaluate(() => localStorage.setItem('openrank:lang', 'en'));
+      await page.goto(`${baseUrl}repo/astral-sh/uv/`, { waitUntil: 'networkidle' });
+      assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
+      assert.match(await page.locator('.health-summary-full').innerText(), /综合健康分/);
+
+      // Refresh stays on the same page; language switch on home works too.
+      await page.reload({ waitUntil: 'networkidle' });
+      assert.equal(await page.locator('h1.detail-title').innerText(), 'astral-sh/uv');
+      await page.goto(`${baseUrl}en/`, { waitUntil: 'networkidle' });
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      assert.match(await page.locator('h1').innerText(), /OpenRank/);
+      assert.doesNotMatch(await page.locator('body').innerText(), /正在加载静态目录索引/);
+
+      // Legacy hash routes still work (legacy routes follow stored language)
+      await page.evaluate(() => localStorage.setItem('openrank:lang', 'zh'));
+      await page.goto(`${baseUrl}#/repo/astral-sh/uv`, { waitUntil: 'networkidle' });
+      await page.waitForSelector('h1.detail-title');
+      assert.equal(await page.locator('h1.detail-title').innerText(), 'astral-sh/uv');
+      await page.goto(`${baseUrl}#/dev`, { waitUntil: 'domcontentloaded' });
+      assert.match(await page.locator('h1').innerText(), /开发者侧写/);
+      assert.doesNotMatch(await page.locator('body').innerText(), /正在加载静态目录索引/);
+
+      // Compare regression (selection -> hash compare -> conclusion/table)
+      await page.goto(`${baseUrl}repo/astral-sh/uv/`, { waitUntil: 'networkidle' });
+      await page.locator('.detail-actions button:has-text("加入对比")').click();
+      await page.goto(`${baseUrl}#/compare?repos=astral-sh/uv,rails/rails`, { waitUntil: 'networkidle' });
+      await page.waitForSelector('.compare-table');
+      assert.ok(await page.locator('.compare-table tbody tr').count() >= 10);
+      assert.match(await page.locator('main').innerText(), /综合健康|怎么选|至少选择/);
+
+      // Compare basket interaction from home
+      await page.goto(baseUrl, { waitUntil: 'networkidle' });
+      await page.waitForSelector('.repo-card');
+      const compareBoxes = page.locator('.repo-card input[type="checkbox"]');
+      await compareBoxes.nth(0).check();
+      await compareBoxes.nth(1).check();
+      assert.ok(await page.locator('.compare-bar').count() === 1);
+      assert.match(await page.locator('.compare-bar').innerText(), /对比篮 2\/3/);
+
+      // 390px width overflow check across key pages
+      await page.setViewportSize({ width: 390, height: 844 });
+      for (const suffix of [
+        '',
+        'repo/astral-sh/uv/',
+        'rankings/',
+        'rankings/languages/',
+        'rankings/topics/',
+        'en/rankings/languages/',
+      ]) {
+        await page.goto(`${baseUrl}${suffix}`, { waitUntil: 'networkidle' });
+        const overflow = await page.evaluate(() => ({
+          doc: document.documentElement.scrollWidth,
+          viewport: window.innerWidth,
+          body: document.body.scrollWidth,
+        }));
+        assert.ok(
+          overflow.doc <= overflow.viewport + 1 && overflow.body <= overflow.viewport + 1,
+          `horizontal overflow at 390px on ${suffix}: ${JSON.stringify(overflow)}`,
+        );
+      }
+      // Dev landing at 390px
+      await page.goto(`${baseUrl}#/dev`, { waitUntil: 'domcontentloaded' });
+      const devOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      assert.ok(devOverflow <= 1, `dev page horizontal overflow at 390px: ${devOverflow}`);
+
+      assert.deepEqual(localErrors, [], `unexpected local errors: ${localErrors.join('\n')}`);
+      await context.close();
+      pass('JS interactions: rankings, legacy hashes, compare, language URL/history/localStorage, refresh and 390px width');
+    }
+
+    // ---------------------------------------------------------------------
+    // 4) Developer page regression with mocked GitHub API and new repo links
+    // ---------------------------------------------------------------------
+    {
+      const { context, page } = await newPage();
+      await context.route('https://api.github.com/users/demo', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: { 'access-control-allow-origin': '*' },
+          body: JSON.stringify({
+            login: 'demo',
+            name: 'Demo User',
+            avatar_url: 'https://example.invalid/avatar.png',
+            html_url: 'https://github.com/demo',
+            bio: 'Open source maintainer',
+            company: null,
+            location: null,
+            blog: '',
+            followers: 100,
+            following: 5,
+            public_repos: 1,
+            created_at: '2020-01-01T00:00:00Z',
+          }),
+        });
+      });
+      await context.route('https://api.github.com/users/demo/repos?*', async (route) => {
+        await route.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: { 'access-control-allow-origin': '*' },
+          body: JSON.stringify([
+            {
+              id: 1,
+              name: 'yaml-tool',
+              full_name: 'demo/yaml-tool',
+              html_url: 'https://github.com/demo/yaml-tool',
+              description: 'YAML helper for TypeScript projects',
+              fork: false,
+              created_at: '2024-01-01T00:00:00Z',
+              updated_at: '2026-12-20T00:00:00Z',
+              pushed_at: '2026-12-20T00:00:00Z',
+              stargazers_count: 500,
+              forks_count: 20,
+              open_issues_count: 3,
+              language: 'TypeScript',
+              topics: ['yaml', 'cli'],
+              archived: false,
+              disabled: false,
+              has_issues: true,
+              license: { spdx_id: 'MIT', name: 'MIT License' },
+              default_branch: 'main',
+            },
+          ]),
+        });
+      });
+      await page.goto(`${baseUrl}#/dev/demo`, { waitUntil: 'networkidle' });
+      await page.waitForSelector('.dev-profile-card');
+      assert.match(await page.locator('h1').innerText(), /@demo/);
+      assert.match(await page.locator('main').innerText(), /Demo User/);
+      const matchLinks = await page.locator('.dev-match-card a.dev-match-name').evaluateAll((els) =>
+        els.map((el) => el.getAttribute('href')),
+      );
+      assert.ok(matchLinks.length > 0 && matchLinks.every((href) => href?.startsWith('/OpenRank/repo/') || href?.startsWith('/OpenRank/en/repo/')));
+      const robots = await page.locator('meta[name="robots"]').getAttribute('content');
+      assert.equal(robots, 'noindex, follow');
+      await context.close();
+      pass('developer page regression (mocked GitHub API): renders profile, repo links use static paths, page noindex');
+    }
+
+    console.log(`[e2e-seo] OK ${results.length} suites passed against static /OpenRank/ hosting.`);
+  } finally {
+    await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
+run().catch((error) => {
+  console.error('[e2e-seo] FAILED:', error);
+  process.exit(1);
+});

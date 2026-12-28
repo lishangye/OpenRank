@@ -13,6 +13,7 @@ import {
   type Lang,
   type TranslationKey,
 } from './i18nDict';
+import { langFromPathname, siteBasePath } from './site';
 
 export const LANG_STORAGE_KEY = 'openrank:lang';
 
@@ -39,6 +40,13 @@ function readUrlLang(): Lang | null {
       const hashLang = new URLSearchParams(hash.slice(queryIndex + 1)).get('lang');
       if (isLang(hashLang)) return hashLang;
     }
+    // Language is explicit in SEO paths (e.g. /OpenRank/en/...), which must
+    // override localStorage memory. Legacy hash routes keep localStorage.
+    const hashRoute = hash.startsWith('#/') && hash !== '#/';
+    if (!hashRoute && window.location.pathname) {
+      const pathLang = langFromPathname(window.location.pathname, siteBasePath());
+      if (pathLang) return pathLang;
+    }
   } catch {
     // Ignore malformed URLs.
   }
@@ -55,7 +63,7 @@ function readStoredLang(): Lang | null {
   }
 }
 
-/** Startup precedence: URL query/hash ?lang= > localStorage > zh. */
+/** Startup precedence: URL query/hash ?lang= > explicit SEO path language > localStorage > zh. */
 export function detectInitialLang(): Lang {
   return readUrlLang() ?? readStoredLang() ?? 'zh';
 }
@@ -71,7 +79,7 @@ function writeStoredLang(lang: Lang): void {
 
 function applyDocumentLang(lang: Lang): void {
   if (typeof document === 'undefined') return;
-  document.documentElement.lang = lang;
+  document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en';
 }
 
 const defaultContext: I18nContextValue = {
@@ -83,8 +91,14 @@ const defaultContext: I18nContextValue = {
 
 const I18nContext = createContext<I18nContextValue>(defaultContext);
 
-export function I18nProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<Lang>(() => detectInitialLang());
+export function I18nProvider({
+  children,
+  initialLang,
+}: {
+  children: ReactNode;
+  initialLang?: Lang;
+}) {
+  const [lang, setLangState] = useState<Lang>(() => initialLang ?? detectInitialLang());
 
   useEffect(() => {
     applyDocumentLang(lang);
