@@ -9,7 +9,7 @@
  * No robots.txt is emitted: the origin root robots.txt belongs to the user site
  * (lishangye.github.io) and cannot be controlled by this project subpath.
  */
-import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
@@ -17,6 +17,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { App } from '../src/App.tsx';
 import { decodeIndexEntry, repoShardFilename } from '../src/lib/data.ts';
 import { buildSeoMeta, escapeHtml, renderSeoHead } from '../src/lib/seo.ts';
+import { aliasConflictsWithCanonical, writeAliasSafely } from './lib/seo-fs.mjs';
 import { deriveLanguageRankings, deriveTopicRankings } from '../src/lib/rankings.ts';
 import { buildSitemapEntries, renderSitemapXml } from '../src/lib/sitemap.ts';
 import {
@@ -140,9 +141,9 @@ function renderRoutePage(route, lang, extraState = {}) {
   return documentHtml({ htmlLang: seo.htmlLang, headHtml, bodyHtml: markup });
 }
 
-function writeRedirectPage(aliasPath, canonicalPath, title) {
+function redirectPageHtml(canonicalPath, title) {
   const target = canonicalUrl(canonicalPath);
-  const html = `<!doctype html>
+  return `<!doctype html>
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
@@ -156,7 +157,6 @@ function writeRedirectPage(aliasPath, canonicalPath, title) {
   </body>
 </html>
 `;
-  writePage(aliasPath, html);
 }
 
 // 1) Localized home, rankings, and all repository pages.
@@ -191,7 +191,12 @@ for (const repo of repos) {
 }
 
 // 2) Noindex redirect aliases for the original mixed-case repository names.
+// Canonical lowercase pages are already written above. On case-insensitive
+// filesystems the alias path resolves to the canonical file; skip it instead
+// of overwriting the indexable page with a redirect.
 let aliasCount = 0;
+let aliasSkipped = 0;
+const canonicalFilesThatMustStayIndexable = [];
 for (const repo of repos) {
   const lowerFullName = repo.full_name.toLowerCase();
   if (repo.full_name === lowerFullName) continue;
@@ -201,12 +206,32 @@ for (const repo of repos) {
     const aliasPath =
       lang === 'en' ? `${base}en/repo/${parts}/` : `${base}repo/${parts}/`;
     if (aliasPath === canonicalPath) continue;
-    writeRedirectPage(
-      aliasPath,
-      canonicalPath,
-      lang === 'zh' ? `${repo.full_name} 重定向中…` : `${repo.full_name} redirecting…`,
+    const canonicalFile = pageFileForPath(canonicalPath);
+    if (!existsSync(canonicalFile)) {
+      throw new Error(`Canonical page missing before alias write: ${canonicalPath}`);
+    }
+    canonicalFilesThatMustStayIndexable.push(canonicalFile);
+    const aliasFile = pageFileForPath(aliasPath);
+    if (aliasConflictsWithCanonical(aliasFile, canonicalFile)) {
+      aliasSkipped += 1;
+      continue;
+    }
+    const status = writeAliasSafely(
+      aliasFile,
+      canonicalFile,
+      redirectPageHtml(
+        canonicalPath,
+        lang === 'zh' ? `${repo.full_name} 重定向中…` : `${repo.full_name} redirecting…`,
+      ),
     );
-    aliasCount += 1;
+    if (status === 'written') aliasCount += 1;
+    else aliasSkipped += 1;
+  }
+}
+for (const canonicalFile of canonicalFilesThatMustStayIndexable) {
+  const content = readFileSync(canonicalFile, 'utf8');
+  if (content.includes('http-equiv="refresh"')) {
+    throw new Error(`Canonical page was overwritten by a redirect alias: ${canonicalFile}`);
   }
 }
 
@@ -254,5 +279,5 @@ function walk(dir) {
 walk(DIST);
 
 console.log(
-  `[prerender] base=${base} pages=${pageCount} aliases=${aliasCount} sitemap=${sitemapEntries.length} files=${files} dist=${(totalBytes / 1024 / 1024).toFixed(2)} MiB built-in=${elapsedMs}ms`,
+  `[prerender] base=${base} pages=${pageCount} aliases=${aliasCount} aliasesSkipped=${aliasSkipped} sitemap=${sitemapEntries.length} files=${files} dist=${(totalBytes / 1024 / 1024).toFixed(2)} MiB built-in=${elapsedMs}ms`,
 );

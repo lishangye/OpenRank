@@ -18,7 +18,7 @@ import {
   siteBasePath,
 } from '../src/lib/site';
 import { buildSeoMeta, escapeHtml, renderSeoHead, safeJsonLd } from '../src/lib/seo';
-import { buildSitemapEntries, renderSitemapXml } from '../src/lib/sitemap';
+import { buildSitemapEntries, renderSitemapXml, validLastmod } from '../src/lib/sitemap';
 import type { DatasetMeta, HealthInfo, IndexRepo } from '../src/types';
 
 const HAN_RE = /[\u3400-\u9fff]/;
@@ -323,7 +323,7 @@ test('sitemap covers every canonical URL pair once with alternates and lastmod, 
   assert.equal(new Set(entries.map((entry) => entry.loc)).size, entries.length);
   for (const entry of entries) {
     assert.ok(entry.loc.startsWith(`${SITE_ORIGIN}/OpenRank/`));
-    assert.equal(Number.isFinite(Date.parse(entry.lastmod)), true);
+    assert.equal(entry.lastmod, '2026-12-25T16:08:47.030Z');
     assert.deepEqual(
       entry.alternates.map((item) => item.hreflang),
       ['zh-CN', 'en', 'x-default'],
@@ -335,4 +335,37 @@ test('sitemap covers every canonical URL pair once with alternates and lastmod, 
   assert.equal([...xml.matchAll(/<xhtml:link rel="alternate"/g)].length, 14 * 3);
   assert.ok(xml.includes('https://lishangye.github.io/OpenRank/repo/freecodecamp/freecodecamp/'));
   assert.equal(xml.includes('FreeCodeCamp'), false);
+  assert.equal([...xml.matchAll(/<lastmod>/g)].length, 14);
+  assert.equal(validLastmod(fixtureMeta.generatedAt), '2026-12-25T16:08:47.030Z');
+  assert.equal(validLastmod(''), null);
+  assert.equal(validLastmod(null), null);
+  assert.equal(validLastmod('not-a-date'), null);
+});
+
+test('sitemap omits lastmod when snapshot time is missing or invalid', () => {
+  for (const meta of [
+    undefined,
+    null,
+    { generatedAt: '' },
+    { generatedAt: 'not-a-date' },
+    { latestPeriod: '2024-10' },
+  ] as Array<DatasetMeta | null | undefined>) {
+    const entries = buildSitemapEntries(fixtureRepos, meta);
+    assert.equal(entries.length, 14);
+    assert.ok(entries.every((entry) => entry.lastmod === null));
+    const xml = renderSitemapXml(entries);
+    assert.equal(xml.includes('<lastmod>'), false);
+    assert.equal(xml.includes('1970-01-01'), false);
+    assert.equal([...xml.matchAll(/<loc>/g)].length, 14);
+  }
+  // An explicit invalid lastmod override is omitted too, not replaced by epoch.
+  const invalidOverride = buildSitemapEntries(fixtureRepos, fixtureMeta, { lastmod: 'bad' });
+  assert.ok(invalidOverride.every((entry) => entry.lastmod === null));
+  assert.equal(renderSitemapXml(invalidOverride).includes('<lastmod>'), false);
+  // A valid explicit override is normalized and kept.
+  const validOverride = buildSitemapEntries(fixtureRepos, fixtureMeta, {
+    lastmod: '2026-12-26T01:02:03+00:00',
+  });
+  assert.ok(validOverride.every((entry) => entry.lastmod === '2026-12-26T01:02:03.000Z'));
+  assert.equal([...renderSitemapXml(validOverride).matchAll(/<lastmod>/g)].length, 14);
 });

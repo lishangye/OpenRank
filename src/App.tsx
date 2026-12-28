@@ -229,6 +229,40 @@ function AppShell({ initialState }: { initialState?: AppInitialState }) {
     setLang(next);
   }
 
+  function languageHref(next: Lang): string {
+    const isPathPage =
+      typeof window === 'undefined' ? true : resolveLocation(window.location).isPathRoute;
+    if (isPathPage) {
+      const target = localizedRoutePath(route, next);
+      if (target) return target;
+    }
+    if (typeof window !== 'undefined') {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        params.set('lang', next);
+        return `${window.location.pathname}?${params.toString()}${window.location.hash || ''}`;
+      } catch {
+        return homePath(next);
+      }
+    }
+    return homePath(next);
+  }
+
+  function handleLanguageClick(event: React.MouseEvent<HTMLAnchorElement>, next: Lang) {
+    if (
+      event.defaultPrevented ||
+      event.button !== 0 ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+    event.preventDefault();
+    changeLanguage(next);
+  }
+
   // #/dev renders immediately without waiting for the catalog index; matches fill in once loaded.
   let content: React.ReactNode;
   if (route.name === 'dev') {
@@ -336,23 +370,25 @@ function AppShell({ initialState }: { initialState?: AppInitialState }) {
             </a>
           </nav>
           <div className="lang-switch" role="group" aria-label={t('lang.label')}>
-            <button
-              type="button"
+            <a
               className={`lang-btn ${lang === 'zh' ? 'is-active' : ''}`}
-              aria-pressed={lang === 'zh'}
-              onClick={() => changeLanguage('zh')}
+              href={languageHref('zh')}
+              hrefLang="zh-CN"
+              aria-current={lang === 'zh' ? 'page' : undefined}
+              onClick={(event) => handleLanguageClick(event, 'zh')}
             >
               {t('lang.zh')}
-            </button>
+            </a>
             <span aria-hidden="true">/</span>
-            <button
-              type="button"
+            <a
               className={`lang-btn ${lang === 'en' ? 'is-active' : ''}`}
-              aria-pressed={lang === 'en'}
-              onClick={() => changeLanguage('en')}
+              href={languageHref('en')}
+              hrefLang="en"
+              aria-current={lang === 'en' ? 'page' : undefined}
+              onClick={(event) => handleLanguageClick(event, 'en')}
             >
               {t('lang.en')}
-            </button>
+            </a>
           </div>
           <span className="header-note">{t('app.header.note')}</span>
         </div>

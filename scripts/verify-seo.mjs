@@ -147,7 +147,8 @@ const sitemapXml = existsSync(sitemapPath) ? readFileSync(sitemapPath, 'utf8') :
 const sitemapUrls = [...sitemapXml.matchAll(/<url>([\s\S]*?)<\/url>/g)].map((match) => {
   const block = match[1];
   const loc = /<loc>([^<]+)<\/loc>/.exec(block)?.[1] ?? '';
-  const lastmod = /<lastmod>([^<]+)<\/lastmod>/.exec(block)?.[1] ?? '';
+  const lastmodMatch = /<lastmod>([^<]*)<\/lastmod>/.exec(block);
+  const lastmod = lastmodMatch ? decodeEntities(lastmodMatch[1]) : null;
   const alternates = [...block.matchAll(/<xhtml:link\b[^>]*>/g)].map((m) => ({
     rel: attr(m[0], 'rel'),
     hreflang: attr(m[0], 'hreflang'),
@@ -155,6 +156,10 @@ const sitemapUrls = [...sitemapXml.matchAll(/<url>([\s\S]*?)<\/url>/g)].map((mat
   }));
   return { loc: decodeEntities(loc), lastmod, alternates };
 });
+const metaLastmod =
+  meta.generatedAt && Number.isFinite(Date.parse(meta.generatedAt))
+    ? new Date(Date.parse(meta.generatedAt)).toISOString()
+    : null;
 const sitemapLocations = sitemapUrls.map((entry) => entry.loc);
 check(new Set(sitemapLocations).size === sitemapLocations.length, 'sitemap contains duplicate <loc> entries');
 check(
@@ -170,8 +175,20 @@ check(
   'sitemap is missing expected canonical URLs',
 );
 for (const entry of sitemapUrls) {
-  check(Number.isFinite(Date.parse(entry.lastmod)), `invalid sitemap lastmod: ${entry.lastmod}`);
-  check(entry.lastmod === meta.generatedAt, `sitemap lastmod should match meta.generatedAt for ${entry.loc}`);
+  if (entry.lastmod !== null) {
+    check(
+      entry.lastmod.trim().length > 0 && Number.isFinite(Date.parse(entry.lastmod)),
+      `invalid sitemap lastmod: ${entry.lastmod}`,
+    );
+  }
+  if (metaLastmod) {
+    check(
+      entry.lastmod === metaLastmod,
+      `sitemap lastmod should match reliable meta.generatedAt for ${entry.loc}`,
+    );
+  } else {
+    check(entry.lastmod === null, `sitemap must omit lastmod when meta.generatedAt is missing/invalid for ${entry.loc}`);
+  }
   const langs = entry.alternates.map((a) => a.hreflang);
   check(
     langs.length === 3 && langs.includes('zh-CN') && langs.includes('en') && langs.includes('x-default'),
@@ -214,6 +231,7 @@ for (const file of allHtmlFiles) {
   }
   canonicalPages.set(url, readFileSync(file, 'utf8'));
 }
+const aliasPageFiles = aliasFiles.filter((file) => path.relative(DIST, file) !== '404.html');
 check(
   canonicalPages.size === expectedPaths.size,
   `generated canonical page count ${canonicalPages.size} != expected ${expectedPaths.size}`,
@@ -253,6 +271,10 @@ for (const [url, html] of canonicalPages) {
   check(headEnd > 0, `missing </head> on ${url}`);
   const head = headEnd > 0 ? html.slice(0, headEnd) : html;
   const body = headEnd > 0 ? html.slice(headEnd) : html;
+  check(
+    !/http-equiv\s*=\s*["']refresh["']/i.test(head),
+    `canonical page must not be a redirect alias: ${url}`,
+  );
 
   const verificationCount = html.split(VERIFICATION_META).length - 1;
   if (isRootHome) {
@@ -295,6 +317,21 @@ for (const [url, html] of canonicalPages) {
   check(altMap.get('x-default') === zhPair, `x-default mismatch on ${url}`);
   check(expectedPaths.has(zhPair) && expectedPaths.has(enPair), `alternate target missing for ${url}`);
   pageAlternates.set(url, { zh: zhPair, en: enPair, xDefault: zhPair });
+
+  const anchorUrls = new Set();
+  for (const href of anchorHrefs(body)) {
+    try {
+      const parsed = new URL(href, url);
+      if (parsed.origin === ORIGIN) anchorUrls.add(`${ORIGIN}${parsed.pathname}`);
+    } catch {
+      // Malformed hrefs are reported by the link checks below.
+    }
+  }
+  const otherLanguageUrl = isEn ? zhPair : enPair;
+  check(
+    anchorUrls.has(otherLanguageUrl),
+    `missing crawlable language-switch <a href> to ${otherLanguageUrl} on ${url}`,
+  );
 
   const sitemapLink = linkTags(html).find((link) => link.rel === 'sitemap')?.href;
   check(
@@ -492,6 +529,10 @@ for (const url of expectedPaths) {
     (isEn ? enReachable : zhReachable).has(url),
     `canonical page not reachable via static <a href> without JS: ${url}`,
   );
+  check(
+    zhReachable.has(url) && enReachable.has(url),
+    `canonical page must be reachable without JS from both language homes: ${url}`,
+  );
 }
 
 // --- Size / GitHub Pages limits -------------------------------------------
@@ -527,7 +568,7 @@ if (errors.length > 0) {
 }
 
 console.log(
-  `[verify-seo] OK canonicalPages=${canonicalPages.size} aliases=${aliasFiles.length - 1} sitemap=${sitemapUrls.length} files=${allFiles.length} dist=${(totalBytes / 1024 / 1024).toFixed(2)} MiB html=${(htmlBytes / 1024 / 1024).toFixed(2)} MiB maxHtml=${maxHtmlBytes} bytes (${maxHtmlFile}) js=${jsBytes} css=${cssBytes} sitemapBytes=${statSync(sitemapPath).size}`,
+  `[verify-seo] OK canonicalPages=${canonicalPages.size} aliases=${aliasPageFiles.length} sitemap=${sitemapUrls.length} files=${allFiles.length} dist=${(totalBytes / 1024 / 1024).toFixed(2)} MiB html=${(htmlBytes / 1024 / 1024).toFixed(2)} MiB maxHtml=${maxHtmlBytes} bytes (${maxHtmlFile}) js=${jsBytes} css=${cssBytes} sitemapBytes=${statSync(sitemapPath).size}`,
 );
 console.log(
   `[verify-seo] Reachable without JS: zh=${zhReachable.size} en=${enReachable.size}; robots.txt intentionally absent (origin-root robots.txt belongs to the user site); sitemap discovery via <link rel="sitemap"> and Search Console submission.`,

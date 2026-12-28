@@ -3522,6 +3522,8 @@ h4 {
   white-space: nowrap;
 }
 .lang-btn {
+  display: inline-flex;
+  align-items: center;
   border: 0;
   background: transparent;
   color: var(--muted);
@@ -3529,6 +3531,11 @@ h4 {
   padding: 2px 4px;
   border-radius: 4px;
   font: inherit;
+  text-decoration: none;
+}
+.lang-btn:hover,
+.lang-btn:focus-visible {
+  text-decoration: none;
 }
 .lang-btn.is-active {
   color: var(--accent, #2563eb);

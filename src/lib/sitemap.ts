@@ -6,22 +6,20 @@ export interface SitemapEntry {
   path: string;
   loc: string;
   lang: Lang;
-  lastmod: string;
+  lastmod: string | null;
   alternates: Array<{ hreflang: string; href: string }>;
 }
 
 export interface BuildSitemapOptions {
   base?: string;
   origin?: string;
-  lastmod?: string;
+  lastmod?: string | null;
 }
 
-function validLastmod(value?: string | null): string {
-  if (value) {
-    const time = Date.parse(value);
-    if (Number.isFinite(time)) return new Date(time).toISOString();
-  }
-  return new Date(0).toISOString();
+export function validLastmod(value?: string | null): string | null {
+  if (!value) return null;
+  const time = Date.parse(value);
+  return Number.isFinite(time) ? new Date(time).toISOString() : null;
 }
 
 function alternatesFor(zhPath: string, enPath: string, origin: string) {
@@ -41,7 +39,9 @@ export function buildSitemapEntries(
 ): SitemapEntry[] {
   const base = options.base;
   const origin = options.origin ?? SITE_ORIGIN;
-  const lastmod = validLastmod(options.lastmod ?? meta?.generatedAt);
+  const lastmod = validLastmod(
+    options.lastmod !== undefined ? options.lastmod : meta?.generatedAt,
+  );
   const entries: SitemapEntry[] = [];
   const seen = new Set<string>();
 
@@ -86,7 +86,9 @@ export function renderSitemapXml(entries: SitemapEntry[]): string {
   for (const entry of entries) {
     lines.push('  <url>');
     lines.push(`    <loc>${escapeXml(entry.loc)}</loc>`);
-    lines.push(`    <lastmod>${escapeXml(entry.lastmod)}</lastmod>`);
+    if (entry.lastmod) {
+      lines.push(`    <lastmod>${escapeXml(entry.lastmod)}</lastmod>`);
+    }
     for (const alternate of entry.alternates) {
       lines.push(
         `    <xhtml:link rel="alternate" hreflang="${escapeXml(alternate.hreflang)}" href="${escapeXml(alternate.href)}" />`,

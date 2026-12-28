@@ -184,6 +184,13 @@ async function run() {
       );
       assert.ok(new Set(homeLinks).size >= 262, `expected all 262 repo links on home, got ${new Set(homeLinks).size}`);
       assert.ok(homeLinks.includes('/OpenRank/repo/astral-sh/uv/'));
+      const enSwitch = page.locator('.lang-switch a[href="/OpenRank/en/"]');
+      assert.equal(await enSwitch.count(), 1);
+      await enSwitch.click();
+      await page.waitForURL(`${baseUrl}en/`);
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      assert.match(await page.locator('h1').innerText(), /OpenRank/);
+      await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
 
       const repo = await page.goto(`${baseUrl}repo/astral-sh/uv/`, { waitUntil: 'domcontentloaded' });
       assert.equal(repo.status(), 200);
@@ -196,6 +203,7 @@ async function run() {
       assert.ok(await page.locator('a[href="/OpenRank/repo/astral-sh/ruff/"]').count() >= 1);
       const canonical = await page.locator('link[rel="canonical"]').getAttribute('href');
       assert.equal(canonical, `${ORIGIN}/OpenRank/repo/astral-sh/uv/`);
+      assert.equal(await page.locator('.lang-switch a[href="/OpenRank/en/repo/astral-sh/uv/"]').count(), 1);
       const alternates = await page.locator('link[rel="alternate"][hreflang]').evaluateAll((els) =>
         Object.fromEntries(els.map((el) => [el.getAttribute('hreflang'), el.getAttribute('href')])),
       );
@@ -321,7 +329,7 @@ async function run() {
       assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), `${ORIGIN}/OpenRank/repo/astral-sh/uv/`);
 
       // Language switch updates URL + head + canonical + hreflang, then back
-      await page.click('.lang-switch button:has-text("EN")');
+      await page.click('.lang-switch a:has-text("EN")');
       await page.waitForURL(`${baseUrl}en/repo/astral-sh/uv/`);
       assert.equal(await page.locator('html').getAttribute('lang'), 'en');
       assert.equal(await page.locator('link[rel="canonical"]').getAttribute('href'), `${ORIGIN}/OpenRank/en/repo/astral-sh/uv/`);
@@ -329,7 +337,9 @@ async function run() {
       assert.match(await page.locator('.health-summary-full').innerText(), /Overall health score/);
       assert.equal(await page.evaluate(() => localStorage.getItem('openrank:lang')), 'en');
 
-      await page.click('.lang-switch button:has-text("中文")');
+      const zhSwitch = page.locator('.lang-switch a:has-text("中文")');
+      await zhSwitch.focus();
+      await page.keyboard.press('Enter');
       await page.waitForURL(`${baseUrl}repo/astral-sh/uv/`);
       assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
       assert.match(await page.locator('.health-summary-full').innerText(), /综合健康分/);
@@ -376,6 +386,14 @@ async function run() {
       await page.waitForSelector('.compare-table');
       assert.ok(await page.locator('.compare-table tbody tr').count() >= 10);
       assert.match(await page.locator('main').innerText(), /综合健康|怎么选|至少选择/);
+      // Dynamic compare view language switch keeps the hash route and updates labels.
+      await page.click('.lang-switch a:has-text("EN")');
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      assert.ok(page.url().includes('#/compare?repos='));
+      await page.waitForTimeout(350);
+      assert.match(await page.locator('main').innerText(), /health|compare|Select/i);
+      await page.click('.lang-switch a:has-text("中文")');
+      assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
 
       // Compare basket interaction from home
       await page.goto(baseUrl, { waitUntil: 'networkidle' });
@@ -483,6 +501,14 @@ async function run() {
       assert.ok(matchLinks.length > 0 && matchLinks.every((href) => href?.startsWith('/OpenRank/repo/') || href?.startsWith('/OpenRank/en/repo/')));
       const robots = await page.locator('meta[name="robots"]').getAttribute('content');
       assert.equal(robots, 'noindex, follow');
+      // Dynamic developer view language switch keeps its hash deep link.
+      const devUrlBefore = page.url();
+      await page.click('.lang-switch a:has-text("EN")');
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      assert.equal(page.url(), devUrlBefore);
+      assert.match(await page.locator('h1').innerText(), /@demo/);
+      await page.click('.lang-switch a:has-text("中文")');
+      assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
       await context.close();
       pass('developer page regression (mocked GitHub API): renders profile, repo links use static paths, page noindex');
     }
