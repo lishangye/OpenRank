@@ -22,7 +22,8 @@ import { useI18n } from '../lib/i18n';
 import type { Lang } from '../lib/i18nDict';
 import { getLiveStatus } from '../lib/live';
 import { parseRepoInput, runLiveRepoCheck, type LiveRepoOptions } from '../lib/liveRepo';
-import { compareHash, repoHash } from '../lib/routes';
+import { compareHash } from '../lib/routes';
+import { homePath, repoPath } from '../lib/site';
 import type { DatasetMeta, IndexRepo, Repo } from '../types';
 
 interface CompareViewProps {
@@ -312,7 +313,7 @@ export function CompareView({
   if (loadingShards && found.length < 2) {
     return (
       <div className="compare-view">
-        <a className="back-link" href="#/">
+        <a className="back-link" href={homePath(lang)}>
           {t('common.backRadar')}
         </a>
         <div className="state state-loading" aria-live="polite">
@@ -326,7 +327,7 @@ export function CompareView({
   if (found.length < 2) {
     return (
       <div className="compare-view">
-        <a className="back-link" href="#/">
+        <a className="back-link" href={homePath(lang)}>
           {t('common.backRadar')}
         </a>
         <header className="panel compare-head">
@@ -343,14 +344,14 @@ export function CompareView({
           ) : null}
           {found.length === 1 ? (
             <p>
-              {t('compare.recognized')} <a href={repoHash(found[0].full_name)}>{found[0].full_name}</a>
+              {t('compare.recognized')} <a href={repoPath(found[0].full_name, lang)}>{found[0].full_name}</a>
             </p>
           ) : null}
           {names.length === 0 ? (
             <p className="muted">{t('compare.emptyParams')}</p>
           ) : null}
           <div className="state-actions">
-            <a className="btn btn-primary" href="#/">
+            <a className="btn btn-primary" href={homePath(lang)}>
               {t('compare.chooseHome')}
             </a>
             {compare.size >= 2 ? (
@@ -369,7 +370,7 @@ export function CompareView({
   return (
     <div className="compare-view">
       <div className="detail-topline">
-        <a className="back-link" href="#/">
+        <a className="back-link" href={homePath(lang)}>
           {t('common.backRadar')}
         </a>
         <span className="muted">{t('compare.count', { count: found.length })}</span>
@@ -434,7 +435,7 @@ export function CompareView({
                 {found.map((repo) => (
                   <th scope="col" key={repo.full_name}>
                     <div className="compare-col-head">
-                      <a href={repoHash(repo.full_name)}>{repo.full_name}</a>
+                      <a href={repoPath(repo.full_name, lang)}>{repo.full_name}</a>
                       <DomainBadge domain={repo.domain} />
                     </div>
                     <div className="compare-col-health">

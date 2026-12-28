@@ -25,6 +25,7 @@
 - `index.json` 为 `{ version, generatedAt, count, format: "compact-arrays", schema, repos }`；`health` / `live` / `forecast` 用紧凑位置数组压缩体积，字段顺序记录在顶层 `schema` 中，由 `scripts/lib/data.mjs` 与前端 `src/lib/data.ts` 同步解码为命名对象；不包含 `metrics[]`、完整 `forecast.points` 与 `review` 长文本。
 - 分片文件名由同步脚本与前端共享的 `scripts/lib/shard.mjs` `repoShardFilename` 生成：统一小写为 `<owner>__<repo>.json`，非法字符转义为 `-<hex>-`，拒绝 `/`、反斜杠等路径注入字符，纯点号段加 `dot` 前缀。
 - HomeView 仅加载 `index.json` + `meta.json` + `insights.json`；DetailView 按需加载当前仓库分片并内存缓存；CompareView 仅按需加载正在对比的 2–3 个仓库（未收录仓库走浏览器实时体检兜底）；`#/dev` 不等待索引加载即可渲染，目录就绪后再填充项目匹配。
+- 构建期 `scripts/prerender-seo.mjs` 使用同一份 `index.json` / `meta.json` / `insights.json` 与 `repos/*.json` 分片生成中英文静态页、排行榜、`sitemap.xml` 与 404/跳转别名；数据同步更新后无需改代码，重新构建即可同步页面与 sitemap（当前快照 262 个项目 → 532 个规范页面）。
 
 ### 数据来源
 

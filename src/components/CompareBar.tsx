@@ -1,5 +1,6 @@
 import { useI18n } from '../lib/i18n';
-import { compareHash, repoHash } from '../lib/routes';
+import { compareHash } from '../lib/routes';
+import { repoPath } from '../lib/site';
 
 interface CompareBarProps {
   compare: string[];
@@ -8,7 +9,7 @@ interface CompareBarProps {
 }
 
 export function CompareBar({ compare, onRemove, onClear }: CompareBarProps) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   if (compare.length === 0) return null;
   const ready = compare.length >= 2;
   return (
@@ -20,7 +21,7 @@ export function CompareBar({ compare, onRemove, onClear }: CompareBarProps) {
           </span>
           {compare.map((name) => (
             <span className="compare-chip" key={name}>
-              <a href={repoHash(name)}>{name}</a>
+              <a href={repoPath(name, lang)}>{name}</a>
               <button
                 type="button"
                 className="compare-chip-remove"

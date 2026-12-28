@@ -49,7 +49,8 @@ import {
   type SortKey,
 } from '../lib/repos';
 import { parseRepoInput } from '../lib/liveRepo';
-import { repoHash } from '../lib/routes';
+import { navigateTo, repoHash } from '../lib/routes';
+import { rankingsPath, repoPath } from '../lib/site';
 import {
   buildWatchSnapshot,
   computeWatchlistChanges,
@@ -166,6 +167,18 @@ export function HomeView({
   }, [repos]);
   const latestPeriod = meta?.latestPeriod ?? null;
   const topHealth = useMemo(() => sortRepos(repos, 'health').slice(0, 3), [repos]);
+  const directoryGroups = useMemo(() => {
+    const groups = new Map<string, IndexRepo[]>();
+    for (const repo of repos) {
+      const list = groups.get(repo.domain);
+      if (list) list.push(repo);
+      else groups.set(repo.domain, [repo]);
+    }
+    return deriveDomains(repos).map((item) => ({
+      domain: item.domain,
+      repos: (groups.get(item.domain) ?? []).slice().sort((a, b) => a.full_name.localeCompare(b.full_name)),
+    }));
+  }, [repos]);
 
   const filtered = useMemo(
     () =>
@@ -381,7 +394,7 @@ export function HomeView({
           <ul className="watch-diff-list">
             {watchChanges.map((change) => (
               <li key={change.full_name}>
-                <a href={repoHash(change.full_name)}>{change.full_name}</a>
+                <a href={repoPath(change.full_name, lang)}>{change.full_name}</a>
                 <span>
                   {change.scoreDelta !== null
                     ? t('home.watch.scoreChanged', {
@@ -411,7 +424,7 @@ export function HomeView({
         <section className="quick-picks" aria-label={t('home.quickPicks')}>
           <span className="quick-picks-label">{t('home.quickPicks')}</span>
           {topHealth.map((repo) => (
-            <a className="quick-pick" href={repoHash(repo.full_name)} key={repo.full_name}>
+            <a className="quick-pick" href={repoPath(repo.full_name, lang)} key={repo.full_name}>
               {repo.full_name}
               <strong>{repo.health.score === null ? '—' : formatScore(repo.health.score)}</strong>
             </a>
@@ -620,6 +633,48 @@ export function HomeView({
         </div>
       ) : null}
 
+      <section className="panel project-directory" id="directory" aria-labelledby="directory-title">
+        <h2 id="directory-title">{t('home.directory.title', { count: formatInteger(repos.length) })}</h2>
+        <p className="panel-note">{t('home.directory.desc')}</p>
+        <details className="directory-details">
+          <summary>{t('home.directory.title', { count: formatInteger(repos.length) })}</summary>
+          <div className="directory-groups">
+            {directoryGroups.map((group) => (
+              <div className="directory-group" key={group.domain}>
+                <h3>
+                  {t(`domain.${group.domain}`)} <span className="muted">({group.repos.length})</span>
+                </h3>
+                <ul className="directory-list">
+                  {group.repos.map((repo) => (
+                    <li key={repo.full_name}>
+                      <a href={repoPath(repo.full_name, lang)}>{repo.full_name}</a>
+                      {repo.language ? <span className="muted"> · {repo.language}</span> : null}
+                      {repo.health.score === null ? null : (
+                        <span className="muted"> · {formatScore(repo.health.score)}</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </details>
+      </section>
+
+      <section className="panel rankings-promo" aria-labelledby="rankings-promo-title">
+        <div>
+          <h2 id="rankings-promo-title">{t('rankings.title')}</h2>
+          <p className="panel-note">{t('home.rankingsCtaDesc')}</p>
+        </div>
+        <div className="rankings-promo-links">
+          <a className="btn btn-primary" href={rankingsPath('overview', lang)}>
+            {t('home.rankingsCta')}
+          </a>
+          <a href={rankingsPath('languages', lang)}>{t('rankings.languages.title')}</a>
+          <a href={rankingsPath('topics', lang)}>{t('rankings.topics.title')}</a>
+        </div>
+      </section>
+
       <section className="panel about" id="about" aria-labelledby="about-title">
         <h2 id="about-title">{t('home.about.title')}</h2>
         <div className="about-grid">
@@ -733,7 +788,7 @@ function InsightCard({
   return (
     <li className="radar-card">
       <div className="radar-card-head">
-        <a className="radar-repo" href={repoHash(pick.full_name)}>
+        <a className="radar-repo" href={repoPath(pick.full_name, lang)}>
           {pick.full_name}
         </a>
         <VerdictBadge
@@ -757,7 +812,7 @@ function InsightCard({
             />
             <span>{t('common.compare')}</span>
           </label>
-          <a href={repoHash(pick.full_name)}>{t('common.viewReport')}</a>
+          <a href={repoPath(pick.full_name, lang)}>{t('common.viewReport')}</a>
         </div>
       </div>
     </li>
@@ -784,7 +839,7 @@ function RepoCard({
   onToggleCompare,
 }: RepoCardProps) {
   const { lang, t } = useI18n();
-  const href = repoHash(repo.full_name);
+  const href = repoPath(repo.full_name, lang);
   const visibleTags = repo.tags.slice(0, 4);
 
   return (
@@ -792,7 +847,7 @@ function RepoCard({
       className="repo-card"
       onClick={(event) => {
         if ((event.target as Element).closest('a, button, input, label')) return;
-        window.location.hash = href.slice(1);
+        navigateTo(href);
       }}
     >
       <div className="card-top">
