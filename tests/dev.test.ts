@@ -8,6 +8,7 @@ import {
   fetchGithubProfile,
   formatGithubErrorMessage,
   formatResetTime,
+  isDevCacheEntry,
   normalizeGitHubRepo,
   normalizeGitHubUser,
   normalizeGithubLogin,
@@ -561,6 +562,60 @@ test('dev cache and token helpers respect TTL, stale fallback and storage bounda
   assert.equal(readGithubToken(storage), '');
   assert.equal(readGithubToken(brokenStorage), '');
   saveGithubToken(brokenStorage, 'ignored');
+});
+
+test('dev cache rejects malformed nested profile data and preserves valid historical entries', () => {
+  const storage = makeStorage();
+  const payload = {
+    user: makeUser({ login: 'demo' }),
+    repos: [ghRepo({ fullName: 'demo/lib', topics: ['react'], stars: 12 })],
+    truncated: false,
+  };
+  const written = writeDevCache(storage, 'demo', payload, Date.parse(NOW));
+  assert.ok(written);
+
+  // A valid cache entry written by the current version remains readable while fresh and stale.
+  const fresh = readDevCache(storage, 'demo', Date.parse(NOW) + 60 * 1000);
+  assert.equal(fresh?.fresh, true);
+  assert.equal(fresh?.entry.user.login, 'demo');
+  assert.deepEqual(fresh?.entry.repos[0], payload.repos[0]);
+  const stale = readDevCache(storage, 'demo', Date.parse(NOW) + DEV_CACHE_TTL_MS + 1);
+  assert.equal(stale?.fresh, false);
+  assert.equal(stale?.entry.repos[0].fullName, 'demo/lib');
+
+  const badEntries: Array<[string, unknown]> = [
+    ['null repo', { ...written, repos: [null] }],
+    ['primitive repo', { ...written, repos: ['not-a-repo'] }],
+    ['repo without identity', { ...written, repos: [{ ...payload.repos[0], fullName: undefined }] }],
+    ['repo with non-array topics', { ...written, repos: [{ ...payload.repos[0], topics: 'react' }] }],
+    ['repo with non-string topic', { ...written, repos: [{ ...payload.repos[0], topics: [42] }] }],
+    ['repo with malformed boolean', { ...written, repos: [{ ...payload.repos[0], fork: 'false' }] }],
+    ['repo with malformed number', { ...written, repos: [{ ...payload.repos[0], stars: '12' }] }],
+    ['mixed valid and invalid repos', { ...written, repos: [payload.repos[0], {}] }],
+    ['malformed user numbers', { ...written, user: { ...payload.user, followers: '10' } }],
+    ['user missing fields', { ...written, user: { login: 'demo' } }],
+    ['missing truncated flag', { ...written, truncated: undefined }],
+  ];
+
+  for (const [label, entry] of badEntries) {
+    assert.equal(isDevCacheEntry(entry), false, label);
+    storage.setItem('openrank:dev-cache:poison', JSON.stringify(entry));
+    assert.equal(readDevCache(storage, 'poison', Date.parse(NOW)), null, label);
+  }
+
+  // Poisoned sibling keys do not disturb a valid existing cache entry.
+  const stillValid = readDevCache(storage, 'demo', Date.parse(NOW) + 60 * 1000);
+  assert.equal(stillValid?.fresh, true);
+  assert.equal(stillValid?.entry.repos[0].fullName, 'demo/lib');
+
+  // Valid cached payloads still feed the profile analysis without crashing.
+  const analysis = analyzeDevProfile(
+    { user: fresh!.entry.user, repos: fresh!.entry.repos, truncated: fresh!.entry.truncated },
+    { now: Date.parse(NOW) + 60 * 1000 },
+  );
+  assert.equal(analysis.stats.login, 'demo');
+  assert.equal(analysis.stats.totalRepos, 1);
+  assert.equal(analysis.stats.totalStars, 12);
 });
 
 test('dev domain classifier mirrors catalog taxonomy deterministically', () => {
