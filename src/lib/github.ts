@@ -459,14 +459,94 @@ function cacheKey(login: string): string {
   return `${DEV_CACHE_PREFIX}${login.trim().toLowerCase()}`;
 }
 
+const CACHED_USER_NULLABLE_STRINGS = [
+  'name',
+  'company',
+  'blog',
+  'location',
+  'bio',
+  'createdAt',
+  'updatedAt',
+] as const;
+const CACHED_USER_NUMBERS = ['publicRepos', 'publicGists', 'followers', 'following'] as const;
+const CACHED_REPO_NULLABLE_STRINGS = [
+  'description',
+  'createdAt',
+  'updatedAt',
+  'pushedAt',
+  'homepage',
+  'language',
+  'license',
+  'defaultBranch',
+] as const;
+const CACHED_REPO_BOOLEANS = [
+  'fork',
+  'archived',
+  'disabled',
+  'hasIssues',
+  'hasProjects',
+  'hasWiki',
+] as const;
+const CACHED_REPO_NUMBERS = ['stars', 'forks', 'openIssues'] as const;
+
+function isNullableString(value: unknown): value is string | null {
+  return value === null || typeof value === 'string';
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isCachedGitHubUser(value: unknown): value is GitHubUser {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const user = value as Partial<GitHubUser>;
+  if (typeof user.login !== 'string' || user.login.trim().length === 0) return false;
+  if (user.id !== null && !isFiniteNumber(user.id)) return false;
+  if (typeof user.avatarUrl !== 'string' || typeof user.htmlUrl !== 'string') return false;
+  for (const key of CACHED_USER_NULLABLE_STRINGS) {
+    if (!isNullableString(user[key])) return false;
+  }
+  for (const key of CACHED_USER_NUMBERS) {
+    if (!isFiniteNumber(user[key])) return false;
+  }
+  return true;
+}
+
+function isCachedGitHubRepo(value: unknown): value is GitHubRepo {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const repo = value as Partial<GitHubRepo>;
+  if (repo.id !== null && !isFiniteNumber(repo.id)) return false;
+  if (typeof repo.name !== 'string' || repo.name.trim().length === 0) return false;
+  if (
+    typeof repo.fullName !== 'string' ||
+    repo.fullName.trim().length === 0 ||
+    !repo.fullName.includes('/')
+  ) {
+    return false;
+  }
+  if (typeof repo.htmlUrl !== 'string') return false;
+  for (const key of CACHED_REPO_NULLABLE_STRINGS) {
+    if (!isNullableString(repo[key])) return false;
+  }
+  for (const key of CACHED_REPO_BOOLEANS) {
+    if (typeof repo[key] !== 'boolean') return false;
+  }
+  for (const key of CACHED_REPO_NUMBERS) {
+    if (!isFiniteNumber(repo[key])) return false;
+  }
+  return (
+    Array.isArray(repo.topics) &&
+    repo.topics.every((topic): topic is string => typeof topic === 'string')
+  );
+}
+
 export function isDevCacheEntry(value: unknown): value is DevCacheEntry {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const entry = value as Partial<DevCacheEntry>;
   if (entry.version !== 1 || typeof entry.cachedAt !== 'string') return false;
-  if (!entry.user || typeof entry.user !== 'object') return false;
-  const user = entry.user as Partial<GitHubUser>;
-  if (typeof user.login !== 'string' || !Array.isArray(entry.repos)) return false;
-  return true;
+  if (typeof entry.truncated !== 'boolean') return false;
+  if (!isCachedGitHubUser(entry.user)) return false;
+  return Array.isArray(entry.repos) && entry.repos.every(isCachedGitHubRepo);
 }
 
 export function readDevCache(
