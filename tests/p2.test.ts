@@ -26,6 +26,7 @@ import {
 } from '../src/lib/liveRepo';
 import {
   detectInitialLang,
+  detectRequestedLang,
   LANG_STORAGE_KEY,
   useI18n,
 } from '../src/lib/i18n';
@@ -216,6 +217,71 @@ test('i18n startup reads URL query/hash ?lang= then localStorage and renders Eng
     (globalThis as { window?: unknown }).window = originalWindow;
   }
   assert.equal(typeof useI18n, 'function');
+});
+
+test('i18n preserves localized path language across hash routes with explicit locale and storage fallback', () => {
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  const storage = memoryStorage();
+  const stub = {
+    location: {
+      hash: '',
+      search: '',
+      href: 'http://localhost/',
+      origin: 'http://localhost',
+      pathname: '/OpenRank/en/',
+    },
+    localStorage: storage,
+    sessionStorage: memoryStorage(),
+    scrollTo: () => undefined,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  };
+  (globalThis as { window?: unknown }).window = stub;
+  try {
+    assert.equal(detectInitialLang(), 'en');
+    stub.location.hash = '#/dev';
+    assert.equal(detectInitialLang(), 'en');
+    stub.location.hash = '#/compare?repos=a/b,c/d';
+    assert.equal(detectInitialLang(), 'en');
+
+    storage.setItem(LANG_STORAGE_KEY, 'zh');
+    assert.equal(detectInitialLang(), 'en');
+    stub.location.pathname = '/OpenRank/en/repo/a/b/';
+    assert.equal(detectInitialLang(), 'en');
+
+    stub.location.hash = '#/compare?repos=a/b,c/d&lang=zh';
+    assert.equal(detectInitialLang(), 'zh');
+    assert.equal(detectRequestedLang(), 'zh');
+    stub.location.search = '?lang=en';
+    storage.setItem(LANG_STORAGE_KEY, 'zh');
+    assert.equal(detectInitialLang(), 'en');
+
+    stub.location.search = '?lang=zh';
+    stub.location.pathname = '/OpenRank/en/';
+    stub.location.hash = '#/dev';
+    assert.equal(detectInitialLang(), 'zh');
+
+    stub.location.search = '';
+    storage.setItem(LANG_STORAGE_KEY, 'en');
+    stub.location.pathname = '/OpenRank/repo/a/b/';
+    stub.location.hash = '#/dev';
+    assert.equal(detectInitialLang(), 'zh');
+    stub.location.pathname = '/OpenRank/rankings/';
+    stub.location.hash = '#/compare';
+    assert.equal(detectInitialLang(), 'zh');
+
+    stub.location.pathname = '/OpenRank/';
+    stub.location.hash = '#/dev';
+    assert.equal(detectInitialLang(), 'en');
+    storage.setItem(LANG_STORAGE_KEY, 'zh');
+    assert.equal(detectInitialLang(), 'zh');
+
+    stub.location.search = '?lang=fr';
+    stub.location.pathname = '/OpenRank/en/';
+    assert.equal(detectInitialLang(), 'en');
+  } finally {
+    (globalThis as { window?: unknown }).window = originalWindow;
+  }
 });
 
 test('shields.io health badge schema and color mapping match the contract', () => {

@@ -13,7 +13,7 @@ import {
   type Lang,
   type TranslationKey,
 } from './i18nDict';
-import { langFromPathname, siteBasePath } from './site';
+import { homePath, langFromPathname, siteBasePath } from './site';
 
 export const LANG_STORAGE_KEY = 'openrank:lang';
 
@@ -29,7 +29,7 @@ export interface I18nContextValue {
   t: TranslateFn;
 }
 
-function readUrlLang(): Lang | null {
+function readExplicitUrlLang(): Lang | null {
   if (typeof window === 'undefined') return null;
   try {
     const searchLang = new URLSearchParams(window.location.search).get('lang');
@@ -40,12 +40,37 @@ function readUrlLang(): Lang | null {
       const hashLang = new URLSearchParams(hash.slice(queryIndex + 1)).get('lang');
       if (isLang(hashLang)) return hashLang;
     }
-    // Language is explicit in SEO paths (e.g. /OpenRank/en/...), which must
-    // override localStorage memory. Legacy hash routes keep localStorage.
+  } catch {
+    // Ignore malformed URLs.
+  }
+  return null;
+}
+
+/** Explicit ?lang= from the page query or legacy hash query, if any. */
+export function detectRequestedLang(): Lang | null {
+  return readExplicitUrlLang();
+}
+
+function isBaseRootPath(pathname: string): boolean {
+  const root = homePath('zh', siteBasePath());
+  return pathname === root || pathname === root.slice(0, -1);
+}
+
+function readUrlLang(): Lang | null {
+  if (typeof window === 'undefined') return null;
+  const explicit = readExplicitUrlLang();
+  if (explicit) return explicit;
+  try {
+    const hash = window.location.hash || '';
     const hashRoute = hash.startsWith('#/') && hash !== '#/';
-    if (!hashRoute && window.location.pathname) {
+    // Language is explicit in SEO paths (e.g. /OpenRank/en/...), which must
+    // override localStorage memory. Legacy hash routes on the default root
+    // path keep localStorage fallback; localized paths keep their language.
+    if (window.location.pathname) {
       const pathLang = langFromPathname(window.location.pathname, siteBasePath());
-      if (pathLang) return pathLang;
+      if (pathLang && (!hashRoute || !isBaseRootPath(window.location.pathname))) {
+        return pathLang;
+      }
     }
   } catch {
     // Ignore malformed URLs.
@@ -63,7 +88,7 @@ function readStoredLang(): Lang | null {
   }
 }
 
-/** Startup precedence: URL query/hash ?lang= > explicit SEO path language > localStorage > zh. */
+/** Startup precedence: explicit ?lang= > localized path language > localStorage > zh. */
 export function detectInitialLang(): Lang {
   return readUrlLang() ?? readStoredLang() ?? 'zh';
 }
