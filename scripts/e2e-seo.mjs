@@ -532,6 +532,129 @@ async function run() {
       pass('developer page regression (mocked GitHub API): renders profile, repo links use static paths, page noindex, language switch reuses data');
     }
 
+    // ---------------------------------------------------------------------
+    // 5) Localized static pages keep their language across legacy hash routes
+    // ---------------------------------------------------------------------
+    {
+      const { context, page } = await newPage();
+      const localErrors = [];
+      page.on('pageerror', (error) => localErrors.push(`pageerror: ${error.message}`));
+      page.on('response', (response) => {
+        if (response.url().startsWith(localOrigin) && response.status() >= 400) {
+          localErrors.push(`${response.status()} ${response.url()}`);
+        }
+      });
+
+      // Clean browser from /OpenRank/en/: hash navigation must not fall back to zh.
+      await page.goto(`${baseUrl}en/`, { waitUntil: 'networkidle' });
+      await page.waitForSelector('.repo-card');
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      assert.equal(await page.evaluate(() => localStorage.getItem('openrank:lang')), null);
+
+      // Home live check submits into a legacy repo hash route without dropping EN.
+      await page.fill('#live-repo-input', 'astral-sh/uv');
+      await page.click('.live-check-form button[type="submit"]');
+      await page.waitForURL(`${baseUrl}en/#/repo/astral-sh/uv`);
+      await page.waitForSelector('h1.detail-title');
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      await page.goBack();
+      await page.waitForURL(`${baseUrl}en/`);
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+
+      await page.click('nav a[href="#/dev"]');
+      await page.waitForURL(`${baseUrl}en/#/dev`);
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      assert.match(await page.locator('h1').innerText(), /Developer Profile/);
+      await page.goBack();
+      await page.waitForURL(`${baseUrl}en/`);
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      await page.goForward();
+      await page.waitForURL(`${baseUrl}en/#/dev`);
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+
+      // Localized repo page -> compare hash route keeps EN, and a real language switch persists across hash navigation.
+      await page.goto(`${baseUrl}en/repo/astral-sh/uv/`, { waitUntil: 'networkidle' });
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      await page.click('nav a[href="#/compare"]');
+      await page.waitForURL(`${baseUrl}en/repo/astral-sh/uv/#/compare`);
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      await page.evaluate(() => window.history.replaceState({ keep: 'state' }, ''));
+      await page.click('.lang-switch a:has-text("中文")');
+      assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
+      assert.equal(await page.evaluate(() => localStorage.getItem('openrank:lang')), 'zh');
+      assert.deepEqual(await page.evaluate(() => window.history.state), { keep: 'state' });
+      await page.reload({ waitUntil: 'networkidle' });
+      assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
+      assert.match(page.url(), /#\/compare\?lang=zh$/);
+      await page.click('nav a[href="#/dev"]');
+      await page.waitForURL(`${baseUrl}en/repo/astral-sh/uv/#/dev`);
+      assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
+      await page.goBack();
+      await page.waitForURL(`${baseUrl}en/repo/astral-sh/uv/#/compare?lang=zh`);
+      assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
+      await page.goForward();
+      await page.waitForURL(`${baseUrl}en/repo/astral-sh/uv/#/dev`);
+      assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
+
+      // Explicit hash locale wins over localized path and stored preference.
+      await page.evaluate(() => localStorage.setItem('openrank:lang', 'en'));
+      await page.goto(`${baseUrl}en/#/compare?repos=astral-sh/uv,rails/rails&lang=zh`, {
+        waitUntil: 'networkidle',
+      });
+      await page.waitForSelector('.compare-table');
+      assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
+
+      // Switching on a localized hash route adds lang without dropping existing hash params.
+      await page.goto(`${baseUrl}en/#/compare?repos=astral-sh/uv,rails/rails`, {
+        waitUntil: 'networkidle',
+      });
+      await page.waitForSelector('.compare-table');
+      await page.click('.lang-switch a:has-text("中文")');
+      assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
+      assert.match(page.url(), /#\/compare\?repos=[^&]+&lang=zh$/);
+      await page.reload({ waitUntil: 'networkidle' });
+      await page.waitForSelector('.compare-table');
+      assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
+      assert.match(await page.locator('main').innerText(), /astral-sh\/uv/);
+
+      // Explicit query locale wins over localized path, hash locale and stored preference; switching updates it.
+      await page.evaluate(() => localStorage.setItem('openrank:lang', 'zh'));
+      await page.goto(`${baseUrl}repo/astral-sh/uv/?lang=en#/dev?lang=zh`, {
+        waitUntil: 'networkidle',
+      });
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      assert.match(await page.locator('h1').innerText(), /Developer Profile/);
+      await page.click('.lang-switch a:has-text("中文")');
+      assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
+      assert.match(page.url(), /\?lang=zh#/);
+      await page.click('nav a[href="#/compare"]');
+      await page.waitForURL(`${baseUrl}repo/astral-sh/uv/?lang=zh#/compare`);
+      assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
+
+      // ZH localized static path wins over stored EN preference and stays ZH through hash navigation.
+      await page.evaluate(() => localStorage.setItem('openrank:lang', 'en'));
+      await page.goto(`${baseUrl}repo/astral-sh/uv/`, { waitUntil: 'networkidle' });
+      assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
+      await page.click('nav a[href="#/compare"]');
+      await page.waitForURL(`${baseUrl}repo/astral-sh/uv/#/compare`);
+      assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
+      await page.click('.lang-switch a:has-text("EN")');
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      await page.reload({ waitUntil: 'networkidle' });
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      assert.match(page.url(), /#\/compare\?lang=en$/);
+
+      // Legacy root hash bookmark falls back to the stored language preference.
+      await page.evaluate(() => localStorage.setItem('openrank:lang', 'en'));
+      await page.goto(`${baseUrl}#/dev`, { waitUntil: 'networkidle' });
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      assert.match(await page.locator('h1').innerText(), /Developer Profile/);
+
+      assert.deepEqual(localErrors, [], `unexpected local errors: ${localErrors.join('\n')}`);
+      await context.close();
+      pass('localized static pages keep EN/ZH across legacy hash routes; explicit locale, switch, history and storage fallback');
+    }
+
     console.log(`[e2e-seo] OK ${results.length} suites passed against static /OpenRank/ hosting.`);
   } finally {
     await browser.close();

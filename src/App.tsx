@@ -1,9 +1,14 @@
 // Award annotation wording: OpenSODA 2025 (localized copy lives in i18nDict).
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CompareBar } from './components/CompareBar';
 import { useCompare, useFavorites, useNotes } from './hooks/useLocalUserData';
 import { loadIndex } from './lib/data';
-import { detectInitialLang, I18nProvider, useI18n } from './lib/i18n';
+import {
+  detectInitialLang,
+  detectRequestedLang,
+  I18nProvider,
+  useI18n,
+} from './lib/i18n';
 import type { Lang } from './lib/i18nDict';
 import { OPEN_SODA_AWARD_URL, OPEN_SODA_TEAM_URL, REPO_REQUEST_URL } from './lib/links';
 import {
@@ -38,6 +43,55 @@ function initialRoute(): Route {
   return resolveLocation(window.location).route;
 }
 
+function needsHashLangParam(): boolean {
+  const hash = window.location.hash || '';
+  if (!hash.startsWith('#/') || hash === '#/') return false;
+  const pathname = window.location.pathname;
+  const root = homePath('zh', siteBasePath());
+  if (pathname === root || pathname === root.slice(0, -1)) return false;
+  const parsed = parsePathRoute(pathname, siteBasePath());
+  return parsed.inBase && parsed.recognized;
+}
+
+function syncExplicitLangParam(next: Lang): void {
+  try {
+    const search = new URLSearchParams(window.location.search);
+    const hash = window.location.hash || '';
+    const queryIndex = hash.indexOf('?');
+    const addHashLang = needsHashLangParam();
+    let nextSearch = window.location.search;
+    let nextHash = hash;
+    let hasExplicitLang = false;
+    if (search.has('lang')) {
+      search.set('lang', next);
+      nextSearch = `?${search.toString()}`;
+      hasExplicitLang = true;
+    }
+    if (queryIndex >= 0) {
+      const hashQuery = new URLSearchParams(hash.slice(queryIndex + 1));
+      if (hashQuery.has('lang')) {
+        hashQuery.set('lang', next);
+        nextHash = `${hash.slice(0, queryIndex)}?${hashQuery.toString()}`;
+        hasExplicitLang = true;
+      } else if (!hasExplicitLang && addHashLang) {
+        hashQuery.set('lang', next);
+        nextHash = `${hash.slice(0, queryIndex)}?${hashQuery.toString()}`;
+      }
+    } else if (!hasExplicitLang && addHashLang) {
+      nextHash = `${hash}?lang=${next}`;
+    }
+    if (nextSearch !== window.location.search || nextHash !== hash) {
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${window.location.pathname}${nextSearch}${nextHash}`,
+      );
+    }
+  } catch {
+    // Ignore malformed URLs.
+  }
+}
+
 export function App({ initialState }: { initialState?: AppInitialState } = {}) {
   return (
     <I18nProvider initialLang={initialState?.lang}>
@@ -55,6 +109,7 @@ function AppShell({ initialState }: { initialState?: AppInitialState }) {
   const [loading, setLoading] = useState(() => initialState?.repos == null);
   const [error, setError] = useState<CatalogError | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const lastPathnameRef = useRef<string | null>(null);
 
   const { favorites, toggleFavorite } = useFavorites();
   const { notes, setNote } = useNotes();
@@ -87,12 +142,19 @@ function AppShell({ initialState }: { initialState?: AppInitialState }) {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    lastPathnameRef.current = window.location.pathname;
 
     function syncFromLocation() {
       const resolved = resolveLocation(window.location);
       setRoute(resolved.route);
-      const nextLang = detectInitialLang();
-      setLang(nextLang);
+      const requestedLang = detectRequestedLang();
+      const pathname = window.location.pathname;
+      if (requestedLang) {
+        setLang(requestedLang);
+      } else if (resolved.isPathRoute || lastPathnameRef.current !== pathname) {
+        setLang(detectInitialLang());
+      }
+      lastPathnameRef.current = pathname;
       window.scrollTo({ top: 0 });
     }
 
@@ -224,6 +286,8 @@ function AppShell({ initialState }: { initialState?: AppInitialState }) {
           window.history.pushState(null, '', targetPath);
           setRoute(parsePathRoute(targetPath).route);
         }
+      } else {
+        syncExplicitLangParam(next);
       }
     }
     setLang(next);
