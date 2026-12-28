@@ -492,6 +492,46 @@ test('buildInsights treats radar-segment repos as new entrants regardless of cre
   assert.equal(validateInsights(insights, repos).ok, true);
 });
 
+test('buildInsights includes low-confidence forecasts and downweights them in ranking', () => {
+  const makeForecast = (confidence, changePct) => ({
+    horizonMonths: 6,
+    method: 'damped-log-linear-trend',
+    sourcePeriod: '2024-10',
+    sourceValue: 100,
+    points: [{ month: '2025-04', openrank: 200 }],
+    direction: 'rising',
+    changePct,
+    confidence,
+    backtestMape: null,
+    backtestPoints: 0,
+    volatilityPct: 10,
+    bandPct: 20,
+  });
+  const specs = [
+    ['forecast/low', 'low', 100],
+    ['forecast/medium', 'medium', 50],
+    ['forecast/high', 'high', 40],
+  ];
+  const repos = specs.map(([full_name, confidence, changePct]) =>
+    makeRepo(full_name, {
+      createdAt: '2015-01-01T00:00:00Z',
+      metrics: makeMetrics({ slope: 0 }),
+      forecast: makeForecast(confidence, changePct),
+    }),
+  );
+  const { healthByKey } = computeCatalogHealth(repos);
+  for (const repo of repos) repo.health = healthByKey.get(repo.full_name);
+
+  const insights = buildInsights(repos, { generatedAt: '2026-12-24T00:00:00Z' });
+  assert.deepEqual(
+    insights.forecasts.map((pick) => pick.full_name),
+    ['forecast/low', 'forecast/medium', 'forecast/high'],
+  );
+  assert.match(insights.method, /低置信度项目仍可入选/);
+  assert.match(insights.method, /低 0\.6/);
+  assert.doesNotMatch(insights.method, /置信度非低/);
+});
+
 test('v1.1 calibration is monotonic, stretches scores cleanly and exports 21 reference quantiles per component', () => {
   assert.equal(HEALTH_MODEL_VERSION, '1.1');
   assert.equal(HEALTH_MODEL.version, '1.1');
