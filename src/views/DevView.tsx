@@ -138,6 +138,23 @@ interface LoadedProfile {
   source: LoadSource;
 }
 
+interface RateLimitFallback {
+  resetAt: number | null;
+  cachedAt: string;
+}
+
+function describeRateLimitFallback(warning: RateLimitFallback, lang: 'zh' | 'en'): string {
+  const reset = formatResetTime(warning.resetAt, Date.now(), lang);
+  const cachedAt = formatDateTime(warning.cachedAt);
+  if (lang === 'en') {
+    return `GitHub API rate limit reached (estimated reset: ${reset}). Fell back to the local cache from ${cachedAt}; data may be out of date. Add an optional Token in advanced options and click "Re-analyze", or retry later.`;
+  }
+  return (
+    `GitHub API 触发限流（预计重置时间：${reset}）。` +
+    `已回退到 ${cachedAt} 的本机缓存结果，数据可能不是最新；可在高级选项中填写可选 Token 后点击「重新分析」，或稍后重试。`
+  );
+}
+
 function describeError(
   error: GithubApiError,
   login: string,
@@ -244,7 +261,7 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
   const [profile, setProfile] = useState<LoadedProfile | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<GithubApiError | null>(null);
-  const [warning, setWarning] = useState<string | null>(null);
+  const [warning, setWarning] = useState<RateLimitFallback | null>(null);
   const [request, setRequest] = useState<{ nonce: number; force: boolean }>({ nonce: 0, force: false });
   const [initialToken] = useState(() => readGithubToken(window.sessionStorage));
   const tokenRef = useRef(initialToken);
@@ -258,12 +275,7 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
 
   useEffect(() => {
     if (!loginResult) {
-      setError(
-        new GithubApiError(
-          'invalid_user',
-          lang === 'en' ? 'Invalid GitHub username format.' : 'GitHub 用户名格式不正确。',
-        ),
-      );
+      setError(new GithubApiError('invalid_user', 'GitHub 用户名格式不正确。'));
       setProfile(null);
       setLoading(false);
       setWarning(null);
@@ -306,10 +318,7 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
         const ghError =
           err instanceof GithubApiError
             ? err
-            : new GithubApiError(
-                'network',
-                lang === 'en' ? 'Network request failed; please retry later.' : '网络请求失败，请稍后重试。',
-              );
+            : new GithubApiError('network', '网络请求失败，请稍后重试。');
         if (ghError.kind === 'aborted') return;
         if (ghError.kind === 'rate_limit' && cached) {
           setProfile({
@@ -317,12 +326,10 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
             cachedAt: cached.entry.cachedAt,
             source: 'stale-cache',
           });
-          setWarning(
-            lang === 'en'
-              ? `GitHub API rate limit reached (estimated reset: ${formatResetTime(ghError.rateLimit.resetAt, Date.now(), lang)}). Fell back to the local cache from ${formatDateTime(cached.entry.cachedAt)}; data may be out of date. Add an optional Token in advanced options and click "Re-analyze", or retry later.`
-              : `GitHub API 触发限流（预计重置时间：${formatResetTime(ghError.rateLimit.resetAt, Date.now(), lang)}）。` +
-                  `已回退到 ${formatDateTime(cached.entry.cachedAt)} 的本机缓存结果，数据可能不是最新；可在高级选项中填写可选 Token 后点击「重新分析」，或稍后重试。`,
-          );
+          setWarning({
+            resetAt: ghError.rateLimit.resetAt,
+            cachedAt: cached.entry.cachedAt,
+          });
           setError(null);
           setLoading(false);
           return;
@@ -335,7 +342,7 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
       cancelled = true;
       controller.abort();
     };
-  }, [loginResult, login, request, lang]);
+  }, [loginResult, request]);
 
   const analysis = useMemo(() => {
     if (!profile) return null;
@@ -416,6 +423,7 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
   }
 
   const errorInfo = error ? describeError(error, login, lang) : null;
+  const warningInfo = warning ? describeRateLimitFallback(warning, lang) : null;
 
   return (
     <div className="dev-view dev-profile-view">
@@ -500,9 +508,9 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
         </div>
       ) : null}
 
-      {warning ? (
+      {warningInfo ? (
         <div className="dev-banner dev-banner-warn" role="status">
-          <p>{warning}</p>
+          <p>{warningInfo}</p>
           <div className="state-actions">
             <button type="button" className="btn" onClick={() => retry(true)}>
               {t('common.retry')}

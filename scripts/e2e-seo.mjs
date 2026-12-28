@@ -440,7 +440,9 @@ async function run() {
     // ---------------------------------------------------------------------
     {
       const { context, page } = await newPage();
+      let githubApiRequests = 0;
       await context.route('https://api.github.com/users/demo', async (route) => {
+        githubApiRequests += 1;
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
@@ -462,6 +464,7 @@ async function run() {
         });
       });
       await context.route('https://api.github.com/users/demo/repos?*', async (route) => {
+        githubApiRequests += 1;
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
@@ -493,6 +496,7 @@ async function run() {
       });
       await page.goto(`${baseUrl}#/dev/demo`, { waitUntil: 'networkidle' });
       await page.waitForSelector('.dev-profile-card');
+      assert.equal(githubApiRequests, 2);
       assert.match(await page.locator('h1').innerText(), /@demo/);
       assert.match(await page.locator('main').innerText(), /Demo User/);
       const matchLinks = await page.locator('.dev-match-card a.dev-match-name').evaluateAll((els) =>
@@ -501,16 +505,31 @@ async function run() {
       assert.ok(matchLinks.length > 0 && matchLinks.every((href) => href?.startsWith('/OpenRank/repo/') || href?.startsWith('/OpenRank/en/repo/')));
       const robots = await page.locator('meta[name="robots"]').getAttribute('content');
       assert.equal(robots, 'noindex, follow');
-      // Dynamic developer view language switch keeps its hash deep link.
+
+      // Re-analyze leaves force=true on the request state; switching language afterwards must not refetch.
+      await page.locator('.dev-head-actions button.btn-primary').click();
+      const deadline = Date.now() + 5000;
+      while (githubApiRequests < 4 && Date.now() < deadline) {
+        await page.waitForTimeout(25);
+      }
+      assert.equal(githubApiRequests, 4);
+      await page.waitForSelector('.dev-profile-card');
+      await page.waitForFunction(() => !document.querySelector('.dev-loading'));
+
+      // Dynamic developer view language switch keeps its hash deep link and loaded data.
       const devUrlBefore = page.url();
       await page.click('.lang-switch a:has-text("EN")');
       assert.equal(await page.locator('html').getAttribute('lang'), 'en');
       assert.equal(page.url(), devUrlBefore);
       assert.match(await page.locator('h1').innerText(), /@demo/);
+      await page.waitForTimeout(300);
+      assert.equal(githubApiRequests, 4);
       await page.click('.lang-switch a:has-text("中文")');
       assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
+      await page.waitForTimeout(300);
+      assert.equal(githubApiRequests, 4);
       await context.close();
-      pass('developer page regression (mocked GitHub API): renders profile, repo links use static paths, page noindex');
+      pass('developer page regression (mocked GitHub API): renders profile, repo links use static paths, page noindex, language switch reuses data');
     }
 
     console.log(`[e2e-seo] OK ${results.length} suites passed against static /OpenRank/ hosting.`);
