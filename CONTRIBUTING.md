@@ -18,7 +18,9 @@ npm run dev
 | `npm run typecheck` | TypeScript 类型检查（`src` + `tests`） |
 | `npm run lint` | ESLint 代码检查 |
 | `npm test` | 前端纯逻辑（`tsx --test`）+ 脚本/模型/数据校验（`node --test`） |
-| `npm run build` | 构建静态站点到 `dist/` |
+| `npm run build` | 构建静态站点到 `dist/`（Vite 构建 + 静态预渲染 + SEO 回归检查） |
+| `npm run seo:verify` | 对 `dist/` 重跑 SEO 回归检查（页面元数据、链接、sitemap、无 JS 可达） |
+| `npm run test:e2e` | Playwright 浏览器回归（需 Chromium；可用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`） |
 | `npm run preview` | 本地预览 `dist/`（默认 4173） |
 | `npm run sync` | 真实网络同步 GitHub 元数据/实时信号 + OpenDigger 多指标 + 预测，生成 `public/data/index.json` + `public/data/repos/*.json` 分片、`meta.json`、`insights.json` |
 | `npm run summarize -- --limit 10` | 可选：调用 OpenAI 兼容接口生成/升级点评；无密钥时回退规则文案 |

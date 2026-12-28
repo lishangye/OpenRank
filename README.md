@@ -20,7 +20,8 @@
 - **实时 GitHub 信号**：每日同步最近推送、最新 Release、归档/禁用、未关闭 Issue、License、Topics 等，附实时风险标记，与 OpenDigger 月度指标分开展示且不参与健康分。
 - **6 个月趋势预测**：基于最近 ≤12 个月 OpenRank 的阻尼对数线性趋势外推，附方向、回测 MAPE、置信度与不确定性区间；锚定最新采样月而非今天，数据不足时不虚构。
 - **行动建议**：规则生成中英双语 Evidence → Prescription → Track 建议与「适合谁」提示，附证据、步骤和链接，可勾选追踪并随 Markdown 导出。
-- **中英 UI 切换**：顶部导航 `中文 / EN` 一键切换，语言保存于本机 `localStorage`（`openrank:lang`），也支持 `?lang=en` / `?lang=zh` URL 参数；导航、搜索筛选、雷达卡片、护栏提示与 Forecast 滞后提示同步切换。
+- **独立中英文静态页与 SEO**：构建时为 GitHub Pages `/OpenRank/` 生成可直接打开/刷新/分享的独立页面——`/OpenRank/`、`/OpenRank/en/`、`/OpenRank/repo/<owner>/<repo>/`、`/OpenRank/en/repo/...` 与 `/OpenRank/rankings/`（语言、技术栈/主题排行榜）。首包 HTML 含独立 H1、摘要、真实指标、数据日期、来源、相关项目与可爬内链，无 JS 可遍历全部项目；每页含本地化 title/description、HTTPS canonical、双向 hreflang + x-default、OG/Twitter 与 SoftwareSourceCode / BreadcrumbList / ItemList JSON-LD；旧 `#/repo`、`#/dev`、`#/compare` 链接继续兼容。详见 [SEO、静态生成与收录](docs/seo.md)。
+- **中英 UI 切换**：顶部导航 `中文 / EN` 一键切换；路径页同步切换中英文 URL，语言路径优先于 `localStorage`（`openrank:lang`），也支持旧 `?lang=en` / `?lang=zh` 参数；导航、搜索筛选、雷达卡片、护栏提示与 Forecast 滞后提示同步切换。
 - **README 健康徽章**：目录内仓库详情页提供 shields.io 健康徽章预览与可复制的 Markdown 片段（`public/badges/<slug>.json`）。
 - **本地数据导入导出**：首页关注区支持将收藏、笔记、对比篮与行动进度导出为 JSON，并按合并或覆盖模式导入，带严格格式校验。
 - **开发者侧写** `#/dev`：输入 GitHub 用户名生成六维公开画像、角色/任务侧写与目录项目匹配，支持 `#/dev/<username>` 分享和 Markdown 导出，全程在浏览器内完成。
@@ -31,7 +32,9 @@
 ```bash
 npm ci
 npm run dev     # http://localhost:5173
-npm run build   # 输出静态站点到 dist/
+npm run build   # 输出静态站点到 dist/（含静态预渲染与 SEO 回归检查）
+npm run seo:verify  # 单独重跑 SEO 回归检查
+npm run test:e2e    # Playwright 浏览器回归（需 Chromium）
 ```
 
 要求 Node.js 22+（无需 MySQL / Redis）。`npm run typecheck`、`npm run lint`、`npm test`、`npm run preview` 用于检查和本地预览；`npm run sync` 抓取 GitHub 元数据/实时信号与 OpenDigger 指标并生成 `public/data/`，`npm run summarize -- --limit 10` 可选生成 LLM 点评（无密钥时回退规则文案）。站点为 100% 静态 React 19 + Vite + TypeScript，hash 路由，无后端、数据库或登录。
@@ -40,7 +43,7 @@ npm run build   # 输出静态站点到 dist/
 
 - [功能与路由详情](docs/features.md) · [透明健康模型、风险信号与行动建议](docs/health-model.md)
 - [实时 GitHub 信号与 6 个月趋势预测](docs/forecast-and-live.md) · [开发者侧写与项目匹配](docs/developer-profile.md)
-- [数据来源、同步与限制](docs/data-pipeline.md) · [本地开发、脚本与部署](docs/deployment.md) · [背景、赛事与旧版说明](docs/background-award.md)
+- [数据来源、同步与限制](docs/data-pipeline.md) · [本地开发、脚本与部署](docs/deployment.md) · [SEO、静态生成与收录](docs/seo.md) · [背景、赛事与旧版说明](docs/background-award.md)
 
 ## 数据来源与限制
 

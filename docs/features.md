@@ -2,13 +2,19 @@
 
 [返回 README](../README.md)
 
-整个站点 **100% 静态**：React 19 + Vite + TypeScript，hash 路由，无后端、无数据库、无登录；数据由 Node 22 脚本在构建/CI 阶段离线生成到 `public/data/`，可直接部署 GitHub Pages 或任意静态托管。
+整个站点 **100% 静态**：React 19 + Vite + TypeScript，构建时为 GitHub Pages `/OpenRank/` 子路径生成独立中英文静态页面（路径路由 `/repo/<owner>/<repo>/`、`/rankings/`、`/en/...`），并继续兼容旧 hash 路由，无后端、无数据库、无登录；数据由 Node 22 脚本在构建/CI 阶段离线生成到 `public/data/`，可直接部署 GitHub Pages 或任意静态托管。SEO、sitemap、验证与回滚细节见 [SEO 与静态生成](seo.md)。
 
 ## 当前功能与路由
 
+- **可索引路径路由（静态生成）**
+  - 首页 `/OpenRank/`（中文）与 `/OpenRank/en/`（英文）；项目体检报告 `/OpenRank/repo/<owner>/<repo>/` 与 `/OpenRank/en/repo/...`；排行榜 `/OpenRank/rankings/`、`/rankings/languages/`、`/rankings/topics/` 及对应 `/en/` 路径。首包 HTML 由构建期生成，含独立 H1、摘要、真实指标、数据日期、来源、相关项目与可爬 `<a href>` 内链；无需 JS 即可阅读和遍历全部项目。
+  - **语言与技术栈/主题排行榜**：基于目录真实语言、Topics、健康分与 Stars 统计，页面说明排名方法、样本和更新时间，只生成有数据的榜单；不生成空榜。
+  - 规范项目路径统一小写；原始大小写提供 `noindex` 跳转别名；`404.html` 为 `noindex` 兜底，不依赖服务器 rewrite。
+- **旧 hash 路由兼容**
+  - `#/repo/<owner>/<name>`、`#/dev`、`#/dev/<username>`、`#/compare?repos=...` 及既有分享链接继续可用；开发者用户名、临时体检、对比参数与个人状态页面不索引（客户端 `noindex`）。
 - **全站中英 UI 切换**
-  - 顶部导航提供 `中文 / EN` 切换按钮，语言持久化于 `localStorage`（`openrank:lang`）；启动时支持 URL query / hash 中的 `?lang=en` 或 `?lang=zh`（优先级高于本地存储）；同步更新 `document.documentElement.lang` 与 `document.title`；详情页行动建议语言默认跟随全局语言。
-- **首页 `#/`**
+  - 顶部导航提供 `中文 / EN` 切换按钮；在可索引路径页同步切换中英文 URL，语言路径优先于 `localStorage`（`openrank:lang`），并支持浏览器前进/后退；旧 hash 路由仍支持 `?lang=en` / `?lang=zh` 与本地存储；同步更新 `<html lang>`、`title`、canonical、hreflang 与 JSON-LD；详情页行动建议语言默认跟随全局语言。
+- **首页 `/`（旧 `#/`）**
   - 标题「OpenRank · 开源项目体检与选型雷达」、大搜索框、数据更新时间/实时抓取时间与覆盖率；
   - 「本周异动雷达」：`上升最快` / `值得关注的新项目` / `风险预警` / `预测上升` 四组卡片（来自 `insights.json`，每条附数据化理由）；
   - 关注项目变化提示：自上次访问以来收藏项目健康分/结论/OpenRank 变化（保存于本机 localStorage）；
@@ -31,11 +37,11 @@
   - 同类项目推荐（同领域优先，其次同语言），可一键加入对比；
   - 关注按钮、个人笔记、复制 Markdown 报告、下载 `.md` 报告（含实时信号、预测、行动建议与勾选状态）、GitHub / OpenDigger 外链；
   - 每个维度的指标构成、权重与数据口径说明。
-- **项目对比 `#/compare?repos=a/b,c/d[,e/f]`**
+- **项目对比 `#/compare?repos=a/b,c/d[,e/f]`（不索引）**
   - 支持 2–3 个仓库；仅按需加载这 2–3 个仓库的详情分片，未收录仓库走浏览器实时体检兜底；缺失/非法仓库会提示并忽略，超过 3 个会截断提示；
   - 侧边并排对比五维、综合健康分、OpenRank、Stars、Activity、参与者、Issue 7 天响应率、新增贡献者、数据覆盖、置信度、风险/预警数、OpenRank 6 个月预测与实时信号；
   - 每行最优高亮；自动生成「怎么选」结论；可复制分享链接、移除项目。
-- **开发者侧写 `#/dev` 与 `#/dev/<username>`**
+- **开发者侧写 `#/dev` 与 `#/dev/<username>`（不索引）**
   - 首页 hero 按钮、导航「开发者侧写」、首页推荐卡片与页脚均有入口；`#/dev` 立即渲染、不等待 `index.json` 加载完成，目录索引在后台加载后再填充项目匹配；提供输入框与示例账号（antfu / torvalds / sindresorhus），`#/dev/<username>` 为可分享 hash 链接；
   - 浏览器直接调用 GitHub 公开 REST API（`GET /users/{login}` + 最多 2 页 `GET /users/{login}/repos?per_page=100&sort=pushed`，单次查询 ≤3 次请求），带加载骨架、404/403/429 限流/网络错误提示、重试、重置时间、6 小时 localStorage 缓存与限流时旧缓存回退；
   - 展示六维雷达/条形图（社区影响力、项目产出、维护活跃、技术广度、工程规范、协作开放度，悬停与折叠面板可看公式）、语言/领域/Topics 分布、Top 6 代表仓库；
