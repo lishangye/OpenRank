@@ -43,26 +43,49 @@ function initialRoute(): Route {
   return resolveLocation(window.location).route;
 }
 
+function needsHashLangParam(): boolean {
+  const hash = window.location.hash || '';
+  if (!hash.startsWith('#/') || hash === '#/') return false;
+  const pathname = window.location.pathname;
+  const root = homePath('zh', siteBasePath());
+  if (pathname === root || pathname === root.slice(0, -1)) return false;
+  const parsed = parsePathRoute(pathname, siteBasePath());
+  return parsed.inBase && parsed.recognized;
+}
+
 function syncExplicitLangParam(next: Lang): void {
   try {
     const search = new URLSearchParams(window.location.search);
     const hash = window.location.hash || '';
     const queryIndex = hash.indexOf('?');
+    const addHashLang = needsHashLangParam();
     let nextSearch = window.location.search;
     let nextHash = hash;
+    let hasExplicitLang = false;
     if (search.has('lang')) {
       search.set('lang', next);
       nextSearch = `?${search.toString()}`;
+      hasExplicitLang = true;
     }
     if (queryIndex >= 0) {
       const hashQuery = new URLSearchParams(hash.slice(queryIndex + 1));
       if (hashQuery.has('lang')) {
         hashQuery.set('lang', next);
         nextHash = `${hash.slice(0, queryIndex)}?${hashQuery.toString()}`;
+        hasExplicitLang = true;
+      } else if (!hasExplicitLang && addHashLang) {
+        hashQuery.set('lang', next);
+        nextHash = `${hash.slice(0, queryIndex)}?${hashQuery.toString()}`;
       }
+    } else if (!hasExplicitLang && addHashLang) {
+      nextHash = `${hash}?lang=${next}`;
     }
     if (nextSearch !== window.location.search || nextHash !== hash) {
-      window.history.replaceState(null, '', `${window.location.pathname}${nextSearch}${nextHash}`);
+      window.history.replaceState(
+        window.history.state,
+        '',
+        `${window.location.pathname}${nextSearch}${nextHash}`,
+      );
     }
   } catch {
     // Ignore malformed URLs.
