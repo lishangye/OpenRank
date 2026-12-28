@@ -116,7 +116,7 @@ OpenDigger 公共月度数据可能滞后于当前时间。v1.1 在 `scripts/lib
 - **上升最快**：近 3 月 OpenRank 均值上升且 OpenRank ≥ 1；用平滑动量 `(recent - prior) / (|prior| + 5)` 排序，避免极小基数放大；理由含 OpenRank 均值/环比、Stars 增速、Activity 变化与健康分；
 - **值得关注的新项目**：2021 年及之后创建或来自新仓库雷达、健康分 ≥ 50 且无 risk 级风险信号的项目，按健康分排序；
 - **风险预警**：存在 risk/warn 信号或 OpenRank 近 3 月 ≤ -10% / Activity ≤ -25% 的项目，优先展示有真实风险信号者，理由附 evidence；
-- **预测上升**：`forecast.direction === 'rising'`、预期变化 ≥ +5%、健康分可用且无 risk 级风险信号的项目，按预期变化 × 置信度权重排序，理由附预测窗口、置信度与回测 MAPE。
+- **预测上升**：`forecast.direction === 'rising'`、预期变化 ≥ +5%、健康分可用且无 risk 级风险信号的项目，按预期变化 × 置信度权重（高 1.2 / 中 1 / 低 0.6）排序；低置信度项目仍可入选，不会被排除，理由附预测窗口、置信度与回测 MAPE。
 
 ### 7. 行动建议与本地追踪（Action plan）
 
