@@ -766,6 +766,56 @@ test('compare view separates overflow names from genuinely missing repositories'
   ]);
   assert.deepEqual(splitDuplicates.wanted, ['alpha/agent-kit', 'beta/python-cli', 'gamma/legacy-editor']);
   assert.deepEqual(splitDuplicates.overflow, []);
+
+  const aliasCatalog = [
+    { full_name: 'alpha/agent-kit', aliases: ['old/agent-kit'] },
+    { full_name: 'beta/python-cli' },
+    { full_name: 'gamma/legacy-editor' },
+    { full_name: 'delta/legacy-service' },
+  ];
+  for (const names of [
+    ['old/agent-kit', 'alpha/agent-kit', 'beta/python-cli', 'gamma/legacy-editor'],
+    ['alpha/agent-kit', 'old/agent-kit', 'beta/python-cli', 'gamma/legacy-editor'],
+  ]) {
+    const splitAlias = splitCompareNames(names, aliasCatalog);
+    assert.deepEqual(splitAlias.wanted, [names[0], 'beta/python-cli', 'gamma/legacy-editor']);
+    assert.deepEqual(splitAlias.overflow, []);
+    const aliasRepo = makeRepo({ full_name: 'alpha/agent-kit', aliases: ['old/agent-kit'] });
+    const resolvedAlias = resolveCompareRepos(
+      [aliasRepo, makeRepo({ full_name: 'beta/python-cli' }), makeRepo({ full_name: 'gamma/legacy-editor' })],
+      splitAlias.wanted,
+    );
+    assert.deepEqual(
+      resolvedAlias.found.map((item) => item.full_name),
+      ['alpha/agent-kit', 'beta/python-cli', 'gamma/legacy-editor'],
+    );
+    assert.deepEqual(resolvedAlias.missing, []);
+    assert.deepEqual(
+      resolveCompareOverflow(splitAlias.overflow, resolvedAlias.found, aliasCatalog),
+      [],
+    );
+  }
+
+  for (const names of [
+    ['alpha/agent-kit', 'old/agent-kit', 'beta/python-cli', 'gamma/legacy-editor', 'delta/legacy-service'],
+    ['old/agent-kit', 'alpha/agent-kit', 'beta/python-cli', 'gamma/legacy-editor', 'delta/legacy-service'],
+  ]) {
+    const splitAliasFive = splitCompareNames(names, aliasCatalog);
+    assert.deepEqual(splitAliasFive.wanted, [names[0], 'beta/python-cli', 'gamma/legacy-editor']);
+    assert.deepEqual(splitAliasFive.overflow, ['delta/legacy-service']);
+    const aliasRepo = makeRepo({ full_name: 'alpha/agent-kit', aliases: ['old/agent-kit'] });
+    const resolvedAliasFive = resolveCompareRepos(
+      [aliasRepo, makeRepo({ full_name: 'beta/python-cli' }), makeRepo({ full_name: 'gamma/legacy-editor' })],
+      splitAliasFive.wanted,
+    );
+    assert.equal(resolvedAliasFive.found.length, 3);
+    assert.deepEqual(resolvedAliasFive.missing, []);
+    assert.deepEqual(
+      resolveCompareOverflow(splitAliasFive.overflow, resolvedAliasFive.found, aliasCatalog),
+      ['delta/legacy-service'],
+    );
+  }
+
   const reactAlias = makeRepo({ full_name: 'react/react', aliases: ['facebook/react'] });
   assert.deepEqual(resolveCompareOverflow(['facebook/react'], [reactAlias]), []);
   assert.deepEqual(

@@ -82,7 +82,7 @@ export function CompareView({
   const [loadedRepos, setLoadedRepos] = useState<Repo[]>([]);
   const [loadingShards, setLoadingShards] = useState(false);
   const [loadErrors, setLoadErrors] = useState<string[]>([]);
-  const { wanted, overflow } = useMemo(() => splitCompareNames(names), [names]);
+  const { wanted, overflow } = useMemo(() => splitCompareNames(names, catalog), [names, catalog]);
   const { lang, t } = useI18n();
 
   useEffect(() => {

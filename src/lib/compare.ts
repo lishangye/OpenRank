@@ -45,15 +45,25 @@ export interface SplitCompareNames {
 }
 
 /** Split unique, shape-valid names into the first `max` to load and the rest beyond the limit. */
-export function splitCompareNames(names: string[], max = MAX_COMPARE): SplitCompareNames {
+export function splitCompareNames(
+  names: string[],
+  catalog: ReadonlyArray<CompareCatalogRef> = [],
+  max = MAX_COMPARE,
+): SplitCompareNames {
+  const byKey = new Map<string, CompareCatalogRef>();
+  for (const entry of catalog) {
+    for (const name of repoAliasGroup(entry)) byKey.set(name.toLowerCase(), entry);
+  }
   const wanted: string[] = [];
   const overflow: string[] = [];
   const seen = new Set<string>();
   for (const raw of names) {
     const name = typeof raw === 'string' ? raw.trim() : '';
     const key = name.toLowerCase();
-    if (!key || !key.includes('/') || seen.has(key)) continue;
-    seen.add(key);
+    if (!key || !key.includes('/')) continue;
+    const identity = byKey.get(key)?.full_name.toLowerCase() ?? key;
+    if (seen.has(identity)) continue;
+    seen.add(identity);
     if (wanted.length < max) wanted.push(name);
     else overflow.push(name);
   }
