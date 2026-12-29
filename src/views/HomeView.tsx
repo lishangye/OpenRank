@@ -595,11 +595,11 @@ export function HomeView({
               <label className="btn-link user-data-import">
                 {t('userData.import')}
                 <input
+                  className="sr-only"
                   type="file"
                   accept="application/json,.json"
                   aria-label={t('userData.import')}
                   onChange={handleImportUserData}
-                  hidden
                 />
               </label>
             </div>
