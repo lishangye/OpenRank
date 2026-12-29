@@ -55,6 +55,11 @@ import {
   addMonths,
   forecastOpenrank as forecastOpenrankShared,
 } from '../../scripts/lib/forecast.mjs';
+import { OPENDIGGER_SOURCE, GITHUB_LIVE_SOURCE } from '../../scripts/lib/source.mjs';
+import {
+  getMetricsFreshness,
+  capConfidenceForFreshness,
+} from '../../scripts/lib/freshness.mjs';
 import {
   computeLiveActivity,
   normalizeLiveMetadata,
@@ -62,7 +67,7 @@ import {
 
 export const LIVE_REPO_CACHE_PREFIX = 'openrank:live-repo-cache:';
 export const LIVE_REPO_CACHE_TTL_MS = DEV_CACHE_TTL_MS;
-export const OPENDIGGER_BASE = 'https://oss.x-lab.info/open_digger/github';
+export const OPENDIGGER_BASE = OPENDIGGER_SOURCE.baseUrl;
 export const OPENDIGGER_TIMEOUT_MS = 6500;
 export const LIVE_REPO_SEGMENTS: Segment[] = ['radar'];
 
@@ -227,6 +232,7 @@ export { applyLiveGuardrail, calibrateRawScore, computeLiveActivity, scoreFromQu
 export interface ClientHealthOptions {
   meta?: DatasetMeta | null;
   latestCatalogPeriod?: string | null;
+  asOf?: string | null;
 }
 
 /** Compute Health Model v1.1 client-side using meta.json reference quantiles/anchors/guardrails. */
@@ -271,7 +277,9 @@ export function computeClientHealth(
   }
   dataCoverage = roundTo(dataCoverage, 2) ?? 0;
   const rawScore = dataCoverage >= minCoverage ? roundTo(weightedSum / dataCoverage, 1) : null;
-  const confidence = confidenceFor(dataCoverage, features.seriesMonths);
+  const freshness = options.asOf ? getMetricsFreshness(features.latestPeriod, options.asOf) : null;
+  const rawConfidence = confidenceFor(dataCoverage, features.seriesMonths);
+  const confidence = freshness ? capConfidenceForFreshness(rawConfidence, freshness) : rawConfidence;
   const historicalScore =
     rawScore !== null
       ? calibrateRawScore(rawScore, meta?.healthModel?.calibration?.anchors)
@@ -291,8 +299,24 @@ export function computeClientHealth(
     draft,
     { latestPeriod: options.latestCatalogPeriod ?? meta?.latestPeriod ?? null },
   );
+  if (freshness && freshness.available && (freshness.stale || freshness.expired)) {
+    const expired = Boolean(freshness.expired);
+    const id = expired ? 'sample-expired' : 'sample-stale';
+    if (!flags.some((flag) => flag.id === id)) {
+      flags.push({
+        id,
+        severity: 'warn',
+        label_zh: expired ? 'OpenDigger 月度样本已过期' : 'OpenDigger 月度样本滞后',
+        label_en: expired ? 'Expired OpenDigger monthly sample' : 'Stale OpenDigger monthly sample',
+        evidence: `OpenDigger 最新指标周期为 ${freshness.latestPeriod}，距评估月份 ${freshness.asOfPeriod} 约 ${freshness.lagMonths} 个月，不应当作当前高置信数据。`,
+        evidence_en: `Latest OpenDigger metric period is ${freshness.latestPeriod}, about ${freshness.lagMonths} months behind ${freshness.asOfPeriod}; it must not be called current high-confidence data.`,
+      });
+    }
+  }
   if (guardrailFlag) {
     flags.push(guardrailFlag);
+  }
+  if (guardrailFlag || (freshness && (freshness.stale || freshness.expired))) {
     const order: Record<RiskSeverity, number> = { risk: 0, warn: 1, info: 2 };
     flags.sort((a, b) => order[a.severity] - order[b.severity] || a.id.localeCompare(b.id));
   }
@@ -321,9 +345,13 @@ export { addMonths };
 
 export function forecastOpenrank(
   metrics: RepoMetric[] | null | undefined,
-  horizonMonths = 6,
+  horizonOrOptions: number | Record<string, unknown> = 6,
 ): { forecast: Repo['forecast']; reason: string | null } {
-  return forecastOpenrankShared(metrics, { horizonMonths });
+  const options =
+    typeof horizonOrOptions === 'object' && horizonOrOptions !== null
+      ? horizonOrOptions
+      : { horizonMonths: horizonOrOptions };
+  return forecastOpenrankShared(metrics, options);
 }
 
 // ---------------------------------------------------------------------------
@@ -391,12 +419,23 @@ async function fetchWithTimeout(
   }
 }
 
+export interface OpenDiggerFieldStatus {
+  source: string;
+  sourceVersion: string;
+  status: 'measured' | 'missing';
+  latestPeriod: string | null;
+  missing: boolean;
+  fetchedAt: string;
+}
+
 export interface OpenDiggerResult {
   metrics: RepoMetric[];
   status: 'ok' | 'partial' | 'unavailable';
   succeeded: number;
   notFound: number;
   failed: number;
+  sourceId: string;
+  fieldStatus: Record<string, OpenDiggerFieldStatus>;
   message: string;
   messageEn: string;
   messageZh: string;
@@ -410,39 +449,57 @@ export async function fetchOpenDiggerMetrics(
     signal?: AbortSignal;
     timeoutMs?: number;
     lang?: Lang;
+    now?: () => number;
   } = {},
 ): Promise<OpenDiggerResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const timeoutMs = options.timeoutMs ?? OPENDIGGER_TIMEOUT_MS;
   throwIfAborted(options.signal);
   const fields = Object.keys(OPENDIGGER_ENDPOINTS);
+  const fetchedAt = new Date((options.now ?? Date.now)()).toISOString();
   let succeeded = 0;
   let notFound = 0;
   let failed = 0;
   const results = await Promise.all(
     fields.map(async (field) => {
       const endpoint = OPENDIGGER_ENDPOINTS[field];
+      // Preserve the canonical GitHub owner/repo casing: the official root is case-sensitive.
       const url = `${OPENDIGGER_BASE}/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${endpoint}.json`;
       try {
         const response = await fetchWithTimeout(fetchImpl, url, timeoutMs, options.signal);
         const raw: unknown = await response.json();
         const map = extractMetricMap(field, raw);
-        if (Object.keys(map).length > 0) succeeded += 1;
+        const hasValues = Object.keys(map).length > 0;
+        if (hasValues) succeeded += 1;
         else notFound += 1;
-        return [field, map] as const;
+        return [field, map, hasValues ? 'measured' : 'missing', null] as const;
       } catch (error) {
         if (options.signal?.aborted) throw createAbortError(options.signal);
         if (isAbortError(error)) throw error;
         const status = (error as { status?: number })?.status;
         if (status === 404) notFound += 1;
         else failed += 1;
-        return [field, {}] as const;
+        return [field, {}, 'missing', status === 404 ? 'HTTP 404' : 'request failed'] as const;
       }
     }),
   );
   throwIfAborted(options.signal);
   const maps: Record<string, Record<string, number>> = {};
-  for (const [field, map] of results) maps[field] = map;
+  const fieldStatus: Record<string, OpenDiggerFieldStatus> = {};
+  for (const [field, map, fieldState] of results) {
+    maps[field] = map;
+    const periods = Object.keys(map)
+      .filter((key) => /^\d{4}-\d{2}$/.test(key))
+      .sort();
+    fieldStatus[field] = {
+      source: OPENDIGGER_SOURCE.id,
+      sourceVersion: OPENDIGGER_SOURCE.version,
+      status: fieldState,
+      latestPeriod: periods.length ? periods[periods.length - 1] : null,
+      missing: fieldState === 'missing',
+      fetchedAt,
+    };
+  }
   const metrics = buildMultiMetricSeries(maps, 12);
   const anyData = metrics.some((row) => METRIC_FIELDS.some((field) => row[field] !== null));
   const status: OpenDiggerResult['status'] = !anyData
@@ -461,7 +518,18 @@ export async function fetchOpenDiggerMetrics(
       ? `OpenDigger partial metrics available (${succeeded}/10 succeeded, 404=${notFound}, errors=${failed}); degraded calculation uses the available metrics.`
       : 'OpenDigger 10 historical metrics loaded.';
   const message = options.lang === 'en' ? messageEn : messageZh;
-  return { metrics, status, succeeded, notFound, failed, message, messageEn, messageZh };
+  return {
+    metrics,
+    status,
+    succeeded,
+    notFound,
+    failed,
+    sourceId: OPENDIGGER_SOURCE.id,
+    fieldStatus,
+    message,
+    messageEn,
+    messageZh,
+  };
 }
 
 export interface LiveRepoResult {
@@ -477,6 +545,7 @@ export interface LiveRepoResult {
 
 interface LiveRepoCacheEntry {
   version: 1;
+  sourceId: string;
   cachedAt: string;
   result: LiveRepoResult;
 }
@@ -582,6 +651,7 @@ export function readLiveRepoCache(
     const cachedResult = parsed.result;
     if (
       parsed.version !== 1 ||
+      parsed.sourceId !== OPENDIGGER_SOURCE.id ||
       typeof parsed.cachedAt !== 'string' ||
       !isLiveRepoResult(cachedResult)
     ) {
@@ -615,6 +685,7 @@ export function writeLiveRepoCache(
   try {
     const entry: LiveRepoCacheEntry = {
       version: 1,
+      sourceId: OPENDIGGER_SOURCE.id,
       cachedAt: new Date(now).toISOString(),
       result: { ...result, cached: false },
     };
@@ -748,27 +819,17 @@ export async function runLiveRepoCheck(
   const [canonicalOwner, canonicalRepo] = canonicalFullName.split('/');
   const canonicalDiffers =
     canonicalFullName.toLowerCase() !== lookupName.toLowerCase();
-  let openDigger = await fetchOpenDiggerMetrics(canonicalOwner || owner, canonicalRepo || repo, {
+  // Always query the current canonical GitHub name with its original casing on the
+  // official OpenDigger root; never fall back to an old-name path that may hold
+  // stale/unknown-period data.
+  const openDigger = await fetchOpenDiggerMetrics(canonicalOwner || owner, canonicalRepo || repo, {
     fetchImpl: options.fetchImpl,
     signal: options.signal,
     timeoutMs: options.opendiggerTimeoutMs,
     lang,
+    now,
   });
   throwIfAborted(options.signal);
-  // Renamed/transferred repos: canonical GitHub full_name may not be indexed by OpenDigger
-  // while the original owner/repo path still is (e.g. antfu/ni -> made-in-common/ni).
-  if (canonicalDiffers && openDigger.status === 'unavailable') {
-    const fallback = await fetchOpenDiggerMetrics(owner, repo, {
-      fetchImpl: options.fetchImpl,
-      signal: options.signal,
-      timeoutMs: options.opendiggerTimeoutMs,
-      lang,
-    });
-    throwIfAborted(options.signal);
-    if (fallback.status !== 'unavailable' || fallback.succeeded > 0) {
-      openDigger = fallback;
-    }
-  }
 
   const metrics = openDigger.metrics;
   const latestOpenrank = [...metrics]
@@ -780,7 +841,11 @@ export async function runLiveRepoCheck(
     [...metrics].reverse().find((row) => METRIC_FIELDS.some((field) => row[field] !== null))
       ?.period ??
     null;
-  const forecastResult = forecastOpenrank(metrics);
+  const forecastResult = forecastOpenrank(metrics, {
+    now: fetchedAt,
+    sourceId: OPENDIGGER_SOURCE.id,
+    expectedSourceId: OPENDIGGER_SOURCE.id,
+  });
   const domain: Domain = classifyDevRepo({
     full_name: canonicalFullName,
     description: normalized.description,
@@ -842,6 +907,7 @@ export async function runLiveRepoCheck(
     health = computeClientHealth(metrics, live, normalized.stars, {
       meta: options.meta ?? null,
       latestCatalogPeriod: options.meta?.latestPeriod ?? null,
+      asOf: fetchedAt,
     });
   }
 
@@ -859,10 +925,44 @@ export async function runLiveRepoCheck(
     segments,
     domain,
     source: 'github',
+    ...(canonicalDiffers ? { aliases: [lookupName] } : {}),
     createdAt: normalized.createdAt ?? live.createdAt,
     pushedAt: normalized.pushedAt ?? live.pushedAt,
     addedAt: null,
     metrics,
+    metricsSource: {
+      id: OPENDIGGER_SOURCE.id,
+      baseUrl: OPENDIGGER_SOURCE.baseUrl,
+      version: OPENDIGGER_SOURCE.version,
+      fetchedAt,
+      windowMonths: 12,
+    },
+    fieldStatus: {
+      ...openDigger.fieldStatus,
+      totalStars: {
+        source: GITHUB_LIVE_SOURCE,
+        status: 'measured',
+        latestPeriod: null,
+        missing: false,
+        fetchedAt,
+        value: normalized.stars,
+      },
+      pushedAt: {
+        source: GITHUB_LIVE_SOURCE,
+        status: normalized.pushedAt ? 'measured' : 'missing',
+        latestPeriod: null,
+        missing: !normalized.pushedAt,
+        fetchedAt,
+      },
+      archived: {
+        source: GITHUB_LIVE_SOURCE,
+        status: 'measured',
+        latestPeriod: null,
+        missing: false,
+        fetchedAt,
+        value: normalized.archived,
+      },
+    },
     health,
     live,
     forecast: forecastResult.forecast,

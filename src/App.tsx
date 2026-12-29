@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CompareBar } from './components/CompareBar';
 import { useCompare, useFavorites, useNotes } from './hooks/useLocalUserData';
 import { loadIndex } from './lib/data';
+import { withDatasetFreshness } from './lib/freshness';
 import {
   detectInitialLang,
   detectRequestedLang,
@@ -123,7 +124,7 @@ function AppShell({ initialState }: { initialState?: AppInitialState }) {
     setError(null);
     loadIndex(controller.signal)
       .then((dataset) => {
-        setRepos(dataset.repos);
+        setRepos(withDatasetFreshness(dataset.repos));
         setMeta(dataset.meta);
         setInsights(dataset.insights);
         setLoading(false);
@@ -220,12 +221,31 @@ function AppShell({ initialState }: { initialState?: AppInitialState }) {
       : t('app.error')
     : null;
 
-  const favoriteSet = useMemo(() => new Set(favorites), [favorites]);
   const repoMap = useMemo(() => {
     const map = new Map<string, IndexRepo>();
-    for (const repo of repos ?? []) map.set(repo.full_name.toLowerCase(), repo);
+    for (const repo of repos ?? []) {
+      map.set(repo.full_name.toLowerCase(), repo);
+      for (const alias of repo.aliases ?? []) map.set(alias.toLowerCase(), repo);
+    }
     return map;
   }, [repos]);
+  const favoriteSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const name of favorites) {
+      set.add(name);
+      const resolved = repoMap.get(name.toLowerCase());
+      if (resolved) set.add(resolved.full_name);
+    }
+    return set;
+  }, [favorites, repoMap]);
+  const effectiveNotes = useMemo(() => {
+    const resolved: Record<string, string> = { ...notes };
+    for (const [name, text] of Object.entries(notes)) {
+      const target = repoMap.get(name.toLowerCase());
+      if (target && resolved[target.full_name] === undefined) resolved[target.full_name] = text;
+    }
+    return resolved;
+  }, [notes, repoMap]);
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -363,7 +383,7 @@ function AppShell({ initialState }: { initialState?: AppInitialState }) {
         catalogError={repos === null ? errorMessage : null}
         favorites={favoriteSet}
         onToggleFavorite={toggleFavorite}
-        notes={notes}
+        notes={effectiveNotes}
         onNoteChange={setNote}
         compare={compareSet}
         onToggleCompare={toggleCompare}
@@ -392,7 +412,7 @@ function AppShell({ initialState }: { initialState?: AppInitialState }) {
         insights={insights}
         favorites={favoriteSet}
         onToggleFavorite={toggleFavorite}
-        notes={notes}
+        notes={effectiveNotes}
         compare={compareSet}
         onToggleCompare={toggleCompare}
       />

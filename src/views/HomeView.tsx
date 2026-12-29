@@ -34,6 +34,7 @@ import {
   formatSignedPercent,
 } from '../lib/health';
 import { useI18n } from '../lib/i18n';
+import { datasetFreshness } from '../lib/freshness';
 import type { TranslationKey } from '../lib/i18nDict';
 import { OPEN_SODA_AWARD_URL, REPO_REQUEST_URL } from '../lib/links';
 import { formatInsightReason, formatInsightVerdictLabel } from '../lib/insights';
@@ -166,6 +167,19 @@ export function HomeView({
     return map;
   }, [repos]);
   const latestPeriod = meta?.latestPeriod ?? null;
+  const freshnessAsOf = useMemo(() => new Date().toISOString(), []);
+  const freshness = useMemo(
+    () => datasetFreshness(meta, freshnessAsOf),
+    [meta, freshnessAsOf],
+  );
+  const effectiveInsights = useMemo(() => {
+    if (!insights) return null;
+    return freshness.expired ? { ...insights, forecasts: [] } : insights;
+  }, [insights, freshness.expired]);
+  const effectiveHighConfidence = useMemo(
+    () => repos.filter((repo) => repo.health.confidence === 'high').length,
+    [repos],
+  );
   const topHealth = useMemo(() => sortRepos(repos, 'health').slice(0, 3), [repos]);
   const directoryGroups = useMemo(() => {
     const groups = new Map<string, IndexRepo[]>();
@@ -357,9 +371,16 @@ export function HomeView({
           <span className="meta-chip meta-chip-accent">
             {t('home.meta.scored', { count: formatInteger(meta?.counts?.withHealth ?? repos.filter((r) => r.health.score !== null).length) })}
           </span>
-          <span className="meta-chip">{t('home.meta.highConfidence', { count: formatInteger(meta?.counts?.highConfidence ?? 0) })}</span>
+          <span className="meta-chip">{t('home.meta.highConfidence', { count: formatInteger(effectiveHighConfidence) })}</span>
           <span className="meta-chip">{t('home.meta.domains', { count: domains.length })}</span>
           <span className="meta-chip">{t('home.meta.latestPeriod', { period: latestPeriod ?? '—' })}</span>
+          {freshness.stale || freshness.expired ? (
+            <span className="meta-chip meta-chip-warning">
+              {t(freshness.expired ? 'home.meta.sampleExpired' : 'home.meta.sampleStale', {
+                months: freshness.lagMonths ?? '—',
+              })}
+            </span>
+          ) : null}
           {meta?.liveFetchedAt ? (
             <span className="meta-chip">{t('home.meta.liveFetched', { date: formatDateTime(meta.liveFetchedAt) })}</span>
           ) : null}
@@ -418,7 +439,7 @@ export function HomeView({
         </section>
       ) : null}
 
-      <InsightsRadar insights={insights} repoMap={repoMap} compare={compare} onToggleCompare={handleToggleCompare} />
+      <InsightsRadar insights={effectiveInsights} repoMap={repoMap} compare={compare} onToggleCompare={handleToggleCompare} />
 
       {topHealth.length > 0 ? (
         <section className="quick-picks" aria-label={t('home.quickPicks')}>

@@ -297,6 +297,8 @@ export function normalizeLiveMetadata(
 
   const live = {
     fetchedAt: fetched,
+    fullName: cleanText(repoData.full_name),
+    stars: nonNegativeIntOrNull(repoData.stargazers_count ?? repoData.stars),
     pushedAt: toIsoOrNull(repoData.pushed_at),
     updatedAt: toIsoOrNull(repoData.updated_at),
     createdAt: toIsoOrNull(repoData.created_at),
@@ -334,8 +336,12 @@ export function validateLive(live, add) {
   for (const field of ['archived', 'disabled']) {
     if (typeof live[field] !== 'boolean') add(`live.${field} must be a boolean`);
   }
-  for (const field of ['forks', 'openIssues']) {
+  if (live.fullName !== undefined && live.fullName !== null && (typeof live.fullName !== 'string' || !live.fullName.includes('/'))) {
+    add('live.fullName must be an "owner/repo" string or null');
+  }
+  for (const field of ['stars', 'forks', 'openIssues']) {
     const value = live[field];
+    if (value === undefined && field === 'stars') continue;
     if (value !== null && (typeof value !== 'number' || !Number.isFinite(value) || value < 0)) {
       add(`live.${field} must be a non-negative number or null`);
     }

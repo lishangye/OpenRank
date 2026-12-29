@@ -14,6 +14,8 @@
  * month (not "today") because OpenDigger public history may lag.
  */
 
+import { getForecastFreshness } from './freshness.mjs';
+
 export const FORECAST_METHOD = 'damped-log-linear-trend';
 export const FORECAST_METHOD_VERSION = 'v1';
 export const FORECAST_HORIZON_MONTHS = 6;
@@ -22,6 +24,7 @@ export const FORECAST_WINDOW_MONTHS = 12;
 export const FORECAST_DAMPING = 0.7;
 export const FORECAST_DIRECTION_THRESHOLD_PCT = 3;
 export const FORECAST_MAX_BACKTEST_ORIGINS = 8;
+export const FORECAST_UNTRUSTED_SOURCE_REASON = 'untrusted_source';
 
 export const FORECAST_DIRECTIONS = ['rising', 'stable', 'falling'];
 export const FORECAST_CONFIDENCE = ['high', 'medium', 'low', 'insufficient'];
@@ -163,7 +166,18 @@ function confidenceFrom({ length, backtestMape, volatilityPct }) {
  *    there is not enough real data (no synthetic points are invented);
  *  - otherwise forecast has the stored shape documented in README.
  */
-export function forecastOpenrank(metrics, { horizonMonths = FORECAST_HORIZON_MONTHS } = {}) {
+export function forecastOpenrank(
+  metrics,
+  {
+    horizonMonths = FORECAST_HORIZON_MONTHS,
+    now = null,
+    sourceId = null,
+    expectedSourceId = null,
+  } = {},
+) {
+  if (expectedSourceId && sourceId !== expectedSourceId) {
+    return { forecast: null, reason: 'untrusted_source' };
+  }
   const horizon =
     Number.isInteger(horizonMonths) && horizonMonths >= 1 && horizonMonths <= 12
       ? horizonMonths
@@ -217,23 +231,27 @@ export function forecastOpenrank(metrics, { horizonMonths = FORECAST_HORIZON_MON
     1,
   );
 
-  return {
-    forecast: {
-      horizonMonths: horizon,
-      method: FORECAST_METHOD,
-      sourcePeriod: lastPoint.period,
-      sourceValue,
-      points,
-      direction,
-      changePct,
-      confidence,
-      backtestMape: backtest.mape,
-      backtestPoints: backtest.points,
-      volatilityPct,
-      bandPct,
-    },
-    reason: null,
+  const forecast = {
+    horizonMonths: horizon,
+    method: FORECAST_METHOD,
+    sourcePeriod: lastPoint.period,
+    sourceValue,
+    points,
+    direction,
+    changePct,
+    confidence,
+    backtestMape: backtest.mape,
+    backtestPoints: backtest.points,
+    volatilityPct,
+    bandPct,
   };
+  if (sourceId) forecast.sourceId = sourceId;
+  if (now) {
+    const freshness = getForecastFreshness(forecast, now);
+    forecast.expired = freshness.expired;
+    forecast.freshnessStatus = freshness.status;
+  }
+  return { forecast, reason: null };
 }
 
 export function forecastDirectionLabel(direction) {

@@ -32,11 +32,14 @@
 1. **GitHub 元数据**：`scripts/legacy-repos.json`（旧版 `rankopen.sql` 转换的 105 条基线）、`scripts/curated-repos.json`（跨领域精选成熟项目的元数据快照）、`scripts/sources.json` 中 3 条温和 GitHub Search 查询（2020–2024 年创建、仍在活跃的成长期项目，每页 20 条，优先可被 OpenDigger 覆盖的仓库）与 `manualRepos` 手动收录；可选 `GITHUB_TOKEN` 提高配额，未设置也可运行。
    - **实时 GitHub 信号**：同步时为最终目录中的每个仓库最多发 1–2 次 REST 请求（`/repos/:owner/:repo` 与 `/repos/:owner/:repo/releases/latest`），并发 6；读取并遵守 `x-ratelimit-remaining` / `x-ratelimit-reset` / `retry-after`，在 403/429 限流或剩余配额过低时停止后续实时请求并复用上次 `live`（last-good），不会破坏已有数据；未设置 `GITHUB_TOKEN` 时跳过网络抓取并沿用已有缓存。
    - 存储字段：`live.fetchedAt`、`pushedAt`、`updatedAt`、`createdAt`、`archived`、`disabled`、`forks`、`openIssues`、`defaultBranch`、`license`、`topics`（最多 8 个）、`homepage`、`releaseStatus`、`latestRelease { tag, publishedAt, url }` 与 `live.flags`。`meta.json` 记录顶层 `liveFetchedAt` 与 `sources.live` 统计（请求数、成功/缓存/失败、限流、剩余配额等）。
-2. **OpenDigger 公共数据**：`https://oss.x-lab.info/open_digger/github/<owner>/<repo>/<metric>.json`，每仓库抓取 10 个指标：
+2. **OpenDigger 公共数据**：官方 OSS 根 `https://oss.open-digger.cn/github/<Owner>/<Repo>/<metric>.json`（按 GitHub 当前仓库名原大小写查询，`sourceId=open-digger-oss`、`sourceVersion=2`），每仓库抓取 10 个指标：
    - `openrank`、`stars`（当月新增 Stars）、`activity`、`attention`、`participants`、
    - `issue_response_time`（取其 `levels` 分桶计算响应率，见下）、`issues_new`、`issues_closed`、
    - `change_requests`、`new_contributors`。
-   - 归一化为最近 12 个月的月度序列；404（如仓库关闭了 Issues）与网络失败不会崩溃，失败时优先复用上一次成功的 last-good 数据；
+   - 归一化为最近 12 个月的月度序列；真实 `0` 是有效实测值并保留。字段缺失/空响应/404/网络失败不会崩溃；仅在上一快照同源同版本且该字段有值时显式标记为 `fallback`，旧根 `oss.x-lab.info` 或种子/旧快照数据绝不静默混入当前序列；
+   - 每个仓库写入 `metricsSource` 与按字段的 `fieldStatus`（`status` = `measured`/`missing`/`fallback`/`cached`/`seed`、`latestPeriod`、`missing`、`fetchedAt`）。`meta.monitoring.fields` 记录各字段覆盖、缺失、回退与最新周期；`meta.monitoring.metricsFreshness` 记录整体时效；
+   - GitHub 实时元数据同时更新顶层 `stars`（总 Stars，允许 0，来源写入 `fieldStatus.totalStars`）、`archived`/`pushedAt` 等；预置种子 Stars 仅在无 GitHub 实测时作为 `seed` 标记，不能冒充当前实测；
+   - 重命名/转移仓库通过 GitHub `/repos/:owner/:repo` 重定向识别，目录条目以当前 `full_name` 原大小写规范化并按小写键去重，旧名写入 `aliases`；构建时为旧路径生成 `noindex` 跳转别名，SEO canonical、sitemap 与 RSS/目录链接只保留现名，旧 hash 与收藏可解析到现名；
    - 未使用 `bus_factor`：其公开语义与数值口径未能可靠核对，因此不纳入模型（`meta.json` 的 `healthModel.metricNotes` 也有记录）。
 3. **实时 GitHub 信号（离线规则）**：`scripts/lib/live.mjs` 对 GitHub 实时元数据做归一化并生成 `live.flags`（见[实时信号与趋势预测](forecast-and-live.md)）。实时字段不进入健康分模型，健康分与旧快照保持同一口径、可直接比较。
 4. **趋势预测（离线规则）**：`scripts/lib/forecast.mjs` 基于存储的 OpenRank 月度序列计算 `forecast`（见[实时信号与趋势预测](forecast-and-live.md)）。
@@ -44,7 +47,7 @@
 
 > **关于 `issue_response_time` 的重要核查**：OpenDigger 的 `issue_response_time.json` 中 `avg` 字段量纲为「天」，但公开数据里大量出现负值（例如某仓库 2024-10 为 -5476.69，疑似上游 `issue_created_at` 时间戳异常），不能直接使用。因此本项目改用同一文件里稳定的 `levels` 分桶：`[≤3 天, ≤7 天, ≤15 天, >15 天]`（未响应计入 `>15 天`），计算 **7 天内响应率 = (levels[0]+levels[1]) / sum(levels)**，范围 0–1，越高越好。
 
-> **OpenDigger 数据限制**：公共月度数据存在更新滞后（当前快照最新周期为 2024-10），新项目/部分仓库可能没有 Issues 或其他指标；页面对缺失指标如实标注为「数据不足」，不会给出自信的健康分。OpenRank 衡量关注度与协作活跃，**不等于代码质量、安全性或文档完整度**。
+> **OpenDigger 数据限制与口径变化**：月度数据存在发布滞后，最新周期以 `meta.json` 的 `latestPeriod` 与 `meta.monitoring.metricsFreshness` 为准；公共数据切换到官方 OSS 根后，同月的 OpenRank 等数值可能与旧根不同，因此不跨根拼接历史窗口。新项目/部分仓库可能没有 Issues 或其他指标；页面对缺失指标如实标注为「数据不足」，不会给出自信的健康分。月度样本滞后超过 1 个月标记滞后、超过 3 个月视为过期（不硬编码具体日期，按 `generatedAt`/当前评估时间动态计算）：过期样本的置信度降级为低、写入 `sample-expired` 提示，过期预测不进入首页预测榜/行动建议/对比数值，详情页仅显示过期说明。OpenRank 衡量关注度与协作活跃，**不等于代码质量、安全性或文档完整度**。
 
 ## `npm run sync` 的行为
 
@@ -54,6 +57,13 @@
 - 为最终目录仓库抓取实时 GitHub 元数据（最多 2 次 REST 请求/仓库，并发 6，遵守 403/429 与 rate-limit 响应头，配额不足提前停止并复用上次 `live`；无 `GITHUB_TOKEN` 时跳过网络抓取并沿用缓存）；
 - 计算领域（`scripts/lib/domain.mjs`，精选目录用显式领域，其余按关键词规则）、健康模型、风险信号、实时标记、6 个月 OpenRank 预测与四组 insights；校验完整数据集、`index.json` schema 与 `insights.json`（含 `live` / `forecast`）通过后才写入分片、索引、meta、insights 与 `public/badges/*.json`，失败则保留旧文件并退出非零；
 - 完整同步约 1.5–2.5 分钟（约 2800 次 OpenDigger JSON 请求 + 最多约 526 次 GitHub 实时请求，可接受）。
+
+## 真实同步前提、口径变化与回滚
+
+- **真实同步前提**：Node.js 22+、可访问 `https://oss.open-digger.cn/github/` 与 `https://api.github.com/`。推荐/自动同步需配置 `GITHUB_TOKEN`（GitHub Pages 工作流使用内置 token，仅 `contents: read`）以抓取仓库重定向/总 Stars/归档/推送时间并执行搜索；无 token 时 GitHub 实时抓取会跳过并复用上次缓存，旧缓存或旧根数据不会被当作当前实测。OpenDigger 公共 OSS JSON 不需要 token，限流/失败时只对同源同版本字段显式 fallback 并在 `meta.monitoring` 与 warnings 中记录。完整同步请求量约每仓库 10 次 OpenDigger + 最多 2 次 GitHub REST，验收测试默认使用离线 fixture，不依赖高频全量网络；可对 `astral-sh/uv`、`facebook/react`、`ggml-org/llama.cpp` 及不存在仓库做少量匿名公开检查。
+- **生成物边界**：代码 PR 只修改脚本、前端、测试与文档，不提交重新生成的 `public/data` / `public/badges` 快照；静态快照需由维护者在独立验收后运行 `npm run sync` 更新并单独提交/部署。Pages 每次 checkout 自带旧快照，但同步会按新根重建同一 12 个月窗口并覆盖写入；若新源失败，字段按缺失/显式 fallback 记录，不会静默混用旧根数据。
+- **数据口径变化**：官方 OSS 根 `oss.open-digger.cn/github/`、按 GitHub 现名原大小写查询、同月数值可能不同于旧根 `oss.x-lab.info`；因此需要重新同步整窗并更新快照，而不是逐字段拼接旧根历史。旧快照在现代码中仍可读取，但会按评估时间标记为过期并降低置信度，避免把过期样本称为当前高置信。
+- **回滚**：代码层直接 revert 本 PR（不影响工作流权限/secrets，不涉及数据库迁移）；数据层回滚只需 revert 对应数据快照提交并重新构建（或维持上一版静态快照），前端可兼容旧快照字段（`fieldStatus`/`aliases`/`metricsSource` 均为可选）并显示过期提示。不要修改 `main` 或强推。
 
 ## 环境变量
 
@@ -86,7 +96,7 @@
 ## 数据与功能限制
 
 - 这是构建时生成的静态快照，不是实时服务；展示时间为 `meta.json` 的 `generatedAt`，GitHub Pages 每日刷新一次。实时 GitHub 信号为同步时抓取（`live.fetchedAt` / `meta.liveFetchedAt`），不是页面打开时的实时值。
-- OpenDigger 公共数据更新滞后（当前最新周期 2024-10）且覆盖有限；OpenDigger 的 `stars` 是月度新增 Stars，不是 GitHub 总 Stars；部分仓库缺少 Issues 指标（如仓库关闭 Issues 或数据源缺失）。趋势预测与 OpenDigger 指标一样锚定最新采样月而非今天，只因历史数据外推，不构成保证。
+- OpenDigger 公共数据可能滞后且覆盖有限；OpenDigger 的 `stars` 是月度新增 Stars，不是 GitHub 总 Stars（总 Stars 来自 GitHub 实时元数据并记录在 `fieldStatus.totalStars`）；部分仓库缺少 Issues 指标（如仓库关闭 Issues 或数据源缺失）。趋势预测只使用当前数据源、有明确时间的最新采样月，过期预测会被标注并隐藏，不构成保证。
 - 百分位归一化使健康分依赖当前目录构成；新增/删除目录仓库会改变相对分数，不能跨不同版本快照直接比较绝对分。实时信号与实时风险标记不参与健康分，保持健康分与旧快照口径一致。
 - 实时信号最多每仓库 2 次 GitHub REST 请求；限流/失败/无 token 时复用上次 `live` 缓存，仍无缓存则 `live: null`，此时详情页降级为仅展示 OpenDigger 数据。Release 缺失/间隔长仅作 info（很多项目通过 tag 或包管理器分发），不代表停止维护。
 - 健康分基于关注度/活跃度/社区响应等代理指标，**不衡量代码质量、安全漏洞、许可证合规或文档质量**；选型前请结合代码审查、Issue 讨论与实际试用。

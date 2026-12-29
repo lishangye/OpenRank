@@ -156,6 +156,8 @@ const FLAG_LABEL_EN_BY_ID: Record<string, string> = {
   'issue-response-slow': 'Issue response is slow',
   'stars-slowdown': 'Monthly star growth slowed',
   'stale-data': 'Stale OpenDigger data',
+  'sample-expired': 'Expired OpenDigger monthly sample',
+  'sample-stale': 'Stale OpenDigger monthly sample',
   'live-archived': 'Live signal: repository is archived',
   'live-disabled': 'Live signal: repository is disabled',
   'live-inactive': 'Live signal: no push for over a year',
@@ -694,19 +696,26 @@ export function buildMarkdownReport(
     const finalPoint = forecast.points[forecast.points.length - 1];
     lines.push('## 趋势预测 / Forecast');
     lines.push('');
-    lines.push(
-      `- 预测期：${forecast.horizonMonths} 个月（锚定最新采样月 ${forecast.sourcePeriod}，并非相对今天）`,
-    );
-    lines.push(
-      `- 方向：${forecast.direction} · 预计变化：${forecast.changePct === null ? '—' : formatSignedPercent(forecast.changePct)} · 置信度：${forecast.confidence}`,
-    );
-    lines.push(
-      `- 终点预测：${finalPoint.month} 约 ${finalPoint.openrank.toFixed(2)}（${forecast.sourcePeriod} 为 ${forecast.sourceValue.toFixed(2)}）`,
-    );
-    lines.push(
-      `- 回测 MAPE：${forecast.backtestMape === null ? '样本不足' : `${forecast.backtestMape.toFixed(1)}%`} · 方法：${forecast.method}`,
-    );
-    lines.push('');
+    if (forecast.expired) {
+      lines.push(
+        `- 预测已过期：源样本 ${forecast.sourcePeriod} 至 ${finalPoint.month}，不再作为未来预测使用（未用旧源不明时间生成当前预测）。`,
+      );
+      lines.push('');
+    } else {
+      lines.push(
+        `- 预测期：${forecast.horizonMonths} 个月（锚定最新采样月 ${forecast.sourcePeriod}，并非相对今天）`,
+      );
+      lines.push(
+        `- 方向：${forecast.direction} · 预计变化：${forecast.changePct === null ? '—' : formatSignedPercent(forecast.changePct)} · 置信度：${forecast.confidence}`,
+      );
+      lines.push(
+        `- 终点预测：${finalPoint.month} 约 ${finalPoint.openrank.toFixed(2)}（${forecast.sourcePeriod} 为 ${forecast.sourceValue.toFixed(2)}）`,
+      );
+      lines.push(
+        `- 回测 MAPE：${forecast.backtestMape === null ? '样本不足' : `${forecast.backtestMape.toFixed(1)}%`} · 方法：${forecast.method}`,
+      );
+      lines.push('');
+    }
   } else if (repo.forecastReason) {
     lines.push('## 趋势预测 / Forecast');
     lines.push('');

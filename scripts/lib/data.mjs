@@ -14,6 +14,9 @@ import {
 } from './health.mjs';
 import { FORECAST_DIRECTIONS } from './forecast.mjs';
 import { validateLive, validateLiveActivity } from './live.mjs';
+import { OPENDIGGER_SOURCE, DATA_PIPELINE_VERSION } from './source.mjs';
+
+export { OPENDIGGER_SOURCE, DATA_PIPELINE_VERSION };
 
 export const HIGH_SCORE_THRESHOLD = 300;
 export const ALLOWED_SEGMENTS = ['radar', 'legacy', 'established', 'high-score'];
@@ -270,7 +273,7 @@ function isPlainObject(value) {
 }
 
 export const ALLOWED_FORECAST_CONFIDENCE = ['high', 'medium', 'low'];
-export const ALLOWED_FORECAST_REASONS = ['missing_series', 'too_few_points', 'model_error'];
+export const ALLOWED_FORECAST_REASONS = ['missing_series', 'too_few_points', 'model_error', 'untrusted_source'];
 
 function validateForecast(repo, add) {
   const forecast = repo.forecast;
@@ -342,6 +345,12 @@ function validateForecast(repo, add) {
     (typeof forecast.changePct !== 'number' || !Number.isFinite(forecast.changePct))
   ) {
     add('forecast.changePct must be a finite number or null');
+  }
+  if (forecast.expired !== undefined && typeof forecast.expired !== 'boolean') {
+    add('forecast.expired must be a boolean when present');
+  }
+  if (forecast.sourceId !== undefined && (typeof forecast.sourceId !== 'string' || !forecast.sourceId.trim())) {
+    add('forecast.sourceId must be a non-empty string when present');
   }
   if (!ALLOWED_FORECAST_CONFIDENCE.includes(forecast.confidence)) {
     add(`forecast.confidence must be one of ${ALLOWED_FORECAST_CONFIDENCE.join('/')}`);
@@ -614,6 +623,38 @@ export function validateDataset(dataset) {
       });
     }
 
+    if (repo.aliases !== undefined) {
+      if (!Array.isArray(repo.aliases) || repo.aliases.some((alias) => typeof alias !== 'string' || !alias.includes('/'))) {
+        add('aliases must be an array of "owner/repo" strings when present');
+      }
+    }
+    if (repo.metricsSource !== undefined) {
+      if (!isPlainObject(repo.metricsSource) || typeof repo.metricsSource.id !== 'string' || !repo.metricsSource.id.trim()) {
+        add('metricsSource must be an object with a non-empty id when present');
+      }
+    }
+    if (repo.fieldStatus !== undefined) {
+      if (!isPlainObject(repo.fieldStatus)) {
+        add('fieldStatus must be an object when present');
+      } else {
+        for (const [field, status] of Object.entries(repo.fieldStatus)) {
+          if (!isPlainObject(status)) {
+            add(`fieldStatus.${field} must be an object`);
+            continue;
+          }
+          if (!['measured', 'missing', 'fallback', 'seed', 'cached'].includes(status.status)) {
+            add(`fieldStatus.${field}.status is invalid`);
+          }
+          if (status.missing !== undefined && typeof status.missing !== 'boolean') {
+            add(`fieldStatus.${field}.missing must be a boolean when present`);
+          }
+          if (status.latestPeriod !== undefined && status.latestPeriod !== null && (typeof status.latestPeriod !== 'string' || !/^\d{4}-\d{2}$/.test(status.latestPeriod))) {
+            add(`fieldStatus.${field}.latestPeriod must be YYYY-MM or null`);
+          }
+        }
+      }
+    }
+
     validateHealth(repo.health, add);
     validateLive(repo.live, add);
     validateForecast(repo, add);
@@ -865,6 +906,7 @@ export function toIndexEntry(repo) {
     segments: Array.isArray(repo.segments) ? repo.segments : [],
     domain: repo.domain,
     source: repo.source,
+    ...(Array.isArray(repo.aliases) && repo.aliases.length > 0 ? { aliases: repo.aliases } : {}),
     createdAt: repo.createdAt ?? null,
     pushedAt: repo.pushedAt ?? null,
     // Compact positional arrays; see INDEX_SCHEMA above. Decoded by decodeIndexEntry.
@@ -993,6 +1035,7 @@ export function decodeIndexEntry(raw) {
     segments: Array.isArray(raw.segments) ? raw.segments : [],
     domain: raw.domain,
     source: raw.source,
+    ...(Array.isArray(raw.aliases) ? { aliases: raw.aliases.filter((alias) => typeof alias === 'string') } : {}),
     createdAt: raw.createdAt ?? null,
     pushedAt: raw.pushedAt ?? null,
     health,

@@ -22,6 +22,7 @@ import { TrendChart, type TrendPoint } from '../components/TrendChart';
 import { useActionPlan } from '../hooks/useLocalUserData';
 import type { ToggleCompareResult } from '../lib/compare';
 import { loadRepoShard } from '../lib/data';
+import { withRepoFreshness } from '../lib/freshness';
 import { formatDateOnly, formatDateTime, formatInteger, formatOpenrank } from '../lib/format';
 import {
   GithubApiError,
@@ -129,7 +130,12 @@ export function DetailView({
   const [tokenNotice, setTokenNotice] = useState('');
   const [hasToken, setHasToken] = useState(() => Boolean(readGithubToken(typeof window !== 'undefined' ? window.sessionStorage : null)));
 
-  const repo = indexRepo ? shardRepo : liveResult?.repo ?? null;
+  const freshnessAsOf = useMemo(() => new Date().toISOString(), []);
+  const rawRepo = indexRepo ? shardRepo : liveResult?.repo ?? null;
+  const repo = useMemo(
+    () => (rawRepo ? withRepoFreshness(rawRepo, freshnessAsOf) : null),
+    [rawRepo, freshnessAsOf],
+  );
 
   // Load full detail shard on demand when the repo is in the catalog index.
   useEffect(() => {
@@ -976,7 +982,17 @@ export function DetailView({
               <h2 id="forecast-title">{t('detail.forecast.title')}</h2>
               <ForecastBadge forecast={forecast} />
             </div>
-            {forecast ? (
+            {forecast && forecast.expired ? (
+              <div className="forecast-expired-notice" role="note">
+                <p>
+                  {t('detail.forecast.expiredNotice', {
+                    sourcePeriod: forecast.sourcePeriod,
+                    lastMonth: forecast.points[forecast.points.length - 1]?.month ?? '—',
+                  })}
+                </p>
+                <p className="panel-note">{t('detail.forecast.expiredHint')}</p>
+              </div>
+            ) : forecast ? (
               <>
                 <p className="forecast-conclusion">
                   {t('detail.forecast.conclusion', {
@@ -1019,7 +1035,9 @@ export function DetailView({
                       ? t('detail.forecast.reasonMissing')
                       : repo.forecastReason === 'too_few_points'
                         ? t('detail.forecast.reasonFew')
-                        : t('detail.forecast.reasonModel'),
+                        : repo.forecastReason === 'untrusted_source'
+                          ? t('detail.forecast.reasonUntrusted')
+                          : t('detail.forecast.reasonModel'),
                 })}
               </p>
             )}

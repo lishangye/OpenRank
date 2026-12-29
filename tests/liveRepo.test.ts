@@ -142,7 +142,7 @@ function mockFetch(
         html_url: 'https://github.com/octo/demo/releases/tag/v1.2.3',
       });
     }
-    if (input.startsWith('https://oss.x-lab.info/open_digger/github/octo/demo/')) {
+    if (input.startsWith('https://oss.open-digger.cn/github/octo/demo/')) {
       if (options.openDiggerMode === '404') return jsonResponse({ message: 'not found' }, 404);
       if (options.openDiggerMode === 'cors') throw new TypeError('Failed to fetch');
       const endpoint = input.split('/').pop()?.replace(/\.json$/, '') ?? '';
@@ -261,7 +261,7 @@ test('runLiveRepoCheck full mode uses <=2 GitHub calls, 10 OpenDigger metrics, f
     now: () => NOW,
   });
   const githubCalls = calls.filter((url) => url.startsWith('https://api.github.com/'));
-  const opendiggerCalls = calls.filter((url) => url.startsWith('https://oss.x-lab.info/'));
+  const opendiggerCalls = calls.filter((url) => url.startsWith('https://oss.open-digger.cn/'));
   assert.equal(githubCalls.length, 2);
   assert.equal(opendiggerCalls.length, 10);
   assert.deepEqual(
@@ -453,7 +453,7 @@ test('aborted OpenDigger requests propagate AbortError and never write live cach
       if (input === 'https://api.github.com/repos/octo/demo/releases/latest') {
         return jsonResponse({ message: 'Not Found' }, 404);
       }
-      if (input.startsWith('https://oss.x-lab.info/open_digger/github/octo/demo/')) {
+      if (input.startsWith('https://oss.open-digger.cn/github/octo/demo/')) {
         // Simulate an in-flight OpenDigger request cancelled mid-check.
         controller.abort();
         throw new DOMException('The operation was aborted.', 'AbortError');
@@ -537,7 +537,7 @@ test('GitHub 404 and 403 rate-limit errors are explicit and do not call OpenDigg
     },
   );
   assert.equal(rateMock.calls.filter((url) => url.startsWith('https://api.github.com/')).length, 1);
-  assert.equal(rateMock.calls.filter((url) => url.includes('oss.x-lab.info')).length, 0);
+  assert.equal(rateMock.calls.filter((url) => url.includes('oss.open-digger.cn')).length, 0);
 
   // Release 403 rate limit propagates too (still <=2 GitHub requests).
   const releaseRateLimits = new Set(['https://api.github.com/repos/octo/demo/releases/latest']);

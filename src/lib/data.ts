@@ -186,6 +186,9 @@ export function decodeIndexEntry(raw: unknown): IndexRepo | null {
     segments,
     domain: asString(entry.domain, 'other') as Domain,
     source: asString(entry.source, 'github') as RepoSource,
+    ...(Array.isArray(entry.aliases)
+      ? { aliases: entry.aliases.filter((item): item is string => typeof item === 'string') }
+      : {}),
     createdAt: asNullableString(entry.createdAt),
     pushedAt: asNullableString(entry.pushedAt),
     health: decodeHealth(entry.health),

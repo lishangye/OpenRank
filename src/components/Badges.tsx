@@ -57,6 +57,16 @@ export function ForecastBadge({
 }) {
   const { t } = useI18n();
   if (!forecast) return null;
+  if (forecast.expired) {
+    return (
+      <span
+        className="forecast-badge forecast-expired"
+        title={t('badges.forecast.expiredTitle', { period: forecast.sourcePeriod })}
+      >
+        {t('badges.forecast.expired')}
+      </span>
+    );
+  }
   const arrow = forecast.direction === 'rising' ? '↑' : forecast.direction === 'falling' ? '↓' : '→';
   const dir = t(`direction.${forecast.direction}`);
   const pct = forecast.changePct === null ? '' : ` ${formatSignedPercent(forecast.changePct)}`;

@@ -46,7 +46,10 @@ export interface ResolvedCompare {
 
 export function resolveCompareRepos(repos: Repo[], names: string[]): ResolvedCompare {
   const map = new Map<string, Repo>();
-  for (const repo of repos) map.set(repo.full_name.toLowerCase(), repo);
+  for (const repo of repos) {
+    map.set(repo.full_name.toLowerCase(), repo);
+    for (const alias of repo.aliases ?? []) map.set(alias.toLowerCase(), repo);
+  }
   const found: Repo[] = [];
   const missing: string[] = [];
   const seen = new Set<string>();
