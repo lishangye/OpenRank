@@ -17,9 +17,12 @@ import {
 import {
   buildCompareConclusion,
   findBestIndices,
+  resolveCompareOverflow,
   resolveCompareRepos,
+  splitCompareNames,
   toggleCompareList,
 } from '../src/lib/compare';
+import { translate } from '../src/lib/i18nDict';
 import {
   formatCompact,
   formatDateOnly,
@@ -720,6 +723,126 @@ test('compare helpers enforce 3-item limit, resolve invalid repos and highlight 
   assert.match(insufficient.headline, /缺少足够/);
   assert.match(insufficient.points[0], /数据覆盖不足/);
   assert.match(buildCompareConclusion([repos[0]]).headline, /至少选择 2 个/);
+});
+
+test('compare view separates overflow names from genuinely missing repositories', () => {
+  const four = ['astral-sh/uv', 'rails/rails', 'facebook/react', 'vitejs/vite'];
+  const splitFour = splitCompareNames(four);
+  assert.deepEqual(splitFour.wanted, ['astral-sh/uv', 'rails/rails', 'facebook/react']);
+  assert.deepEqual(splitFour.overflow, ['vitejs/vite']);
+  const loadedThree = splitFour.wanted.map((full_name) => makeRepo({ full_name }));
+  const resolvedFour = resolveCompareRepos(loadedThree, splitFour.wanted);
+  assert.deepEqual(resolvedFour.missing, []);
+  assert.deepEqual(resolvedFour.overflow, []);
+  assert.deepEqual(
+    resolveCompareOverflow(splitFour.overflow, resolvedFour.found),
+    ['vitejs/vite'],
+  );
+
+  for (const names of [four.slice(0, 2), four.slice(0, 3)]) {
+    const split = splitCompareNames(names);
+    assert.deepEqual(split.wanted, names);
+    assert.deepEqual(split.overflow, []);
+  }
+
+  const mixed = ['alpha/agent-kit', 'missing/repo', 'beta/python-cli', 'gamma/legacy-editor'];
+  const splitMixed = splitCompareNames(mixed);
+  assert.deepEqual(splitMixed.wanted, ['alpha/agent-kit', 'missing/repo', 'beta/python-cli']);
+  assert.deepEqual(splitMixed.overflow, ['gamma/legacy-editor']);
+  const loadedMixed = [makeRepo({ full_name: 'alpha/agent-kit' }), makeRepo({ full_name: 'beta/python-cli' })];
+  const resolvedMixed = resolveCompareRepos(loadedMixed, splitMixed.wanted);
+  assert.deepEqual(resolvedMixed.missing, ['missing/repo']);
+  assert.deepEqual(
+    resolveCompareOverflow(splitMixed.overflow, resolvedMixed.found),
+    ['gamma/legacy-editor'],
+  );
+
+  const splitDuplicates = splitCompareNames([
+    'alpha/agent-kit',
+    'alpha/agent-kit',
+    'beta/python-cli',
+    'BETA/python-cli',
+    'gamma/legacy-editor',
+  ]);
+  assert.deepEqual(splitDuplicates.wanted, ['alpha/agent-kit', 'beta/python-cli', 'gamma/legacy-editor']);
+  assert.deepEqual(splitDuplicates.overflow, []);
+
+  const aliasCatalog = [
+    { full_name: 'alpha/agent-kit', aliases: ['old/agent-kit'] },
+    { full_name: 'beta/python-cli' },
+    { full_name: 'gamma/legacy-editor' },
+    { full_name: 'delta/legacy-service' },
+  ];
+  for (const names of [
+    ['old/agent-kit', 'alpha/agent-kit', 'beta/python-cli', 'gamma/legacy-editor'],
+    ['alpha/agent-kit', 'old/agent-kit', 'beta/python-cli', 'gamma/legacy-editor'],
+  ]) {
+    const splitAlias = splitCompareNames(names, aliasCatalog);
+    assert.deepEqual(splitAlias.wanted, [names[0], 'beta/python-cli', 'gamma/legacy-editor']);
+    assert.deepEqual(splitAlias.overflow, []);
+    const aliasRepo = makeRepo({ full_name: 'alpha/agent-kit', aliases: ['old/agent-kit'] });
+    const resolvedAlias = resolveCompareRepos(
+      [aliasRepo, makeRepo({ full_name: 'beta/python-cli' }), makeRepo({ full_name: 'gamma/legacy-editor' })],
+      splitAlias.wanted,
+    );
+    assert.deepEqual(
+      resolvedAlias.found.map((item) => item.full_name),
+      ['alpha/agent-kit', 'beta/python-cli', 'gamma/legacy-editor'],
+    );
+    assert.deepEqual(resolvedAlias.missing, []);
+    assert.deepEqual(
+      resolveCompareOverflow(splitAlias.overflow, resolvedAlias.found, aliasCatalog),
+      [],
+    );
+  }
+
+  for (const names of [
+    ['alpha/agent-kit', 'old/agent-kit', 'beta/python-cli', 'gamma/legacy-editor', 'delta/legacy-service'],
+    ['old/agent-kit', 'alpha/agent-kit', 'beta/python-cli', 'gamma/legacy-editor', 'delta/legacy-service'],
+  ]) {
+    const splitAliasFive = splitCompareNames(names, aliasCatalog);
+    assert.deepEqual(splitAliasFive.wanted, [names[0], 'beta/python-cli', 'gamma/legacy-editor']);
+    assert.deepEqual(splitAliasFive.overflow, ['delta/legacy-service']);
+    const aliasRepo = makeRepo({ full_name: 'alpha/agent-kit', aliases: ['old/agent-kit'] });
+    const resolvedAliasFive = resolveCompareRepos(
+      [aliasRepo, makeRepo({ full_name: 'beta/python-cli' }), makeRepo({ full_name: 'gamma/legacy-editor' })],
+      splitAliasFive.wanted,
+    );
+    assert.equal(resolvedAliasFive.found.length, 3);
+    assert.deepEqual(resolvedAliasFive.missing, []);
+    assert.deepEqual(
+      resolveCompareOverflow(splitAliasFive.overflow, resolvedAliasFive.found, aliasCatalog),
+      ['delta/legacy-service'],
+    );
+  }
+
+  const reactAlias = makeRepo({ full_name: 'react/react', aliases: ['facebook/react'] });
+  assert.deepEqual(resolveCompareOverflow(['facebook/react'], [reactAlias]), []);
+  assert.deepEqual(
+    resolveCompareOverflow(
+      ['vitejs/vite', 'vitejs/vite'],
+      resolvedFour.found,
+      [{ full_name: 'vitejs/vite' }],
+    ),
+    ['vitejs/vite'],
+  );
+
+  assert.equal(
+    translate('zh', 'compare.missing', { names: 'missing/repo' }),
+    '以下项目不在当前数据集中：missing/repo',
+  );
+  assert.equal(
+    translate('zh', 'compare.ignoredOverflow', { names: 'vitejs/vite' }),
+    '最多同时对比 3 个项目，已忽略：vitejs/vite',
+  );
+  assert.equal(
+    translate('en', 'compare.missing', { names: 'missing/repo' }),
+    'Not in the current dataset: missing/repo',
+  );
+  assert.equal(
+    translate('en', 'compare.ignoredOverflow', { names: 'vitejs/vite' }),
+    'Compare at most 3 projects; ignored: vitejs/vite',
+  );
 });
 
 test('watchlist snapshot computes score/verdict/openrank changes for favorites', () => {

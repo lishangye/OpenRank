@@ -1,6 +1,6 @@
 import type { DimensionKey, Repo } from '../types';
 import type { Lang } from './i18nDict';
-import { toggleRepoInList } from './aliasPrefs';
+import { repoAliasGroup, toggleRepoInList } from './aliasPrefs';
 import {
   CONFIDENCE_LABELS,
   CONFIDENCE_LABELS_EN,
@@ -37,6 +37,72 @@ export interface ResolvedCompare {
   found: Repo[];
   missing: string[];
   overflow: string[];
+}
+
+export interface SplitCompareNames {
+  wanted: string[];
+  overflow: string[];
+}
+
+/** Split unique, shape-valid names into the first `max` to load and the rest beyond the limit. */
+export function splitCompareNames(
+  names: string[],
+  catalog: ReadonlyArray<CompareCatalogRef> = [],
+  max = MAX_COMPARE,
+): SplitCompareNames {
+  const byKey = new Map<string, CompareCatalogRef>();
+  for (const entry of catalog) {
+    for (const name of repoAliasGroup(entry)) byKey.set(name.toLowerCase(), entry);
+  }
+  const wanted: string[] = [];
+  const overflow: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of names) {
+    const name = typeof raw === 'string' ? raw.trim() : '';
+    const key = name.toLowerCase();
+    if (!key || !key.includes('/')) continue;
+    const identity = byKey.get(key)?.full_name.toLowerCase() ?? key;
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    if (wanted.length < max) wanted.push(name);
+    else overflow.push(name);
+  }
+  return { wanted, overflow };
+}
+
+export interface CompareCatalogRef {
+  full_name: string;
+  aliases?: string[];
+}
+
+/** Canonicalize unloaded names beyond the limit, dropping duplicates of compared repos. */
+export function resolveCompareOverflow(
+  overflow: string[],
+  found: ReadonlyArray<CompareCatalogRef>,
+  catalog: ReadonlyArray<CompareCatalogRef> = [],
+): string[] {
+  const byKey = new Map<string, CompareCatalogRef>();
+  for (const entry of [...catalog, ...found]) {
+    for (const name of repoAliasGroup(entry)) byKey.set(name.toLowerCase(), entry);
+  }
+  const seen = new Set(
+    found.flatMap((repo) => repoAliasGroup(repo).map((name) => name.toLowerCase())),
+  );
+  const result: string[] = [];
+  for (const raw of overflow) {
+    const name = raw.trim();
+    const key = name.toLowerCase();
+    if (!key || !key.includes('/')) continue;
+    const entry = byKey.get(key);
+    const canonical = entry?.full_name ?? name;
+    const canonicalKey = canonical.toLowerCase();
+    if (seen.has(canonicalKey)) continue;
+    for (const alias of entry ? repoAliasGroup(entry) : [canonical]) {
+      seen.add(alias.toLowerCase());
+    }
+    result.push(canonical);
+  }
+  return result;
 }
 
 export function resolveCompareRepos(repos: Repo[], names: string[]): ResolvedCompare {

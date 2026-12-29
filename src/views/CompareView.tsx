@@ -4,7 +4,9 @@ import { HealthBadge, VerdictBadge } from '../components/Health';
 import {
   buildCompareConclusion,
   findBestIndices,
+  resolveCompareOverflow,
   resolveCompareRepos,
+  splitCompareNames,
 } from '../lib/compare';
 import { loadRepoShard } from '../lib/data';
 import { withRepoFreshness } from '../lib/freshness';
@@ -80,10 +82,10 @@ export function CompareView({
   const [loadedRepos, setLoadedRepos] = useState<Repo[]>([]);
   const [loadingShards, setLoadingShards] = useState(false);
   const [loadErrors, setLoadErrors] = useState<string[]>([]);
+  const { wanted, overflow } = useMemo(() => splitCompareNames(names, catalog), [names, catalog]);
   const { lang, t } = useI18n();
 
   useEffect(() => {
-    const wanted = names.slice(0, 3);
     if (wanted.length === 0) {
       setLoadedRepos([]);
       setLoadingShards(false);
@@ -144,15 +146,27 @@ export function CompareView({
       controller.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [names, catalog, meta, lang]);
+  }, [wanted, catalog, meta, lang]);
 
   const freshLoadedRepos = useMemo(() => {
     const asOf = new Date().toISOString();
     return loadedRepos.map((repo) => withRepoFreshness(repo, asOf));
   }, [loadedRepos]);
+  const resolvedLoaded = useMemo(
+    () => resolveCompareRepos(freshLoadedRepos, wanted),
+    [freshLoadedRepos, wanted],
+  );
   const resolved = useMemo(
-    () => resolveCompareRepos(freshLoadedRepos, names),
-    [freshLoadedRepos, names],
+    () => ({
+      found: resolvedLoaded.found,
+      missing: resolvedLoaded.missing,
+      overflow: resolveCompareOverflow(
+        [...resolvedLoaded.overflow, ...overflow],
+        resolvedLoaded.found,
+        catalog,
+      ),
+    }),
+    [resolvedLoaded, overflow, catalog],
   );
   const found = resolved.found;
   const conclusion = useMemo(() => buildCompareConclusion(found, lang), [found, lang]);
@@ -335,7 +349,7 @@ export function CompareView({
           {t('common.backRadar')}
         </a>
         <div className="state state-loading" aria-live="polite">
-          <p>{t('compare.loading', { names: names.slice(0, 3).join(lang === 'en' ? ', ' : '、') })}</p>
+          <p>{t('compare.loading', { names: wanted.join(lang === 'en' ? ', ' : '、') })}</p>
           <p className="muted">{t('compare.loadingDesc')}</p>
         </div>
       </div>
@@ -359,6 +373,11 @@ export function CompareView({
           ) : null}
           {resolved.missing.length > 0 ? (
             <p className="muted">{t('compare.missing', { names: resolved.missing.join(lang === 'en' ? ', ' : '、') })}</p>
+          ) : null}
+          {resolved.overflow.length > 0 ? (
+            <p className="muted">
+              {t('compare.ignoredOverflow', { names: resolved.overflow.join(lang === 'en' ? ', ' : '、') })}
+            </p>
           ) : null}
           {found.length === 1 ? (
             <p>
