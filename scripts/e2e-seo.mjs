@@ -4,7 +4,8 @@
  * plain static server (no rewrite fallback, directory redirects + 404.html).
  * Covers no-JS access, deep links/refresh, language switching and URL priority,
  * history back/forward, legacy hash routes, rankings, compare, developer page
- * (with mocked GitHub API), asset base paths and 390px responsive overflow.
+ * (with mocked GitHub API), local data keyboard import, asset base paths and
+ * 390px responsive overflow.
  */
 import assert from 'node:assert/strict';
 import { createReadStream, existsSync, readdirSync, statSync } from 'node:fs';
@@ -653,6 +654,154 @@ async function run() {
       assert.deepEqual(localErrors, [], `unexpected local errors: ${localErrors.join('\n')}`);
       await context.close();
       pass('localized static pages keep EN/ZH across legacy hash routes; explicit locale, switch, history and storage fallback');
+    }
+
+    // ---------------------------------------------------------------------
+    // 6) Keyboard-accessible local user data import in ZH and EN
+    // ---------------------------------------------------------------------
+    {
+      const validPayload = {
+        version: 1,
+        exportedAt: '2026-12-30T00:00:00.000Z',
+        favorites: ['example/synthetic-demo'],
+        notes: { 'example/synthetic-demo': 'synthetic note' },
+        compare: [],
+        actionPlan: {},
+      };
+      const validFile = {
+        name: 'synthetic-user-data.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from(JSON.stringify(validPayload)),
+      };
+      const invalidFile = {
+        name: 'synthetic-invalid.json',
+        mimeType: 'application/json',
+        buffer: Buffer.from('{"version": 1, "favorites": [', 'utf8'),
+      };
+      const cases = [
+        {
+          path: '',
+          expectedLang: 'zh-CN',
+          expectedName: '导入数据',
+          imported: '已导入本机用户数据（合并）。',
+          invalid: '导入失败：不是合法的 JSON 文件',
+        },
+        {
+          path: 'en/',
+          expectedLang: 'en',
+          expectedName: 'Import data',
+          imported: 'Imported local user data (Merge).',
+          invalid: 'Import failed: Not valid JSON',
+        },
+      ];
+      for (const item of cases) {
+        const { context, page } = await newPage();
+        try {
+          let chooserCount = 0;
+          // Register before navigation so Playwright's file-chooser interception is ready before the first key press.
+          page.on('filechooser', () => {
+            chooserCount += 1;
+          });
+          await page.goto(`${baseUrl}${item.path}`, { waitUntil: 'networkidle' });
+          await page.waitForSelector('.repo-card');
+          assert.equal(await page.locator('html').getAttribute('lang'), item.expectedLang);
+          const input = page.locator('input[type="file"]');
+          assert.equal(await input.count(), 1);
+          const label = page.locator('.user-data-import');
+          assert.equal((await label.innerText()).trim(), item.expectedName);
+          assert.equal(await page.getByLabel(item.expectedName).count(), 1);
+          assert.equal(await input.getAttribute('aria-label'), item.expectedName);
+
+          let reached = false;
+          for (let i = 0; i < 200; i++) {
+            await page.keyboard.press('Tab');
+            if (await input.evaluate((el) => el === document.activeElement)) {
+              reached = true;
+              break;
+            }
+          }
+          assert.ok(reached, `${item.expectedLang}: import control reachable by Tab`);
+          const focusStyle = await label.evaluate((el) => {
+            const style = getComputedStyle(el);
+            const rect = el.getBoundingClientRect();
+            return {
+              outlineStyle: style.outlineStyle,
+              outlineWidth: parseFloat(style.outlineWidth),
+              width: rect.width,
+              height: rect.height,
+            };
+          });
+          assert.notEqual(focusStyle.outlineStyle, 'none');
+          assert.ok(focusStyle.outlineWidth >= 2, `${item.expectedLang}: visible focus outline`);
+          assert.ok(focusStyle.width > 0 && focusStyle.height > 0);
+
+          const notice = page.locator('section.controls .compare-notice');
+
+          // Enter opens the chooser exactly once; cancelling leaves data untouched.
+          let chooserPromise = page.waitForEvent('filechooser');
+          await page.keyboard.press('Enter');
+          let chooser = await chooserPromise;
+          await page.waitForTimeout(150);
+          assert.equal(chooserCount, 1);
+          await chooser.setFiles([]);
+          await page.waitForTimeout(150);
+          assert.equal(chooserCount, 1);
+          assert.equal(await notice.count(), 0);
+          assert.ok(await input.evaluate((el) => el === document.activeElement));
+
+          // Space reopens after cancel and imports a synthetic valid payload.
+          chooserPromise = page.waitForEvent('filechooser');
+          await page.keyboard.press('Space');
+          chooser = await chooserPromise;
+          await page.waitForTimeout(150);
+          assert.equal(chooserCount, 2);
+          await chooser.setFiles(validFile);
+          await page.waitForFunction(
+            (text) =>
+              document.querySelector('section.controls .compare-notice')?.textContent?.includes(text) ?? false,
+            item.imported,
+          );
+          assert.equal(await notice.innerText(), item.imported);
+          assert.equal(chooserCount, 2);
+          assert.deepEqual(
+            await page.evaluate(() => JSON.parse(localStorage.getItem('openrank:favorites') || '[]')),
+            ['example/synthetic-demo'],
+          );
+          assert.equal(
+            await page.evaluate(() => JSON.parse(localStorage.getItem('openrank:notes') || '{}')['example/synthetic-demo']),
+            'synthetic note',
+          );
+
+          // Enter opens again and an invalid file shows the existing localized validation error.
+          chooserPromise = page.waitForEvent('filechooser');
+          await page.keyboard.press('Enter');
+          chooser = await chooserPromise;
+          await page.waitForTimeout(150);
+          assert.equal(chooserCount, 3);
+          await chooser.setFiles(invalidFile);
+          await page.waitForFunction(
+            (text) =>
+              document.querySelector('section.controls .compare-notice')?.textContent?.includes(text) ?? false,
+            item.invalid,
+          );
+          assert.equal(await notice.innerText(), item.invalid);
+          assert.deepEqual(
+            await page.evaluate(() => JSON.parse(localStorage.getItem('openrank:favorites') || '[]')),
+            ['example/synthetic-demo'],
+          );
+
+          // Mouse activation on the visible label still opens the same native chooser once.
+          const mouseChooserPromise = page.waitForEvent('filechooser');
+          await label.click();
+          const mouseChooser = await mouseChooserPromise;
+          await page.waitForTimeout(150);
+          assert.equal(chooserCount, 4);
+          await mouseChooser.setFiles([]);
+        } finally {
+          await context.close();
+        }
+      }
+      pass('local data import: Tab focus, visible focus, localized name, Enter/Space, cancel/reselect, valid import and invalid warning (ZH/EN)');
     }
 
     console.log(`[e2e-seo] OK ${results.length} suites passed against static /OpenRank/ hosting.`);

@@ -3558,6 +3558,11 @@ h4 {
 }
 .user-data-import {
   cursor: pointer;
+  border-radius: 4px;
+}
+.user-data-import:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .readme-badge-preview {
   margin: 10px 0;
