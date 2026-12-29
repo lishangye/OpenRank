@@ -1,4 +1,6 @@
+import { useMemo } from 'react';
 import { useI18n } from '../lib/i18n';
+import { datasetFreshness } from '../lib/freshness';
 import { formatDateOnly, formatInteger } from '../lib/format';
 import {
   deriveLanguageRankings,
@@ -27,6 +29,8 @@ export function RankingsView({ kind, repos, meta }: RankingsViewProps) {
   const updated = meta?.generatedAt
     ? formatDateOnly(meta.generatedAt)
     : t('common.unknown');
+  const asOf = useMemo(() => new Date().toISOString(), []);
+  const freshness = datasetFreshness(meta, asOf);
 
   const titleKey =
     kind === 'languages'
@@ -133,6 +137,15 @@ export function RankingsView({ kind, repos, meta }: RankingsViewProps) {
           <span className="meta-chip">{t('rankings.updated', { date: updated })}</span>
           <span className="meta-chip">{t('rankings.source')}</span>
         </div>
+        {freshness.stale || freshness.expired ? (
+          <p className="panel-note rankings-freshness-warning" role="note">
+            {t(freshness.expired ? 'rankings.freshnessExpired' : 'rankings.freshnessStale', {
+              period: meta?.latestPeriod ?? '—',
+              date: updated,
+              months: freshness.lagMonths ?? '—',
+            })}
+          </p>
+        ) : null}
       </section>
 
       {kind === 'overview' ? (

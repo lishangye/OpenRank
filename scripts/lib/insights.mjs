@@ -11,6 +11,7 @@ import {
   verdictLabel,
 } from './health.mjs';
 import { formatDateOnly } from './data.mjs';
+import { getForecastFreshness } from './freshness.mjs';
 
 function parseTime(value) {
   if (typeof value !== 'string') return null;
@@ -223,13 +224,14 @@ function buildWarningCandidates(entries) {
   return candidates;
 }
 
-function buildForecastCandidates(entries, { exclude }) {
+function buildForecastCandidates(entries, { exclude, asOf }) {
   const confidenceWeight = { high: 1.2, medium: 1, low: 0.6 };
   const candidates = [];
   for (const entry of entries) {
     const { repo, health, features } = entry;
     const forecast = repo.forecast;
     if (!forecast || typeof forecast !== 'object') continue;
+    if (getForecastFreshness(forecast, asOf).expired) continue;
     if (forecast.direction !== 'rising') continue;
     if (forecast.changePct === null || forecast.changePct < 5) continue;
     if (health.score === null) continue;
@@ -244,8 +246,11 @@ function buildForecastCandidates(entries, { exclude }) {
         ? 'insufficient backtest samples'
         : `backtest MAPE ${formatNumber(forecast.backtestMape, 1)}%`;
     const reasonEn = `Forecast OpenRank for the next ${forecast.horizonMonths} months (from ${formatNumber(forecast.sourceValue, 2)} in ${forecast.sourcePeriod} to about ${formatNumber(finalPoint.openrank, 2)} in ${finalPoint.month}) changes ${formatSignedPct(forecast.changePct)}, confidence ${forecast.confidence}, ${mapeTextEn}; current health score ${health.score.toFixed(1)} (${verdictEn(health.verdict)}).`;
+    const pick = basePick(repo, health, features, reason, reasonEn);
+    pick.sourcePeriod = forecast.sourcePeriod;
+    pick.forecastConfidence = forecast.confidence;
     candidates.push({
-      pick: basePick(repo, health, features, reason, reasonEn),
+      pick,
       scoreSort: forecast.changePct * (confidenceWeight[forecast.confidence] ?? 0.6),
       changePct: forecast.changePct,
     });
@@ -295,10 +300,10 @@ export function buildInsights(repos, { generatedAt, limit = 6 } = {}) {
     ...excluded,
     ...newEntrants.map((pick) => pick.full_name.toLowerCase()),
   ]);
-  const forecastCandidates = buildForecastCandidates(entries, { exclude: forecastExcluded });
+  const forecastCandidates = buildForecastCandidates(entries, { exclude: forecastExcluded, asOf: timestamp });
   let forecasts = forecastCandidates.slice(0, limit).map((item) => item.pick);
   if (forecasts.length === 0) {
-    forecasts = buildForecastCandidates(entries, { exclude: new Set() })
+    forecasts = buildForecastCandidates(entries, { exclude: new Set(), asOf: timestamp })
       .slice(0, limit)
       .map((item) => item.pick);
   }
@@ -307,7 +312,7 @@ export function buildInsights(repos, { generatedAt, limit = 6 } = {}) {
     generatedAt: timestamp,
     windowMonths: WINDOW_MONTHS,
     method:
-      '近 3 个月均值对比此前 3 个月均值；上升榜使用平滑动量 (recent-prior)/(|prior|+5) 排序；新项目为 2021 年后创建或来自新仓库雷达的高分项目；风险预警优先展示 OpenRank/活跃度下滑与数据化风险信号；预测榜展示未来 6 个月 OpenRank 上升且预期变化 ≥ +5% 的项目，按预期变化 × 置信度权重（高 1.2 / 中 1 / 低 0.6）排序（低置信度项目仍可入选；锚定最新采样月，非相对今天）。',
+      '近 3 个月均值对比此前 3 个月均值；上升榜使用平滑动量 (recent-prior)/(|prior|+5) 排序；新项目为 2021 年后创建或来自新仓库雷达的高分项目；风险预警优先展示 OpenRank/活跃度下滑与数据化风险信号；预测榜展示未来 6 个月 OpenRank 上升且预期变化 ≥ +5% 且未过期的项目，按预期变化 × 置信度权重（高 1.2 / 中 1 / 低 0.6）排序（低置信度项目仍可入选；过期预测不展示，锚定最新采样月，非相对今天）。',
     rising,
     newEntrants,
     warnings,

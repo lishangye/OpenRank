@@ -16,6 +16,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { App } from '../src/App.tsx';
 import { decodeIndexEntry, repoShardFilename } from '../src/lib/data.ts';
+import { withDatasetFreshness, withRepoFreshness } from '../src/lib/freshness.ts';
 import { buildSeoMeta, escapeHtml, renderSeoHead } from '../src/lib/seo.ts';
 import { aliasConflictsWithCanonical, writeAliasSafely } from './lib/seo-fs.mjs';
 import { deriveLanguageRankings, deriveTopicRankings } from '../src/lib/rankings.ts';
@@ -48,11 +49,18 @@ function readJson(filePath) {
 const index = readJson(path.join(DATA_DIR, 'index.json'));
 const meta = readJson(path.join(DATA_DIR, 'meta.json'));
 const insights = readJson(path.join(DATA_DIR, 'insights.json'));
-const repos = index.repos.map((entry) => decodeIndexEntry(entry)).filter(Boolean);
+const buildAsOf = new Date().toISOString();
+const repos = withDatasetFreshness(
+  index.repos.map((entry) => decodeIndexEntry(entry)).filter(Boolean),
+  buildAsOf,
+);
 const shards = new Map();
 for (const repo of repos) {
   const shardPath = path.join(DATA_DIR, 'repos', repoShardFilename(repo.full_name));
-  shards.set(repo.full_name.toLowerCase(), readJson(shardPath));
+  shards.set(
+    repo.full_name.toLowerCase(),
+    withRepoFreshness(readJson(shardPath), buildAsOf),
+  );
 }
 
 if (deriveLanguageRankings(repos).length === 0 || deriveTopicRankings(repos).length === 0) {
@@ -190,42 +198,45 @@ for (const repo of repos) {
   }
 }
 
-// 2) Noindex redirect aliases for the original mixed-case repository names.
-// Canonical lowercase pages are already written above. On case-insensitive
-// filesystems the alias path resolves to the canonical file; skip it instead
-// of overwriting the indexable page with a redirect.
+// 2) Noindex redirect aliases for original mixed-case names and renamed/transferred
+// old names. Canonical lowercase current-name pages stay indexable; old paths
+// redirect to the current canonical page without creating catalog duplicates.
 let aliasCount = 0;
 let aliasSkipped = 0;
 const canonicalFilesThatMustStayIndexable = [];
+const writtenAliasPaths = new Set();
 for (const repo of repos) {
-  const lowerFullName = repo.full_name.toLowerCase();
-  if (repo.full_name === lowerFullName) continue;
-  const parts = repo.full_name.split('/').map((part) => encodeURIComponent(part)).join('/');
-  for (const lang of ['zh', 'en']) {
-    const canonicalPath = repoPath(repo.full_name, lang, base);
-    const aliasPath =
-      lang === 'en' ? `${base}en/repo/${parts}/` : `${base}repo/${parts}/`;
-    if (aliasPath === canonicalPath) continue;
-    const canonicalFile = pageFileForPath(canonicalPath);
-    if (!existsSync(canonicalFile)) {
-      throw new Error(`Canonical page missing before alias write: ${canonicalPath}`);
+  const aliasNames = new Set([repo.full_name, ...(repo.aliases ?? [])]);
+  for (const aliasName of aliasNames) {
+    if (typeof aliasName !== 'string' || !aliasName.includes('/')) continue;
+    const parts = aliasName.split('/').map((part) => encodeURIComponent(part)).join('/');
+    for (const lang of ['zh', 'en']) {
+      const canonicalPath = repoPath(repo.full_name, lang, base);
+      const aliasPath = lang === 'en' ? `${base}en/repo/${parts}/` : `${base}repo/${parts}/`;
+      if (aliasPath === canonicalPath) continue;
+      if (writtenAliasPaths.has(aliasPath)) continue;
+      const canonicalFile = pageFileForPath(canonicalPath);
+      if (!existsSync(canonicalFile)) {
+        throw new Error(`Canonical page missing before alias write: ${canonicalPath}`);
+      }
+      canonicalFilesThatMustStayIndexable.push(canonicalFile);
+      const aliasFile = pageFileForPath(aliasPath);
+      if (aliasConflictsWithCanonical(aliasFile, canonicalFile)) {
+        aliasSkipped += 1;
+        continue;
+      }
+      writtenAliasPaths.add(aliasPath);
+      const status = writeAliasSafely(
+        aliasFile,
+        canonicalFile,
+        redirectPageHtml(
+          canonicalPath,
+          lang === 'zh' ? `${repo.full_name} 重定向中…` : `${repo.full_name} redirecting…`,
+        ),
+      );
+      if (status === 'written') aliasCount += 1;
+      else aliasSkipped += 1;
     }
-    canonicalFilesThatMustStayIndexable.push(canonicalFile);
-    const aliasFile = pageFileForPath(aliasPath);
-    if (aliasConflictsWithCanonical(aliasFile, canonicalFile)) {
-      aliasSkipped += 1;
-      continue;
-    }
-    const status = writeAliasSafely(
-      aliasFile,
-      canonicalFile,
-      redirectPageHtml(
-        canonicalPath,
-        lang === 'zh' ? `${repo.full_name} 重定向中…` : `${repo.full_name} redirecting…`,
-      ),
-    );
-    if (status === 'written') aliasCount += 1;
-    else aliasSkipped += 1;
   }
 }
 for (const canonicalFile of canonicalFilesThatMustStayIndexable) {

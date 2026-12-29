@@ -845,7 +845,7 @@ export function generateRecommendations(repo: Repo): Recommendation[] {
   }
 
   const forecast = repo.forecast;
-  if (forecast) {
+  if (forecast && !forecast.expired) {
     const finalPoint = forecast.points[forecast.points.length - 1];
     const forecastWhyZh = `预测未来 ${forecast.horizonMonths} 个月 OpenRank（自 ${forecast.sourcePeriod} 的 ${fmtScore(forecast.sourceValue)} 到 ${finalPoint.month} 约 ${fmtScore(finalPoint.openrank)}）变化 ${fmtPct(forecast.changePct)}，置信度${confidenceZh(forecast.confidence)}${forecast.backtestMape !== null ? `，回测 MAPE ${fmtScore(forecast.backtestMape)}%` : ''}。预测锚定最新采样月，并非相对今天。`;
     const forecastWhyEn = `Forecast for the next ${forecast.horizonMonths} months of OpenRank (from ${fmtScore(forecast.sourceValue)} in ${forecast.sourcePeriod} to ~${fmtScore(finalPoint.openrank)} in ${finalPoint.month}) is ${fmtPct(forecast.changePct)} (confidence: ${confidenceEn(forecast.confidence)})${forecast.backtestMape !== null ? ` with backtest MAPE ${fmtScore(forecast.backtestMape)}%` : ''}. Anchored to the latest sampled month, not today.`;

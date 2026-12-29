@@ -46,4 +46,4 @@
 - **回测误差**：滚动 holdout（最多 8 个起点）：用前缀数据拟合并预测下一个实际采样月，计算实际值 > 0 月份的 MAPE，存为 `backtestMape` / `backtestPoints`；样本不足时为 `null`；
 - **不确定性**：`volatilityPct` 为拟合窗口内相对残差 RMS；`bandPct` 综合波动率与回测 MAPE 并随步长开方扩大（10%–80%），用于详情页预测图阴影带；
 - **置信度**：由数据长度（≥9 / ≥6 期）、回测 MAPE（≤15% / ≤30%）与波动率（≤10% / ≤25%）分项打分，映射为 `high` / `medium` / `low`；
-- **时间口径与滞后提示**：预测锚定**最新采样月**并输出其后 6 个自然月（如 `sourcePeriod=2024-10` → `2024-11`～`2025-04`），不是相对「今天」；当 `forecast.sourcePeriod`（或 `meta.latestPeriod`）落后 `live.fetchedAt` 超过 3 个月时，详情页预测图内会显示醒目的内联提示，提醒读者该预测锚定于 OpenDigger 最新采样月，并应结合近 90 天 GitHub 实时活跃信号共同判断。
+- **时间口径与滞后提示**：预测只使用当前 OpenDigger 数据源（`sourceId`）且有明确月份的最新采样月，输出其后 6 个自然月（例如 `sourcePeriod=2026-11` → `2026-12`～`2027-05`），不是相对「今天」。新鲜度按评估时间与 `sourcePeriod`/预测终点动态计算（不硬编码日期）：源样本滞后 >1 个月视为滞后、>3 个月或预测终点早于当前月视为过期；过期预测带 `expired=true`/`freshnessStatus=expired`，详情页只显示过期说明，不再展示“预计未来”结论/预测图，不进入首页预测榜、对比数值或行动建议。未过期但滞后的预测仍显示滞后提示并提醒结合近 90 天 GitHub 实时活跃信号判断；`forecastReason='untrusted_source'` 表示指标来源未知/非当前源，不生成预测。若同步检测到全目录跨月批量突变（`meta.monitoring.qualityAnomalies`），相关预测置信度会降级并标记 `qualityAdjusted`/`qualityPeriods`，仅作参考；首页、详情与预测区域会提示跨月比较可能偏移，不推断具体成因，也不能作为实际增长或维护承诺。

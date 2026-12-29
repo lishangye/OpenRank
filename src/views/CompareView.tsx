@@ -7,6 +7,7 @@ import {
   resolveCompareRepos,
 } from '../lib/compare';
 import { loadRepoShard } from '../lib/data';
+import { withRepoFreshness } from '../lib/freshness';
 import { formatDateOnly, formatInteger, formatOpenrank } from '../lib/format';
 import { readGithubToken, type StorageLike } from '../lib/github';
 import {
@@ -31,7 +32,7 @@ interface CompareViewProps {
   catalog: IndexRepo[];
   meta: DatasetMeta | null;
   compare: ReadonlySet<string>;
-  onRemoveCompare: (fullName: string) => void;
+  onRemoveCompare: (fullName: string, aliases?: string[]) => void;
   onClearCompare: () => void;
 }
 
@@ -93,7 +94,11 @@ export function CompareView({
     const controller = new AbortController();
     setLoadingShards(true);
     setLoadErrors([]);
-    const catalogMap = new Map(catalog.map((repo) => [repo.full_name.toLowerCase(), repo]));
+    const catalogMap = new Map<string, IndexRepo>();
+    for (const repo of catalog) {
+      catalogMap.set(repo.full_name.toLowerCase(), repo);
+      for (const alias of repo.aliases ?? []) catalogMap.set(alias.toLowerCase(), repo);
+    }
     Promise.allSettled(
       wanted.map(async (name) => {
         const entry = catalogMap.get(name.trim().toLowerCase());
@@ -141,7 +146,14 @@ export function CompareView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [names, catalog, meta, lang]);
 
-  const resolved = useMemo(() => resolveCompareRepos(loadedRepos, names), [loadedRepos, names]);
+  const freshLoadedRepos = useMemo(() => {
+    const asOf = new Date().toISOString();
+    return loadedRepos.map((repo) => withRepoFreshness(repo, asOf));
+  }, [loadedRepos]);
+  const resolved = useMemo(
+    () => resolveCompareRepos(freshLoadedRepos, names),
+    [freshLoadedRepos, names],
+  );
   const found = resolved.found;
   const conclusion = useMemo(() => buildCompareConclusion(found, lang), [found, lang]);
 
@@ -259,13 +271,18 @@ export function CompareView({
         hint: t('compare.row.forecastHint'),
         values: found.map((repo) => {
           if (!repo.forecast) return t('common.insufficient');
+          if (repo.forecast.expired) {
+            return t('compare.row.forecastExpired', { period: repo.forecast.sourcePeriod });
+          }
           return t('compare.row.forecastValue', {
             direction: t(`direction.${repo.forecast.direction}`),
             pct: formatSignedPercent(repo.forecast.changePct),
             confidence: t(`confidence.${repo.forecast.confidence}`),
           });
         }),
-        numeric: found.map((repo) => repo.forecast?.changePct ?? null),
+        numeric: found.map((repo) =>
+          repo.forecast && !repo.forecast.expired ? repo.forecast.changePct : null,
+        ),
       },
       {
         key: 'live',
@@ -301,8 +318,9 @@ export function CompareView({
   }
 
   function removeAndNavigate(fullName: string) {
+    const target = found.find((repo) => repo.full_name === fullName);
     const remaining = found.filter((repo) => repo.full_name !== fullName).map((repo) => repo.full_name);
-    onRemoveCompare(fullName);
+    onRemoveCompare(fullName, target?.aliases ?? []);
     if (remaining.length >= 2) {
       window.location.hash = compareHash(remaining);
     } else {

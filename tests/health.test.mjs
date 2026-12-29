@@ -496,9 +496,9 @@ test('buildInsights includes low-confidence forecasts and downweights them in ra
   const makeForecast = (confidence, changePct) => ({
     horizonMonths: 6,
     method: 'damped-log-linear-trend',
-    sourcePeriod: '2024-10',
+    sourcePeriod: '2026-11',
     sourceValue: 100,
-    points: [{ month: '2025-04', openrank: 200 }],
+    points: [{ month: '2027-04', openrank: 200 }],
     direction: 'rising',
     changePct,
     confidence,

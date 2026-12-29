@@ -14,6 +14,9 @@ import {
 } from './health.mjs';
 import { FORECAST_DIRECTIONS } from './forecast.mjs';
 import { validateLive, validateLiveActivity } from './live.mjs';
+import { OPENDIGGER_SOURCE, DATA_PIPELINE_VERSION } from './source.mjs';
+
+export { OPENDIGGER_SOURCE, DATA_PIPELINE_VERSION };
 
 export const HIGH_SCORE_THRESHOLD = 300;
 export const ALLOWED_SEGMENTS = ['radar', 'legacy', 'established', 'high-score'];
@@ -53,7 +56,7 @@ function extractMonthlyPairs(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
   const pairs = [];
   for (const [key, value] of Object.entries(raw)) {
-    if (!/^\d{4}-\d{2}$/.test(key)) continue;
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(key)) continue;
     const num = toFiniteNumber(value);
     if (num !== null) pairs.push([key, num]);
   }
@@ -72,15 +75,16 @@ export function normalizeMonthlySeries(raw, { limit = DEFAULT_SERIES_MONTHS } = 
  * Normalize OpenDigger `issue_response_time.json`.
  * Upstream `avg` is in days per OpenDigger source but the public files contain
  * corrupted negative values in practice; `levels` is a stable 4-bucket count
- * ([<=3d, <=7d, <=15d, >15d], with unresponded issues counted in >15d).
- * We derive the share of issues responded to within 7 days (0..1, higher is better).
+ * ([<=3d, <=7d, <=15d, >15d]); unanswered issues never enter the first two buckets.
+ * We derive the share of issues responded to within 7 days (0..1, higher is better)
+ * from the first two buckets only, so unanswered/>15d issues never enter the numerator.
  */
 export function normalizeResponseTimeLevels(raw) {
   const levels = raw && typeof raw === 'object' ? raw.levels : null;
   if (!levels || typeof levels !== 'object' || Array.isArray(levels)) return {};
   const result = {};
   const periods = Object.keys(levels)
-    .filter((key) => /^\d{4}-\d{2}$/.test(key))
+    .filter((key) => /^\d{4}-(0[1-9]|1[0-2])$/.test(key))
     .sort();
   for (const period of periods) {
     const buckets = levels[period];
@@ -111,7 +115,7 @@ export function metricMapFromSeries(metrics, field) {
     if (
       metric &&
       typeof metric.period === 'string' &&
-      /^\d{4}-\d{2}$/.test(metric.period) &&
+      /^\d{4}-(0[1-9]|1[0-2])$/.test(metric.period) &&
       typeof metric[field] === 'number' &&
       Number.isFinite(metric[field])
     ) {
@@ -138,7 +142,10 @@ export function buildMetricSeries(openrankRaw, starsRaw, { limit = DEFAULT_SERIE
  * Build the compact multi-metric monthly series.
  * `maps` is { [field]: { [period]: value } } for any subset of METRIC_FIELDS.
  */
-export function buildMultiMetricSeries(maps, { limit = DEFAULT_SERIES_MONTHS } = {}) {
+export function buildMultiMetricSeries(
+  maps,
+  { limit = DEFAULT_SERIES_MONTHS, maxPeriod = null, preserveLatestFields = ['openrank'] } = {},
+) {
   const safeMaps = maps && typeof maps === 'object' ? maps : {};
   const normalized = {};
   const periodSet = new Set();
@@ -147,7 +154,8 @@ export function buildMultiMetricSeries(maps, { limit = DEFAULT_SERIES_MONTHS } =
     const map = new Map();
     if (source && typeof source === 'object' && !Array.isArray(source)) {
       for (const [period, value] of Object.entries(source)) {
-        if (!/^\d{4}-\d{2}$/.test(period)) continue;
+        if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) continue;
+        if (typeof maxPeriod === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(maxPeriod) && period > maxPeriod) continue;
         const num = toFiniteNumber(value);
         if (num === null) continue;
         map.set(period, num);
@@ -156,9 +164,19 @@ export function buildMultiMetricSeries(maps, { limit = DEFAULT_SERIES_MONTHS } =
     }
     normalized[field] = map;
   }
-  const periods = [...periodSet].sort();
-  const sliced = Number.isFinite(limit) && limit > 0 ? periods.slice(-limit) : periods;
-  return sliced.map((period) => {
+  let periods = [...periodSet].sort();
+  periods = Number.isFinite(limit) && limit > 0 ? periods.slice(-limit) : periods;
+  const selected = new Set(periods);
+  // Keep the latest measured openrank point even when another metric pushes
+  // the 12-month union window past it; callers flag it stale/expired separately.
+  for (const field of Array.isArray(preserveLatestFields) ? preserveLatestFields : []) {
+    const fieldMap = normalized[field];
+    if (!fieldMap || fieldMap.size === 0) continue;
+    const latestPeriod = [...fieldMap.keys()].sort().slice(-1)[0];
+    if (latestPeriod) selected.add(latestPeriod);
+  }
+  const sorted = [...selected].sort();
+  return sorted.map((period) => {
     const point = { period };
     for (const field of METRIC_FIELDS) {
       point[field] = normalized[field].has(period) ? normalized[field].get(period) : null;
@@ -183,7 +201,7 @@ export function computeTrend(metrics) {
       (metric) =>
         metric &&
         typeof metric.period === 'string' &&
-        /^\d{4}-\d{2}$/.test(metric.period) &&
+        /^\d{4}-(0[1-9]|1[0-2])$/.test(metric.period) &&
         typeof metric.openrank === 'number' &&
         Number.isFinite(metric.openrank),
     )
@@ -270,7 +288,7 @@ function isPlainObject(value) {
 }
 
 export const ALLOWED_FORECAST_CONFIDENCE = ['high', 'medium', 'low'];
-export const ALLOWED_FORECAST_REASONS = ['missing_series', 'too_few_points', 'model_error'];
+export const ALLOWED_FORECAST_REASONS = ['missing_series', 'too_few_points', 'model_error', 'untrusted_source'];
 
 function validateForecast(repo, add) {
   const forecast = repo.forecast;
@@ -296,7 +314,7 @@ function validateForecast(repo, add) {
   if (typeof forecast.method !== 'string' || !forecast.method.trim()) {
     add('forecast.method must be a non-empty string');
   }
-  if (typeof forecast.sourcePeriod !== 'string' || !/^\d{4}-\d{2}$/.test(forecast.sourcePeriod)) {
+  if (typeof forecast.sourcePeriod !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(forecast.sourcePeriod)) {
     add('forecast.sourcePeriod must be YYYY-MM');
   }
   if (
@@ -318,7 +336,7 @@ function validateForecast(repo, add) {
         add(`forecast.points[${index}] must be an object`);
         return;
       }
-      if (typeof point.month !== 'string' || !/^\d{4}-\d{2}$/.test(point.month)) {
+      if (typeof point.month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(point.month)) {
         add(`forecast.points[${index}].month must be YYYY-MM`);
       } else if (point.month <= previousMonth) {
         add(`forecast.points must be sorted ascending by month (at index ${index})`);
@@ -342,6 +360,12 @@ function validateForecast(repo, add) {
     (typeof forecast.changePct !== 'number' || !Number.isFinite(forecast.changePct))
   ) {
     add('forecast.changePct must be a finite number or null');
+  }
+  if (forecast.expired !== undefined && typeof forecast.expired !== 'boolean') {
+    add('forecast.expired must be a boolean when present');
+  }
+  if (forecast.sourceId !== undefined && (typeof forecast.sourceId !== 'string' || !forecast.sourceId.trim())) {
+    add('forecast.sourceId must be a non-empty string when present');
   }
   if (!ALLOWED_FORECAST_CONFIDENCE.includes(forecast.confidence)) {
     add(`forecast.confidence must be one of ${ALLOWED_FORECAST_CONFIDENCE.join('/')}`);
@@ -594,7 +618,7 @@ export function validateDataset(dataset) {
           add(`metrics[${metricIndex}] must be an object`);
           return;
         }
-        if (typeof metric.period !== 'string' || !/^\d{4}-\d{2}$/.test(metric.period)) {
+        if (typeof metric.period !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(metric.period)) {
           add(`metrics[${metricIndex}].period must be YYYY-MM`);
         } else if (metric.period <= previousPeriod) {
           add(`metrics must be sorted ascending by period (at index ${metricIndex})`);
@@ -612,6 +636,38 @@ export function validateDataset(dataset) {
           }
         }
       });
+    }
+
+    if (repo.aliases !== undefined) {
+      if (!Array.isArray(repo.aliases) || repo.aliases.some((alias) => typeof alias !== 'string' || !alias.includes('/'))) {
+        add('aliases must be an array of "owner/repo" strings when present');
+      }
+    }
+    if (repo.metricsSource !== undefined) {
+      if (!isPlainObject(repo.metricsSource) || typeof repo.metricsSource.id !== 'string' || !repo.metricsSource.id.trim()) {
+        add('metricsSource must be an object with a non-empty id when present');
+      }
+    }
+    if (repo.fieldStatus !== undefined) {
+      if (!isPlainObject(repo.fieldStatus)) {
+        add('fieldStatus must be an object when present');
+      } else {
+        for (const [field, status] of Object.entries(repo.fieldStatus)) {
+          if (!isPlainObject(status)) {
+            add(`fieldStatus.${field} must be an object`);
+            continue;
+          }
+          if (!['measured', 'missing', 'fallback', 'seed', 'cached'].includes(status.status)) {
+            add(`fieldStatus.${field}.status is invalid`);
+          }
+          if (status.missing !== undefined && typeof status.missing !== 'boolean') {
+            add(`fieldStatus.${field}.missing must be a boolean when present`);
+          }
+          if (status.latestPeriod !== undefined && status.latestPeriod !== null && (typeof status.latestPeriod !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(status.latestPeriod))) {
+            add(`fieldStatus.${field}.latestPeriod must be YYYY-MM or null`);
+          }
+        }
+      }
     }
 
     validateHealth(repo.health, add);
@@ -865,6 +921,7 @@ export function toIndexEntry(repo) {
     segments: Array.isArray(repo.segments) ? repo.segments : [],
     domain: repo.domain,
     source: repo.source,
+    ...(Array.isArray(repo.aliases) && repo.aliases.length > 0 ? { aliases: repo.aliases } : {}),
     createdAt: repo.createdAt ?? null,
     pushedAt: repo.pushedAt ?? null,
     // Compact positional arrays; see INDEX_SCHEMA above. Decoded by decodeIndexEntry.
@@ -993,6 +1050,7 @@ export function decodeIndexEntry(raw) {
     segments: Array.isArray(raw.segments) ? raw.segments : [],
     domain: raw.domain,
     source: raw.source,
+    ...(Array.isArray(raw.aliases) ? { aliases: raw.aliases.filter((alias) => typeof alias === 'string') } : {}),
     createdAt: raw.createdAt ?? null,
     pushedAt: raw.pushedAt ?? null,
     health,

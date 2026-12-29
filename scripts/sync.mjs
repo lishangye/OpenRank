@@ -14,7 +14,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   DEFAULT_SERIES_MONTHS,
   HIGH_SCORE_THRESHOLD,
@@ -37,22 +37,43 @@ import { METRIC_FIELDS, buildHealthModelMeta, computeCatalogHealth } from './lib
 import { buildInsights } from './lib/insights.mjs';
 import { badgeSlugFor, buildHealthBadge } from './lib/badges.mjs';
 import { computeLiveActivity, normalizeLiveMetadata } from './lib/live.mjs';
+import {
+  OPENDIGGER_SOURCE,
+  DATA_PIPELINE_VERSION,
+  GITHUB_LIVE_SOURCE,
+  FRESHNESS_POLICY,
+} from './lib/source.mjs';
+import { getMetricsFreshness, getForecastFreshness, periodFromIso } from './lib/freshness.mjs';
+import {
+  QUALITY_POLICY,
+  applyQualityToForecast,
+  detectCrossMonthAnomalies,
+} from './lib/quality.mjs';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const DATA_DIR = path.join(ROOT, 'public', 'data');
-const INDEX_PATH = path.join(DATA_DIR, 'index.json');
-const SHARD_DIR_PATH = path.join(DATA_DIR, SHARD_DIR);
-const BADGES_DIR = path.join(ROOT, 'public', 'badges');
-const LEGACY_REPOS_PATH = path.join(DATA_DIR, 'repos.json');
-const META_PATH = path.join(DATA_DIR, 'meta.json');
-const INSIGHTS_PATH = path.join(DATA_DIR, 'insights.json');
-const LEGACY_PATH = path.join(ROOT, 'scripts', 'legacy-repos.json');
-const CURATED_PATH = path.join(ROOT, 'scripts', 'curated-repos.json');
-const SOURCES_PATH = path.join(ROOT, 'scripts', 'sources.json');
+const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-const USER_AGENT = 'openrank-static-sync/4.0 (+https://github.com/lishangye/OpenRank)';
-const GITHUB_TOKEN = process.env.GITHUB_TOKEN?.trim();
-const OPENDIGGER_BASE = 'https://oss.x-lab.info/open_digger/github';
+function pathsForRoot(root) {
+  const dataDir = path.join(root, 'public', 'data');
+  return {
+    root,
+    dataDir,
+    indexPath: path.join(dataDir, 'index.json'),
+    shardDirPath: path.join(dataDir, SHARD_DIR),
+    badgesDir: path.join(root, 'public', 'badges'),
+    legacyReposPath: path.join(dataDir, 'repos.json'),
+    metaPath: path.join(dataDir, 'meta.json'),
+    insightsPath: path.join(dataDir, 'insights.json'),
+    legacyPath: path.join(root, 'scripts', 'legacy-repos.json'),
+    curatedPath: path.join(root, 'scripts', 'curated-repos.json'),
+    sourcesPath: path.join(root, 'scripts', 'sources.json'),
+  };
+}
+
+let PATHS = pathsForRoot(DEFAULT_ROOT);
+const OPENDIGGER_BASE = OPENDIGGER_SOURCE.baseUrl;
+const runtime = { fetchImpl: fetch, token: process.env.GITHUB_TOKEN?.trim() ?? '' };
+
+const USER_AGENT = 'openrank-static-sync/5.0 (+https://github.com/lishangye/OpenRank)';
 const GITHUB_TIMEOUT_MS = 12_000;
 const OPENDIGGER_TIMEOUT_MS = 6_000;
 const OPENDIGGER_CONCURRENCY = 14;
@@ -93,7 +114,7 @@ function isFiniteNumber(value) {
 }
 
 async function fetchJson(url, headers = {}, timeoutMs = GITHUB_TIMEOUT_MS) {
-  const res = await fetch(url, {
+  const res = await runtime.fetchImpl(url, {
     headers: { 'User-Agent': USER_AGENT, ...headers },
     signal: AbortSignal.timeout(timeoutMs),
   });
@@ -111,7 +132,7 @@ function githubHeaders(extra = {}) {
     'X-GitHub-Api-Version': '2022-11-28',
     ...extra,
   };
-  if (GITHUB_TOKEN) headers.Authorization = `Bearer ${GITHUB_TOKEN}`;
+  if (runtime.token) headers.Authorization = `Bearer ${runtime.token}`;
   return headers;
 }
 
@@ -199,8 +220,8 @@ async function mapLimit(items, limit, worker) {
  * is exhausted, and falls back to last-good repo.live from the previous
  * snapshot. Without GITHUB_TOKEN it skips network calls and reuses cache.
  */
-async function fetchLiveForRepos(repos, previousByKey, generatedAt) {
-  const enabled = Boolean(GITHUB_TOKEN);
+async function fetchLiveForRepos(repos, previousByKey, generatedAt, options = {}) {
+  const enabled = options.enabled ?? Boolean(runtime.token);
   const stats = {
     enabled,
     considered: repos.length,
@@ -239,7 +260,7 @@ async function fetchLiveForRepos(repos, previousByKey, generatedAt) {
   }
 
   async function githubLiveGet(pathname) {
-    const res = await fetch(`https://api.github.com${pathname}`, {
+    const res = await runtime.fetchImpl(`https://api.github.com${pathname}`, {
       headers: githubHeaders(),
       signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
     });
@@ -335,6 +356,7 @@ async function fetchLiveForRepos(repos, previousByKey, generatedAt) {
     repo.live = result.live
       ? { ...result.live, liveActivity: computeLiveActivity(result.live) }
       : null;
+    repo.liveFetchSource = result.source;
     if (repo.live) {
       if (repo.live.pushedAt) repo.pushedAt = repo.live.pushedAt;
       if (repo.live.createdAt) repo.createdAt = repo.live.createdAt;
@@ -355,18 +377,18 @@ function readJsonIfExists(filePath) {
   }
 }
 
-function readPreviousRepos() {
+function readPreviousRepos(paths = PATHS) {
   // Prefer split dataset (index + shards), falling back to a legacy repos.json if present.
-  const legacy = readJsonIfExists(LEGACY_REPOS_PATH);
+  const legacy = readJsonIfExists(paths.legacyReposPath);
   if (Array.isArray(legacy) && legacy.length > 0) return legacy;
-  const index = readJsonIfExists(INDEX_PATH);
+  const index = readJsonIfExists(paths.indexPath);
   if (!index || !Array.isArray(index.repos)) return [];
   const list = [];
   for (const raw of index.repos) {
     const decoded = decodeIndexEntry(raw);
     if (!decoded || typeof decoded.full_name !== 'string') continue;
     try {
-      const shardPath = path.join(SHARD_DIR_PATH, repoShardFilename(decoded.full_name));
+      const shardPath = path.join(paths.shardDirPath, repoShardFilename(decoded.full_name));
       const full = existsSync(shardPath) ? JSON.parse(readFileSync(shardPath, 'utf8')) : null;
       list.push(full && typeof full === 'object' ? full : decoded);
     } catch {
@@ -376,22 +398,50 @@ function readPreviousRepos() {
   return list;
 }
 
-function segmentsFor(kind, openrank) {
-  const segments = [kind];
-  if (isFiniteNumber(openrank) && openrank >= HIGH_SCORE_THRESHOLD) segments.push('high-score');
-  return segments;
+
+function reviewContextFor(repo) {
+  return {
+    sourceId: repo.metricsSource?.id ?? null,
+    sourceVersion: repo.metricsSource?.version ?? null,
+    full_name: repo.full_name,
+    language: repo.language ?? null,
+    stars: repo.stars,
+    openrank: repo.openrank,
+    period: repo.period,
+    metricsLatestPeriod: Array.isArray(repo.metrics) && repo.metrics.length
+      ? repo.metrics[repo.metrics.length - 1].period ?? null
+      : null,
+    metricsCount: Array.isArray(repo.metrics) ? repo.metrics.length : 0,
+  };
+}
+
+function sameReviewContext(a, b) {
+  if (!a || typeof a !== 'object' || !b || typeof b !== 'object') return false;
+  return (
+    a.sourceId === b.sourceId &&
+    a.sourceVersion === b.sourceVersion &&
+    a.full_name === b.full_name &&
+    (a.language ?? null) === (b.language ?? null) &&
+    a.stars === b.stars &&
+    a.openrank === b.openrank &&
+    a.period === b.period &&
+    a.metricsLatestPeriod === b.metricsLatestPeriod &&
+    a.metricsCount === b.metricsCount
+  );
 }
 
 function keepExistingReview(existing, repoForRule) {
+  const context = reviewContextFor(repoForRule);
   if (
     existing &&
     typeof existing.review === 'string' &&
     existing.review.trim() &&
-    (existing.reviewSource === 'llm' || existing.reviewSource === 'rule')
+    (existing.reviewSource === 'llm' || existing.reviewSource === 'rule') &&
+    sameReviewContext(existing.reviewContext, context)
   ) {
-    return { review: existing.review, reviewSource: existing.reviewSource };
+    return { review: existing.review, reviewSource: existing.reviewSource, reviewContext: context };
   }
-  return { review: buildRuleReview(repoForRule), reviewSource: 'rule' };
+  return { review: buildRuleReview(repoForRule), reviewSource: 'rule', reviewContext: context };
 }
 
 function latestMetric(metrics, field) {
@@ -414,27 +464,72 @@ function metricFieldCoverage(metrics) {
   return fields.size;
 }
 
-async function fetchRepoMetricMaps(seedMetrics, previous) {
+function latestPeriodOfMap(map) {
+  if (!map || typeof map !== 'object') return null;
+  const periods = Object.keys(map).filter((key) => /^\d{4}-(0[1-9]|1[0-2])$/.test(key)).sort();
+  return periods.length ? periods[periods.length - 1] : null;
+}
+
+function filterMapToMaxPeriod(map, maxPeriod) {
+  if (!map || typeof map !== 'object') return {};
+  const result = {};
+  for (const [period, value] of Object.entries(map)) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) continue;
+    if (maxPeriod && period > maxPeriod) continue;
+    result[period] = value;
+  }
+  return result;
+}
+
+function sameMetricsSource(repo) {
+  return (
+    repo &&
+    repo.metricsSource &&
+    typeof repo.metricsSource === 'object' &&
+    repo.metricsSource.id === OPENDIGGER_SOURCE.id &&
+    repo.metricsSource.version === OPENDIGGER_SOURCE.version
+  );
+}
+
+async function fetchRepoMetricMaps(seedMetrics, previous, generatedAt) {
+  const maxPeriod = periodFromIso(generatedAt);
+  const previousCompatible = sameMetricsSource(previous);
+  const previousFieldStatus =
+    previousCompatible && previous.fieldStatus && typeof previous.fieldStatus === 'object'
+      ? previous.fieldStatus
+      : {};
   const previousMaps = {};
   for (const field of METRIC_FIELDS) {
-    previousMaps[field] = metricMapFromSeries(previous, field);
+    previousMaps[field] = previousCompatible
+      ? filterMapToMaxPeriod(metricMapFromSeries(previous?.metrics, field), maxPeriod)
+      : {};
   }
   const maps = {};
-  const stats = { requests: 0, succeeded: 0, notFound: 0, failures: 0 };
+  const fieldStatus = {};
+  const stats = {
+    requests: 0,
+    succeeded: 0,
+    notFound: 0,
+    failures: 0,
+    empty: 0,
+    fallback: 0,
+    missing: 0,
+  };
+  const owner = encodeURIComponent(seedMetrics.owner);
+  const repo = encodeURIComponent(seedMetrics.repo);
   for (const field of METRIC_FIELDS) {
     const endpoint = OPENDIGGER_ENDPOINTS[field];
-    const url = `${OPENDIGGER_BASE}/${encodeURIComponent(seedMetrics.owner)}/${encodeURIComponent(seedMetrics.repo)}/${endpoint}.json`;
+    const url = `${OPENDIGGER_BASE}/${owner}/${repo}/${endpoint}.json`;
     stats.requests += 1;
-    let lastError;
+    let lastError = null;
+    let succeeded = false;
+    let parsed = {};
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         const raw = await fetchJson(url, {}, OPENDIGGER_TIMEOUT_MS);
-        let parsed = extractMetricMap(field, raw);
-        if (Object.keys(parsed).length === 0 && Object.keys(previousMaps[field]).length > 0) {
-          parsed = previousMaps[field]; // preserve last-good if upstream returned an empty payload
-        }
-        maps[field] = parsed;
+        parsed = filterMapToMaxPeriod(extractMetricMap(field, raw), maxPeriod);
         stats.succeeded += 1;
+        succeeded = true;
         lastError = null;
         break;
       } catch (error) {
@@ -443,39 +538,169 @@ async function fetchRepoMetricMaps(seedMetrics, previous) {
         if (attempt < 2) await sleep(300 * (attempt + 1));
       }
     }
-    if (lastError) {
-      if (lastError.status === 404) stats.notFound += 1;
-      else stats.failures += 1;
-      maps[field] = previousMaps[field];
+    if (succeeded) {
+      const hasValues = Object.keys(parsed).length > 0;
+      maps[field] = hasValues ? parsed : {};
+      if (!hasValues) stats.empty += 1;
+      fieldStatus[field] = {
+        source: OPENDIGGER_SOURCE.id,
+        sourceVersion: OPENDIGGER_SOURCE.version,
+        status: hasValues ? 'measured' : 'missing',
+        latestPeriod: latestPeriodOfMap(maps[field]),
+        missing: !hasValues,
+        fetchedAt: generatedAt,
+      };
+      continue;
+    }
+    const isNotFound = lastError?.status === 404;
+    if (isNotFound) stats.notFound += 1;
+    else stats.failures += 1;
+    const fallbackMap = previousMaps[field];
+    const fallbackPeriod = latestPeriodOfMap(fallbackMap);
+    if (isNotFound) {
+      maps[field] = {};
+      stats.missing += 1;
+      fieldStatus[field] = {
+        source: OPENDIGGER_SOURCE.id,
+        sourceVersion: OPENDIGGER_SOURCE.version,
+        status: 'missing',
+        latestPeriod: null,
+        missing: true,
+        fetchedAt: generatedAt,
+        error: 'HTTP 404',
+      };
+    } else if (Object.keys(fallbackMap).length > 0 && previousCompatible) {
+      // Explicit, non-silent same-source fallback only. Old-source/seed data is never reused.
+      // Repeated fallback keeps the original measured timestamp instead of refreshing it.
+      const previousStatus = previousFieldStatus[field];
+      const measuredAt =
+        typeof previousStatus?.fetchedAt === 'string'
+          ? previousStatus.fetchedAt
+          : typeof previous?.metricsSource?.fetchedAt === 'string'
+            ? previous.metricsSource.fetchedAt
+            : null;
+      maps[field] = fallbackMap;
+      stats.fallback += 1;
+      fieldStatus[field] = {
+        source: OPENDIGGER_SOURCE.id,
+        sourceVersion: OPENDIGGER_SOURCE.version,
+        status: 'fallback',
+        latestPeriod: fallbackPeriod,
+        missing: false,
+        fetchedAt: measuredAt,
+        checkedAt: generatedAt,
+        fallbackFrom: previousStatus?.fetchedAt ?? previous?.metricsSource?.fetchedAt ?? null,
+        fallbackPeriod: fallbackPeriod ?? previousStatus?.latestPeriod ?? previous?.period ?? null,
+        error: lastError?.message ?? 'request failed',
+      };
+    } else {
+      maps[field] = {};
+      stats.missing += 1;
+      fieldStatus[field] = {
+        source: OPENDIGGER_SOURCE.id,
+        sourceVersion: OPENDIGGER_SOURCE.version,
+        status: 'missing',
+        latestPeriod: null,
+        missing: true,
+        fetchedAt: generatedAt,
+        error: lastError?.message ?? 'request failed',
+      };
     }
   }
-  return { maps, stats };
+  return { maps, stats, fieldStatus, previousCompatible };
 }
 
-async function main() {
-  const startedAt = new Date();
+function mergeAliases(...lists) {
+  const seen = new Set();
+  const out = [];
+  for (const list of lists) {
+    for (const alias of Array.isArray(list) ? list : []) {
+      if (typeof alias !== 'string' || !alias.includes('/')) continue;
+      const key = alias.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(alias);
+    }
+  }
+  return out;
+}
+
+function canonicalizeSeed(seed) {
+  const canonical =
+    typeof seed.live?.fullName === 'string' && seed.live.fullName.includes('/')
+      ? seed.live.fullName
+      : seed.full_name;
+  const [owner, repo] = canonical.split('/');
+  const aliases = mergeAliases(
+    seed.aliases,
+    seed.existing?.aliases,
+    seed.full_name.toLowerCase() !== canonical.toLowerCase() ? [seed.full_name] : [],
+    seed.existing?.full_name && seed.existing.full_name.toLowerCase() !== canonical.toLowerCase()
+      ? [seed.existing.full_name]
+      : [],
+  ).filter((alias) => alias.toLowerCase() !== canonical.toLowerCase());
+  return { ...seed, full_name: canonical, owner, repo, aliases };
+}
+
+function mergeCanonicalSeed(map, seed) {
+  const key = seed.full_name.toLowerCase();
+  const existing = map.get(key);
+  if (!existing) {
+    map.set(key, seed);
+    return;
+  }
+  existing.aliases = mergeAliases(existing.aliases, seed.aliases).filter(
+    (alias) => alias.toLowerCase() !== key,
+  );
+  existing.tags = [...new Set([...(existing.tags ?? []), ...(seed.tags ?? [])])];
+  if (seed.kind !== existing.kind) {
+    existing.extraSegments = [...new Set([...(existing.extraSegments ?? []), seed.kind])];
+  }
+  if (!existing.existing && seed.existing) existing.existing = seed.existing;
+  if (!existing.description && seed.description) existing.description = seed.description;
+  if (!existing.language && seed.language) existing.language = seed.language;
+  if (!isFiniteNumber(existing.stars) && isFiniteNumber(seed.stars)) existing.stars = seed.stars;
+  if (!existing.live && seed.live) {
+    existing.live = seed.live;
+    existing.liveFetchSource = seed.liveFetchSource;
+  }
+}
+
+export async function runSync(options = {}) {
+  PATHS = pathsForRoot(options.root ?? DEFAULT_ROOT);
+  runtime.fetchImpl = options.fetchImpl ?? fetch;
+  runtime.token = options.token ?? process.env.GITHUB_TOKEN?.trim() ?? '';
+  warnings.length = 0;
+  const startedAt = options.now instanceof Date ? options.now : new Date(options.now ?? Date.now());
   const generatedAt = startedAt.toISOString();
 
-  const legacyRaw = readJsonIfExists(LEGACY_PATH);
+  const legacyRaw = readJsonIfExists(PATHS.legacyPath);
   if (!Array.isArray(legacyRaw) || legacyRaw.length === 0) {
     throw new Error('scripts/legacy-repos.json is missing or empty');
   }
-  const curatedRaw = readJsonIfExists(CURATED_PATH);
+  const curatedRaw = readJsonIfExists(PATHS.curatedPath);
   const curatedList = Array.isArray(curatedRaw) ? curatedRaw : [];
   if (curatedList.length === 0) {
     throw new Error('scripts/curated-repos.json is missing or empty');
   }
-  const sourcesConfig = readJsonIfExists(SOURCES_PATH) ?? {};
+  const sourcesConfig = readJsonIfExists(PATHS.sourcesPath) ?? {};
   const searchQueries = Array.isArray(sourcesConfig.searchQueries) ? sourcesConfig.searchQueries : [];
   const manualRepos = Array.isArray(sourcesConfig.manualRepos) ? sourcesConfig.manualRepos : [];
 
-  const previous = readPreviousRepos();
+  const previous = readPreviousRepos(PATHS);
   const previousList = Array.isArray(previous) ? previous : [];
   const previousByKey = new Map();
   for (const repo of previousList) {
     if (repo && typeof repo.full_name === 'string') {
       previousByKey.set(repo.full_name.toLowerCase(), repo);
+      for (const alias of Array.isArray(repo.aliases) ? repo.aliases : []) {
+        if (typeof alias === 'string') previousByKey.set(alias.toLowerCase(), repo);
+      }
     }
+  }
+  let legacySourceReposIgnored = 0;
+  for (const repo of previousList) {
+    if (repo && !sameMetricsSource(repo)) legacySourceReposIgnored += 1;
   }
 
   const catalogSeeds = new Map(); // key -> seed (base kind: legacy | established)
@@ -489,7 +714,8 @@ async function main() {
     }
   }
 
-  // 1) Legacy baseline (always present).
+  // 1) Legacy baseline (always present). Seed stars/openrank are metadata only,
+  // never presented as current measurements.
   for (const base of legacyRaw) {
     if (!base || typeof base.full_name !== 'string' || !base.full_name.includes('/')) continue;
     const key = base.full_name.toLowerCase();
@@ -511,8 +737,6 @@ async function main() {
       createdAt: existing?.createdAt ?? null,
       pushedAt: existing?.pushedAt ?? null,
       addedAt: base.addedAt ?? existing?.addedAt ?? null,
-      baseOpenrank: isFiniteNumber(base.openrank) ? base.openrank : null,
-      basePeriod: base.period ?? null,
       domain: classifyDomain({ full_name: base.full_name, description, language, tags }),
       existing,
     });
@@ -656,9 +880,6 @@ async function main() {
     const isRadar = Array.isArray(repo.segments) && repo.segments.includes('radar');
     if (!isRadar) continue;
     if (!isFiniteNumber(repo.openrank) && !(Array.isArray(repo.metrics) && repo.metrics.length > 0)) continue;
-    if (!searchPartial && freshCandidates.size > 0) {
-      // Keep up to a small set of previous radar repos with OpenRank to preserve continuity.
-    }
     radarSeeds.set(key, {
       kind: 'radar',
       radarOrigin: 'previous',
@@ -678,25 +899,82 @@ async function main() {
     });
   }
 
-  // 5) Fetch OpenDigger multi-metric series for all seeds (catalog + radar candidates).
+  // 5) GitHub live metadata first: canonical current name (rename/redirect detection),
+  // total stars, archived/pushed timestamps. Rate-limit aware; cached fallback; skipped without token.
+  const seedsBeforeLive = [...catalogSeeds.values(), ...radarSeeds.values()];
+  const liveStats = await fetchLiveForRepos(seedsBeforeLive, previousByKey, generatedAt, {
+    enabled: options.enableGitHub ?? Boolean(runtime.token),
+  });
+  console.log(
+    `Live GitHub: ${liveStats.succeeded} fetched, ${liveStats.cached} cached, ${liveStats.missing} missing; requests=${liveStats.repoRequests + liveStats.releaseRequests}, failed=${liveStats.failed}, rateLimited=${liveStats.rateLimited}, remaining=${liveStats.remaining ?? '—'}`,
+  );
+
+  // Canonicalize renamed/transferred repos and deduplicate catalog entries while preserving aliases.
+  const canonicalCatalog = new Map();
+  for (const seed of catalogSeeds.values()) mergeCanonicalSeed(canonicalCatalog, canonicalizeSeed(seed));
+  const canonicalRadar = new Map();
+  for (const seed of radarSeeds.values()) {
+    const canonical = canonicalizeSeed(seed);
+    const key = canonical.full_name.toLowerCase();
+    if (canonicalCatalog.has(key)) {
+      const target = canonicalCatalog.get(key);
+      target.aliases = mergeAliases(target.aliases, canonical.aliases).filter(
+        (alias) => alias.toLowerCase() !== key,
+      );
+      continue;
+    }
+    mergeCanonicalSeed(canonicalRadar, canonical);
+  }
+  catalogSeeds.clear();
+  for (const [key, seed] of canonicalCatalog) catalogSeeds.set(key, seed);
+  radarSeeds.clear();
+  for (const [key, seed] of canonicalRadar) radarSeeds.set(key, seed);
+
+  // 6) Fetch OpenDigger multi-metric series at the canonical current name with original case.
   const allSeeds = [...catalogSeeds.values(), ...radarSeeds.values()];
   let nextSeed = 0;
-  const fetchStats = { requests: 0, succeeded: 0, notFound: 0, failures: 0, reposAttempted: 0 };
+  const fetchStats = {
+    requests: 0,
+    succeeded: 0,
+    notFound: 0,
+    failures: 0,
+    empty: 0,
+    fallback: 0,
+    missing: 0,
+    reposAttempted: 0,
+    fallbackRepos: 0,
+  };
   const metricsByKey = new Map();
+  const fieldStatusByKey = new Map();
 
   async function seedWorker() {
     while (nextSeed < allSeeds.length) {
       const seed = allSeeds[nextSeed];
       nextSeed += 1;
       const key = seed.full_name.toLowerCase();
-      const previousMetrics = Array.isArray(seed.existing?.metrics) ? seed.existing.metrics : [];
       fetchStats.reposAttempted += 1;
-      const { maps, stats } = await fetchRepoMetricMaps(seed, previousMetrics);
+      const { maps, stats, fieldStatus } = await fetchRepoMetricMaps(
+        seed,
+        seed.existing,
+        generatedAt,
+      );
       fetchStats.requests += stats.requests;
       fetchStats.succeeded += stats.succeeded;
       fetchStats.notFound += stats.notFound;
       fetchStats.failures += stats.failures;
-      metricsByKey.set(key, buildMultiMetricSeries(maps, { limit: DEFAULT_SERIES_MONTHS }));
+      fetchStats.empty += stats.empty;
+      fetchStats.fallback += stats.fallback;
+      fetchStats.missing += stats.missing;
+      if (stats.fallback > 0) fetchStats.fallbackRepos += 1;
+      metricsByKey.set(
+        key,
+        buildMultiMetricSeries(maps, {
+          limit: DEFAULT_SERIES_MONTHS,
+          maxPeriod: periodFromIso(generatedAt),
+          preserveLatestFields: ['openrank'],
+        }),
+      );
+      fieldStatusByKey.set(key, fieldStatus);
       if (fetchStats.reposAttempted % 25 === 0) {
         console.log(`OpenDigger fetched ${fetchStats.reposAttempted}/${allSeeds.length} repos`);
       }
@@ -704,33 +982,117 @@ async function main() {
   }
   await Promise.all(Array.from({ length: OPENDIGGER_CONCURRENCY }, seedWorker));
 
+  const measuredFields = Math.max(0, fetchStats.succeeded - fetchStats.empty);
+  const openrankAvailableCount = [...metricsByKey.values()].filter((series) =>
+    series.some((row) => isFiniteNumber(row.openrank)),
+  ).length;
+  const totalRequests = fetchStats.requests;
+  const unavailableRequests = fetchStats.notFound + fetchStats.empty + fetchStats.failures;
+  const severeOutage =
+    allSeeds.length > 1 &&
+    totalRequests > 0 &&
+    (measuredFields === 0 ||
+      fetchStats.failures === totalRequests ||
+      unavailableRequests >= Math.ceil(totalRequests * 0.95) ||
+      openrankAvailableCount === 0);
+  if (severeOutage) {
+    const errors = [
+      `OpenDigger source appears unavailable/mostly missing across ${allSeeds.length} repos: requests=${totalRequests}, measuredFields=${measuredFields}, openrankRepos=${openrankAvailableCount}, notFound=${fetchStats.notFound}, empty=${fetchStats.empty}, failures=${fetchStats.failures}. Keeping previous dataset untouched.`,
+    ];
+    console.error(errors[0]);
+    return { ok: false, errors };
+  }
+
   function materializeRepo(seed, metrics, segmentKind) {
     const existing = seed.existing;
+    const key = seed.full_name.toLowerCase();
     const openrankLatest = latestMetric(metrics, 'openrank');
-    let openrank = openrankLatest?.value ?? null;
-    let period = openrankLatest?.period ?? null;
-    if (openrank === null && seed.kind === 'legacy' && isFiniteNumber(seed.baseOpenrank)) {
-      openrank = seed.baseOpenrank;
-      period = seed.basePeriod ?? existing?.period ?? null;
-    }
+    const openrank = openrankLatest?.value ?? null;
+    const period = openrankLatest?.period ?? null;
+    const live = seed.live ?? existing?.live ?? null;
+    const liveFetchSource = seed.liveFetchSource ?? 'missing';
+    const liveStars = isFiniteNumber(live?.stars) ? live.stars : null;
+    // Seed/metadata Stars are never promoted to measured current totals. Only
+    // GitHub live metadata (fetched or an explicit cached live snapshot) supplies
+    // total stars, and a real 0 is preserved.
+    const stars = liveStars;
+    const totalStarsStatus =
+      liveStars !== null
+        ? liveFetchSource === 'fetched'
+          ? 'measured'
+          : liveFetchSource === 'cached'
+            ? 'cached'
+            : 'fallback'
+        : 'missing';
+    const metricFieldStatus = fieldStatusByKey.get(key) ?? {};
+    const fieldStatus = {
+      ...metricFieldStatus,
+      totalStars: {
+        source: GITHUB_LIVE_SOURCE,
+        status: totalStarsStatus,
+        latestPeriod: null,
+        missing: stars === null,
+        fetchedAt: live?.fetchedAt ?? null,
+        value: stars,
+      },
+      pushedAt: {
+        source: GITHUB_LIVE_SOURCE,
+        status: live?.pushedAt
+          ? liveFetchSource === 'fetched'
+            ? 'measured'
+            : 'cached'
+          : 'missing',
+        latestPeriod: null,
+        missing: !live?.pushedAt,
+        fetchedAt: live?.fetchedAt ?? null,
+      },
+      archived: {
+        source: GITHUB_LIVE_SOURCE,
+        status: live
+          ? liveFetchSource === 'fetched'
+            ? 'measured'
+            : 'cached'
+          : 'missing',
+        latestPeriod: null,
+        missing: !live,
+        fetchedAt: live?.fetchedAt ?? null,
+        value: live ? Boolean(live.archived) : null,
+      },
+    };
+    const segments = [
+      ...new Set([
+        segmentKind,
+        ...(Array.isArray(seed.extraSegments) ? seed.extraSegments : []),
+      ]),
+    ];
+    if (isFiniteNumber(openrank) && openrank >= HIGH_SCORE_THRESHOLD) segments.push('high-score');
     const baseRepo = {
       full_name: seed.full_name,
       owner: seed.owner,
       repo: seed.repo,
       description: seed.description ?? null,
       language: seed.language ?? null,
-      stars: isFiniteNumber(seed.stars) ? seed.stars : isFiniteNumber(existing?.stars) ? existing.stars : null,
+      stars,
       openrank,
       period,
       tags: Array.isArray(seed.tags) ? seed.tags : [],
-      segments: segmentsFor(segmentKind, openrank),
+      segments,
       domain: ALLOWED_DOMAINS.includes(seed.domain) ? seed.domain : classifyDomain(seed),
       source: seed.source,
-      createdAt: seed.createdAt ?? null,
-      pushedAt: seed.pushedAt ?? null,
+      createdAt: live?.createdAt ?? seed.createdAt ?? existing?.createdAt ?? null,
+      pushedAt: live?.pushedAt ?? seed.pushedAt ?? existing?.pushedAt ?? null,
       addedAt: seed.addedAt ?? existing?.addedAt ?? null,
       metrics,
-      live: existing?.live ?? null,
+      metricsSource: {
+        id: OPENDIGGER_SOURCE.id,
+        baseUrl: OPENDIGGER_SOURCE.baseUrl,
+        version: OPENDIGGER_SOURCE.version,
+        fetchedAt: generatedAt,
+        windowMonths: DEFAULT_SERIES_MONTHS,
+      },
+      fieldStatus,
+      ...(seed.aliases.length > 0 ? { aliases: seed.aliases } : {}),
+      live,
       forecast: null,
       forecastReason: null,
     };
@@ -773,7 +1135,6 @@ async function main() {
     );
 
   let selectedRadar = radarCandidates.slice(0, MAX_RADAR_REPOS);
-  // Preserve some previously discovered radar repos on partial search failures.
   if (searchPartial) {
     const previousRadar = radarCandidates.filter((item) => item.seed.radarOrigin === 'previous');
     const freshRadar = radarCandidates.filter((item) => item.seed.radarOrigin === 'fresh');
@@ -796,21 +1157,34 @@ async function main() {
     `Catalog: catalogSeeds=${catalogSeeds.size}, total repos materialized=${repos.length}, radar selected=${selectedRadar.length}/${radarSeeds.size} candidates`,
   );
 
-  // 5b) Live GitHub metadata (rate-limit aware; cached fallback; skipped without token).
-  const liveStats = await fetchLiveForRepos(repos, previousByKey, generatedAt);
-  console.log(
-    `Live GitHub: ${liveStats.succeeded} fetched, ${liveStats.cached} cached, ${liveStats.missing} missing; requests=${liveStats.repoRequests + liveStats.releaseRequests}, failed=${liveStats.failed}, rateLimited=${liveStats.rateLimited}, remaining=${liveStats.remaining ?? '—'}`,
-  );
+  // 7) Catalog-wide cross-month quality check before forecasts/health.
+  const qualityAnomalies = detectCrossMonthAnomalies(repos);
 
-  // 5c) Forecast next 6 months of OpenRank from each repo's stored monthly series.
+  // Forecast next 6 months only from current-source metrics with known dates.
   for (const repo of repos) {
-    const { forecast, reason } = forecastOpenrank(repo.metrics);
-    repo.forecast = forecast;
+    const openrankStatus = repo.fieldStatus?.openrank?.status;
+    const trusted = openrankStatus === 'measured' || openrankStatus === 'fallback';
+    if (!trusted) {
+      repo.forecast = null;
+      repo.forecastReason = repo.metrics.some((row) => isFiniteNumber(row.openrank))
+        ? 'untrusted_source'
+        : 'missing_series';
+      continue;
+    }
+    const { forecast, reason } = forecastOpenrank(repo.metrics, {
+      now: generatedAt,
+      sourceId: OPENDIGGER_SOURCE.id,
+      expectedSourceId: OPENDIGGER_SOURCE.id,
+    });
+    repo.forecast = applyQualityToForecast(forecast, qualityAnomalies, repo.metrics);
     repo.forecastReason = reason;
   }
 
-  // 6) Health model + risk flags + summaries.
-  const { healthByKey, catalog: healthCatalog } = computeCatalogHealth(repos);
+  // 8) Health model + risk flags + summaries (freshness-aware at generatedAt).
+  const { healthByKey, catalog: healthCatalog } = computeCatalogHealth(repos, {
+    asOf: generatedAt,
+    qualityAnomalies,
+  });
   for (const repo of repos) {
     repo.health = healthByKey.get(repo.full_name.toLowerCase());
   }
@@ -825,22 +1199,29 @@ async function main() {
     return a.full_name.localeCompare(b.full_name);
   });
 
-  // 7) Validate before writing anything.
   const validation = validateDataset(repos);
   if (!validation.ok) {
     console.error('Generated dataset is invalid; keeping previous files untouched.');
     for (const error of validation.errors.slice(0, 25)) console.error(`  - ${error}`);
-    process.exitCode = 1;
-    return;
+    return { ok: false, errors: validation.errors };
   }
   const insights = buildInsights(repos, { generatedAt });
   const insightsValidation = validateInsights(insights, repos);
   if (!insightsValidation.ok) {
     console.error('Generated insights are invalid; keeping previous files untouched.');
     for (const error of insightsValidation.errors.slice(0, 25)) console.error(`  - ${error}`);
-    process.exitCode = 1;
-    return;
+    return { ok: false, errors: insightsValidation.errors };
   }
+
+  const latestPeriod = healthCatalog.latestPeriod;
+  const latestFreshness = getMetricsFreshness(latestPeriod, generatedAt);
+  const forecastExpiredCount = repos.filter(
+    (repo) => repo.forecast && getForecastFreshness(repo.forecast, generatedAt).expired,
+  ).length;
+  const forecastFreshCount = repos.filter(
+    (repo) => repo.forecast && !getForecastFreshness(repo.forecast, generatedAt).expired,
+  ).length;
+  const resolvedJson = (value) => JSON.parse(JSON.stringify(value));
 
   const counts = {
     total: repos.length,
@@ -865,12 +1246,22 @@ async function main() {
     liveActivity: healthCatalog.liveActivityCounts,
     liveGuardrailTriggered: healthCatalog.liveGuardrailTriggered,
     liveGuardrailDowngraded: healthCatalog.liveGuardrailDowngraded,
-    withForecast: repos.filter((repo) => repo.forecast !== null).length,
+    withForecast: forecastFreshCount,
+    withForecastHistory: repos.filter((repo) => repo.forecast !== null).length,
+    withFreshForecast: forecastFreshCount,
+    expiredForecasts: forecastExpiredCount,
     forecastDirections: {
-      rising: repos.filter((repo) => repo.forecast?.direction === 'rising').length,
-      stable: repos.filter((repo) => repo.forecast?.direction === 'stable').length,
-      falling: repos.filter((repo) => repo.forecast?.direction === 'falling').length,
+      rising: repos.filter((repo) => repo.forecast && !repo.forecast.expired && repo.forecast.direction === 'rising').length,
+      stable: repos.filter((repo) => repo.forecast && !repo.forecast.expired && repo.forecast.direction === 'stable').length,
+      falling: repos.filter((repo) => repo.forecast && !repo.forecast.expired && repo.forecast.direction === 'falling').length,
     },
+    renamedRepos: repos.filter((repo) => Array.isArray(repo.aliases) && repo.aliases.length > 0).length,
+    aliases: repos.reduce((sum, repo) => sum + (repo.aliases?.length ?? 0), 0),
+    expiredSamples: repos.filter(
+      (repo) =>
+        getMetricsFreshness(repo.period, generatedAt).expired ||
+        getMetricsFreshness(repo.metrics?.[repo.metrics.length - 1]?.period, generatedAt).expired,
+    ).length,
     languages: new Set(repos.map((repo) => repo.language).filter(Boolean)).size,
     domains: healthCatalog.domainCounts,
     verdicts: healthCatalog.verdictCounts,
@@ -886,7 +1277,7 @@ async function main() {
   const opendiggerStatus =
     fetchStats.requests === 0
       ? 'skipped'
-      : fetchStats.failures === 0
+      : fetchStats.failures === 0 && fetchStats.fallback === 0
         ? 'ok'
         : fetchStats.succeeded > 0
           ? 'partial'
@@ -914,10 +1305,39 @@ async function main() {
   const liveFetchedAt =
     liveStats.succeeded > 0 ? generatedAt : liveFetchTimes[liveFetchTimes.length - 1] ?? null;
 
+  const fieldCoverage = {};
+  for (const field of METRIC_FIELDS) {
+    const statuses = repos.map((repo) => repo.fieldStatus?.[field]).filter(Boolean);
+    const present = statuses.filter((status) => !status.missing).length;
+    const missing = statuses.filter((status) => status.missing).length;
+    const fallback = statuses.filter((status) => status.status === 'fallback').length;
+    const periods = statuses
+      .map((status) => status.latestPeriod)
+      .filter((value) => typeof value === 'string')
+      .sort();
+    fieldCoverage[field] = {
+      present,
+      missing,
+      fallback,
+      coverage: repos.length > 0 ? Math.round((present / repos.length) * 1000) / 10 : 0,
+      latestPeriod: periods.length ? periods[periods.length - 1] : null,
+    };
+  }
+  const starsStatusCounts = { measured: 0, cached: 0, fallback: 0, seed: 0, missing: 0 };
+  for (const repo of repos) {
+    const status = repo.fieldStatus?.totalStars?.status ?? 'missing';
+    starsStatusCounts[status] = (starsStatusCounts[status] ?? 0) + 1;
+  }
+
   const meta = {
     generatedAt,
-    latestPeriod: healthCatalog.latestPeriod,
+    latestPeriod,
     liveFetchedAt,
+    dataSource: resolvedJson({
+      pipelineVersion: DATA_PIPELINE_VERSION,
+      opendigger: OPENDIGGER_SOURCE,
+      freshnessPolicy: FRESHNESS_POLICY,
+    }),
     counts,
     sources: {
       legacy: { file: 'scripts/legacy-repos.json', count: counts.legacy },
@@ -939,16 +1359,25 @@ async function main() {
       },
       opendigger: {
         status: opendiggerStatus,
+        sourceId: OPENDIGGER_SOURCE.id,
+        sourceVersion: OPENDIGGER_SOURCE.version,
+        root: OPENDIGGER_SOURCE.baseUrl,
         endpoints: Object.values(OPENDIGGER_ENDPOINTS),
         reposAttempted: fetchStats.reposAttempted,
         requests: fetchStats.requests,
         succeeded: fetchStats.succeeded,
         notFound: fetchStats.notFound,
+        empty: fetchStats.empty,
         failures: fetchStats.failures,
+        fallbackFields: fetchStats.fallback,
+        fallbackRepos: fetchStats.fallbackRepos,
+        missingFields: fetchStats.missing,
+        legacySourceReposIgnored: legacySourceReposIgnored,
       },
       live: {
         status: liveStatus,
         enabled: liveStats.enabled,
+        source: GITHUB_LIVE_SOURCE,
         endpoints: ['repos/:owner/:repo', 'repos/:owner/:repo/releases/latest'],
         considered: liveStats.considered,
         attempted: liveStats.attempted,
@@ -970,7 +1399,28 @@ async function main() {
         manuallyFetched < validManualRepos.length ||
         liveStatus === 'partial' ||
         liveStats.failed > 0 ||
-        liveStats.rateLimited > 0,
+        liveStats.rateLimited > 0 ||
+        fetchStats.failures > 0 ||
+        fetchStats.fallback > 0,
+    },
+    monitoring: {
+      asOf: generatedAt,
+      latestPeriod,
+      metricsFreshness: latestFreshness,
+      expiredSamples: counts.expiredSamples,
+      fields: fieldCoverage,
+      fallbackFields: fetchStats.fallback,
+      missingFields: fetchStats.missing,
+      stars: starsStatusCounts,
+      aliases: { repos: counts.renamedRepos, total: counts.aliases },
+      forecasts: {
+        total: forecastFreshCount,
+        fresh: forecastFreshCount,
+        history: counts.withForecastHistory,
+        expired: forecastExpiredCount,
+      },
+      qualityPolicy: resolvedJson(QUALITY_POLICY),
+      qualityAnomalies: resolvedJson(qualityAnomalies),
     },
     healthModel: buildHealthModelMeta(healthCatalog),
     insights: {
@@ -985,7 +1435,28 @@ async function main() {
   if (fetchStats.failures > 0) {
     meta.warnings = [
       ...meta.warnings,
-      `OpenDigger 有 ${fetchStats.failures} 次请求失败（非 404），已尽量复用上次成功数据。`,
+      `OpenDigger 有 ${fetchStats.failures} 次请求失败（非 404），仅在同源旧快照可用时显式标记 fallback，未混用旧源或种子数据。`,
+    ].slice(0, MAX_WARNINGS);
+  }
+  if (fetchStats.fallback > 0) {
+    meta.warnings = [
+      ...meta.warnings,
+      `OpenDigger 有 ${fetchStats.fallback} 个字段使用同源上次成功值（fallback，已按字段标记）。`,
+    ].slice(0, MAX_WARNINGS);
+  }
+  if (latestFreshness.expired) {
+    meta.warnings = [
+      ...meta.warnings,
+      `OpenDigger 最新月度样本 ${latestPeriod ?? '—'} 相对 ${generatedAt.slice(0, 10)} 已过期（约 ${latestFreshness.lagMonths} 个月），健康置信度已降级且不展示过期预测。`,
+    ].slice(0, MAX_WARNINGS);
+  }
+  if (qualityAnomalies.length > 0) {
+    const summary = qualityAnomalies
+      .map((item) => `${item.period}(${item.fields.map((field) => field.field).join('/')}, ~${item.pairedRepos} repos)`)
+      .join('；');
+    meta.warnings = [
+      ...meta.warnings,
+      `检测到全目录跨月批量突变：${summary}。仅作为数据质量提示，不推断上游或具体成因，不修改原值；跨月比较可能偏移，相关预测置信度已降级为参考。`,
     ].slice(0, MAX_WARNINGS);
   }
   if (liveStats.rateLimited > 0 || liveStats.skippedForBudget > 0) {
@@ -995,41 +1466,39 @@ async function main() {
     ].slice(0, MAX_WARNINGS);
   }
 
-  // Build and validate the lightweight index + per-repo shards before touching old files.
   const index = buildIndex(repos, { generatedAt });
   const indexValidation = validateIndex(index, repos);
   if (!indexValidation.ok) {
     console.error('Generated index is invalid; keeping previous files untouched.');
     for (const error of indexValidation.errors.slice(0, 25)) console.error(`  - ${error}`);
-    process.exitCode = 1;
-    return;
+    return { ok: false, errors: indexValidation.errors };
   }
 
-  mkdirSync(DATA_DIR, { recursive: true });
-  rmSync(SHARD_DIR_PATH, { recursive: true, force: true });
-  mkdirSync(SHARD_DIR_PATH, { recursive: true });
-  rmSync(BADGES_DIR, { recursive: true, force: true });
-  mkdirSync(BADGES_DIR, { recursive: true });
+  mkdirSync(PATHS.dataDir, { recursive: true });
+  rmSync(PATHS.shardDirPath, { recursive: true, force: true });
+  mkdirSync(PATHS.shardDirPath, { recursive: true });
+  rmSync(PATHS.badgesDir, { recursive: true, force: true });
+  mkdirSync(PATHS.badgesDir, { recursive: true });
   const shardNames = new Set();
   const badgeSlugs = new Set();
   for (const repo of repos) {
     const filename = repoShardFilename(repo.full_name);
     if (shardNames.has(filename)) throw new Error(`Duplicate shard filename ${filename}`);
     shardNames.add(filename);
-    writeFileSync(path.join(SHARD_DIR_PATH, filename), `${JSON.stringify(repo)}\n`);
+    writeFileSync(path.join(PATHS.shardDirPath, filename), `${JSON.stringify(repo)}\n`);
     const slug = badgeSlugFor(repo.full_name);
     if (badgeSlugs.has(slug)) throw new Error(`Duplicate badge slug ${slug}`);
     badgeSlugs.add(slug);
-    writeFileSync(path.join(BADGES_DIR, `${slug}.json`), `${JSON.stringify(buildHealthBadge(repo))}\n`);
+    writeFileSync(path.join(PATHS.badgesDir, `${slug}.json`), `${JSON.stringify(buildHealthBadge(repo))}\n`);
   }
   const indexJson = `${JSON.stringify(index)}\n`;
-  writeFileSync(INDEX_PATH, indexJson);
-  writeFileSync(INSIGHTS_PATH, `${JSON.stringify(insights, null, 2)}\n`);
-  writeFileSync(META_PATH, `${JSON.stringify(meta, null, 2)}\n`);
-  if (existsSync(LEGACY_REPOS_PATH)) rmSync(LEGACY_REPOS_PATH, { force: true });
+  writeFileSync(PATHS.indexPath, indexJson);
+  writeFileSync(PATHS.insightsPath, `${JSON.stringify(insights, null, 2)}\n`);
+  writeFileSync(PATHS.metaPath, `${JSON.stringify(meta, null, 2)}\n`);
+  if (existsSync(PATHS.legacyReposPath)) rmSync(PATHS.legacyReposPath, { force: true });
 
   console.log(
-    `Wrote ${counts.total} repos (legacy=${counts.legacy}, established=${counts.established}, radar=${counts.radar}, withOpenrank=${counts.withOpenrank}, withCompleteMetrics=${counts.withCompleteMetrics}, withHealth=${counts.withHealth}, highConfidence=${counts.highConfidence})`,
+    `Wrote ${counts.total} repos (legacy=${counts.legacy}, established=${counts.established}, radar=${counts.radar}, withOpenrank=${counts.withOpenrank}, withCompleteMetrics=${counts.withCompleteMetrics}, withHealth=${counts.withHealth}, highConfidence=${counts.highConfidence}, renamed=${counts.renamedRepos}, expiredForecasts=${counts.expiredForecasts})`,
   );
   console.log(
     `Health verdicts: ${Object.entries(counts.verdicts)
@@ -1039,17 +1508,25 @@ async function main() {
       .join(', ')}`,
   );
   console.log(
-    `GitHub search ${searchSucceeded}/${searchQueries.length}, manual ${manuallyFetched}/${validManualRepos.length}; OpenDigger ${fetchStats.succeeded}/${fetchStats.requests} requests ok (404=${fetchStats.notFound}, failures=${fetchStats.failures})`,
+    `GitHub search ${searchSucceeded}/${searchQueries.length}, manual ${manuallyFetched}/${validManualRepos.length}; OpenDigger ${fetchStats.succeeded}/${fetchStats.requests} requests ok (404=${fetchStats.notFound}, empty=${fetchStats.empty}, failures=${fetchStats.failures}, fallback=${fetchStats.fallback})`,
   );
   console.log(
-    `Live GitHub ${liveStatus}: fetched=${liveStats.succeeded}, cached=${liveStats.cached}, missing=${liveStats.missing}, requests=${liveStats.repoRequests + liveStats.releaseRequests}; Forecast ${counts.withForecast}/${counts.total} (rising=${counts.forecastDirections.rising}, stable=${counts.forecastDirections.stable}, falling=${counts.forecastDirections.falling})`,
+    `Live GitHub ${liveStatus}: fetched=${liveStats.succeeded}, cached=${liveStats.cached}, missing=${liveStats.missing}, requests=${liveStats.repoRequests + liveStats.releaseRequests}; Forecast available=${counts.withForecast}/${counts.total} (history=${counts.withForecastHistory}, fresh=${forecastFreshCount}, expired=${forecastExpiredCount}, rising=${counts.forecastDirections.rising}, stable=${counts.forecastDirections.stable}, falling=${counts.forecastDirections.falling})`,
   );
   console.log(
-    `Output: ${path.relative(ROOT, INDEX_PATH)} (${Buffer.byteLength(indexJson)} bytes), ${repos.length} shard(s) under ${path.relative(ROOT, SHARD_DIR_PATH)}, ${repos.length} badge(s) under ${path.relative(ROOT, BADGES_DIR)}, ${path.relative(ROOT, INSIGHTS_PATH)}, ${path.relative(ROOT, META_PATH)}`,
+    `Output: ${path.relative(PATHS.root, PATHS.indexPath)} (${Buffer.byteLength(indexJson)} bytes), ${repos.length} shard(s) under ${path.relative(PATHS.root, PATHS.shardDirPath)}, ${repos.length} badge(s) under ${path.relative(PATHS.root, PATHS.badgesDir)}, ${path.relative(PATHS.root, PATHS.insightsPath)}, ${path.relative(PATHS.root, PATHS.metaPath)}`,
   );
+  return { ok: true, repos, meta, counts, insights };
 }
 
-main().catch((error) => {
-  console.error(`Sync failed: ${error.message}`);
-  process.exitCode = 1;
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  runSync().then(
+    (result) => {
+      if (!result.ok) process.exitCode = 1;
+    },
+    (error) => {
+      console.error(`Sync failed: ${error.message}`);
+      process.exitCode = 1;
+    },
+  );
+}

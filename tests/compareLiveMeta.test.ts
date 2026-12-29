@@ -70,7 +70,7 @@ function mockFetch(): FetchLike {
         html_url: 'https://github.com/octo/demo/releases/tag/v1.2.3',
       });
     }
-    if (input.startsWith('https://oss.x-lab.info/open_digger/github/octo/demo/')) {
+    if (input.startsWith('https://oss.open-digger.cn/github/octo/demo/')) {
       const endpoint = input.split('/').pop()?.replace(/\.json$/, '') ?? '';
       if (endpoint === 'issue_response_time') {
         return jsonResponse({

@@ -1,5 +1,6 @@
 import type { DimensionKey, Repo } from '../types';
 import type { Lang } from './i18nDict';
+import { toggleRepoInList } from './aliasPrefs';
 import {
   CONFIDENCE_LABELS,
   CONFIDENCE_LABELS_EN,
@@ -27,15 +28,9 @@ export function toggleCompareList(
   list: string[],
   fullName: string,
   max = MAX_COMPARE,
+  aliases: string[] = [],
 ): ToggleCompareResult {
-  const exists = list.includes(fullName);
-  if (exists) {
-    return { list: list.filter((item) => item !== fullName), added: false, limitReached: false };
-  }
-  if (list.length >= max) {
-    return { list, added: false, limitReached: true };
-  }
-  return { list: [...list, fullName], added: true, limitReached: false };
+  return toggleRepoInList(list, { full_name: fullName, aliases }, max);
 }
 
 export interface ResolvedCompare {
@@ -46,17 +41,27 @@ export interface ResolvedCompare {
 
 export function resolveCompareRepos(repos: Repo[], names: string[]): ResolvedCompare {
   const map = new Map<string, Repo>();
-  for (const repo of repos) map.set(repo.full_name.toLowerCase(), repo);
+  for (const repo of repos) {
+    map.set(repo.full_name.toLowerCase(), repo);
+    for (const alias of repo.aliases ?? []) map.set(alias.toLowerCase(), repo);
+  }
   const found: Repo[] = [];
   const missing: string[] = [];
-  const seen = new Set<string>();
+  const seenNames = new Set<string>();
+  const seenCanonical = new Set<string>();
   for (const name of names) {
     const key = name.trim().toLowerCase();
-    if (!key || !key.includes('/') || seen.has(key)) continue;
-    seen.add(key);
+    if (!key || !key.includes('/') || seenNames.has(key)) continue;
+    seenNames.add(key);
     const repo = map.get(key);
-    if (repo) found.push(repo);
-    else missing.push(name.trim());
+    if (!repo) {
+      missing.push(name.trim());
+      continue;
+    }
+    const canonicalKey = repo.full_name.toLowerCase();
+    if (seenCanonical.has(canonicalKey)) continue;
+    seenCanonical.add(canonicalKey);
+    found.push(repo);
   }
   return {
     found: found.slice(0, MAX_COMPARE),

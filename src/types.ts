@@ -42,9 +42,42 @@ export interface RiskFlag {
   label_en: string;
   evidence: string;
   evidence_en?: string;
+  evidencePeriods?: string[];
+  evidenceFields?: string[];
 }
 
 export type LiveActivityStatus = 'active' | 'quiet' | 'stale' | 'archived' | 'unknown';
+
+export interface FieldStatus {
+  source: string;
+  sourceVersion?: string;
+  status: 'measured' | 'missing' | 'fallback' | 'seed' | 'cached';
+  latestPeriod: string | null;
+  missing?: boolean;
+  fetchedAt?: string | null;
+  fallbackFrom?: string | null;
+  fallbackPeriod?: string | null;
+  error?: string;
+  value?: number | boolean | null;
+}
+
+export interface MetricsSourceInfo {
+  id: string;
+  baseUrl: string;
+  version: string;
+  fetchedAt?: string;
+  windowMonths?: number;
+}
+
+export interface DataFreshness {
+  asOf: string | null;
+  latestPeriod: string | null;
+  lagMonths: number | null;
+  stale: boolean;
+  expired: boolean;
+  status: string;
+  forecastExpired?: boolean;
+}
 
 export interface LiveActivity {
   status: LiveActivityStatus;
@@ -111,6 +144,11 @@ export interface ForecastInfo {
   backtestPoints: number;
   volatilityPct: number | null;
   bandPct: number;
+  sourceId?: string;
+  expired?: boolean;
+  freshnessStatus?: string;
+  qualityAdjusted?: boolean;
+  qualityPeriods?: string[];
 }
 
 export interface HealthInfo {
@@ -147,6 +185,8 @@ export interface ForecastSummary {
   changePct: number | null;
   confidence: ConfidenceKey;
   sourcePeriod: string;
+  expired?: boolean;
+  freshnessStatus?: string;
 }
 
 /** Lightweight catalog entry loaded from public/data/index.json. */
@@ -163,9 +203,11 @@ export interface IndexRepo {
   segments: Segment[];
   domain: Domain;
   source: RepoSource;
+  aliases?: string[];
   createdAt: string | null;
   pushedAt: string | null;
   health: HealthInfo;
+  dataFreshness?: DataFreshness;
   live: LiveSummary | null;
   forecast: ForecastSummary | null;
 }
@@ -174,6 +216,8 @@ export interface IndexRepo {
 export interface Repo extends Omit<IndexRepo, 'live' | 'forecast'> {
   addedAt: string | null;
   metrics: RepoMetric[];
+  metricsSource?: MetricsSourceInfo;
+  fieldStatus?: Record<string, FieldStatus>;
   live: LiveInfo | null;
   forecast: ForecastInfo | null;
   forecastReason: string | null;
@@ -229,6 +273,8 @@ export interface HealthModelReferenceQuantiles {
 export interface DatasetMeta {
   generatedAt: string;
   latestPeriod?: string | null;
+  dataSource?: Record<string, unknown>;
+  monitoring?: Record<string, unknown>;
   liveFetchedAt?: string | null;
   reviewsUpdatedAt?: string;
   counts?: {
@@ -249,6 +295,11 @@ export interface DatasetMeta {
     liveGuardrailTriggered?: number;
     liveGuardrailDowngraded?: number;
     withForecast?: number;
+    withFreshForecast?: number;
+    expiredForecasts?: number;
+    renamedRepos?: number;
+    aliases?: number;
+    expiredSamples?: number;
     forecastDirections?: Record<string, number>;
     languages?: number;
     domains?: Record<string, number>;

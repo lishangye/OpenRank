@@ -34,6 +34,8 @@ import {
   formatSignedPercent,
 } from '../lib/health';
 import { useI18n } from '../lib/i18n';
+import { datasetFreshness } from '../lib/freshness';
+import { metaQualityAnomalies } from '../lib/quality';
 import type { TranslationKey } from '../lib/i18nDict';
 import { OPEN_SODA_AWARD_URL, REPO_REQUEST_URL } from '../lib/links';
 import { formatInsightReason, formatInsightVerdictLabel } from '../lib/insights';
@@ -66,10 +68,10 @@ interface HomeViewProps {
   meta: DatasetMeta | null;
   insights: Insights | null;
   favorites: ReadonlySet<string>;
-  onToggleFavorite: (fullName: string) => void;
+  onToggleFavorite: (fullName: string, aliases?: string[]) => void;
   notes: Record<string, string>;
   compare: ReadonlySet<string>;
-  onToggleCompare: (fullName: string) => ToggleCompareResult;
+  onToggleCompare: (fullName: string, aliases?: string[]) => ToggleCompareResult;
 }
 
 const SORT_OPTIONS: Array<{ value: SortKey; labelKey: TranslationKey }> = [
@@ -166,7 +168,21 @@ export function HomeView({
     return map;
   }, [repos]);
   const latestPeriod = meta?.latestPeriod ?? null;
+  const freshnessAsOf = useMemo(() => new Date().toISOString(), []);
+  const freshness = useMemo(
+    () => datasetFreshness(meta, freshnessAsOf),
+    [meta, freshnessAsOf],
+  );
+  const effectiveInsights = useMemo(() => {
+    if (!insights) return null;
+    return freshness.expired ? { ...insights, forecasts: [] } : insights;
+  }, [insights, freshness.expired]);
+  const effectiveHighConfidence = useMemo(
+    () => repos.filter((repo) => repo.health.confidence === 'high').length,
+    [repos],
+  );
   const topHealth = useMemo(() => sortRepos(repos, 'health').slice(0, 3), [repos]);
+  const qualityAnomalies = useMemo(() => metaQualityAnomalies(meta), [meta]);
   const directoryGroups = useMemo(() => {
     const groups = new Map<string, IndexRepo[]>();
     for (const repo of repos) {
@@ -219,8 +235,8 @@ export function HomeView({
     setCompareNotice('');
   }
 
-  function handleToggleCompare(fullName: string) {
-    const result = onToggleCompare(fullName);
+  function handleToggleCompare(fullName: string, aliases: string[] = []) {
+    const result = onToggleCompare(fullName, aliases);
     setCompareNotice(result.limitReached ? t('home.compareLimit') : '');
   }
 
@@ -357,9 +373,16 @@ export function HomeView({
           <span className="meta-chip meta-chip-accent">
             {t('home.meta.scored', { count: formatInteger(meta?.counts?.withHealth ?? repos.filter((r) => r.health.score !== null).length) })}
           </span>
-          <span className="meta-chip">{t('home.meta.highConfidence', { count: formatInteger(meta?.counts?.highConfidence ?? 0) })}</span>
+          <span className="meta-chip">{t('home.meta.highConfidence', { count: formatInteger(effectiveHighConfidence) })}</span>
           <span className="meta-chip">{t('home.meta.domains', { count: domains.length })}</span>
           <span className="meta-chip">{t('home.meta.latestPeriod', { period: latestPeriod ?? '—' })}</span>
+          {freshness.stale || freshness.expired ? (
+            <span className="meta-chip meta-chip-warning">
+              {t(freshness.expired ? 'home.meta.sampleExpired' : 'home.meta.sampleStale', {
+                months: freshness.lagMonths ?? '—',
+              })}
+            </span>
+          ) : null}
           {meta?.liveFetchedAt ? (
             <span className="meta-chip">{t('home.meta.liveFetched', { date: formatDateTime(meta.liveFetchedAt) })}</span>
           ) : null}
@@ -368,6 +391,21 @@ export function HomeView({
           </a>
         </div>
       </section>
+
+      {qualityAnomalies.length > 0 ? (
+        <section className="panel quality-banner" role="note" aria-labelledby="quality-banner-title">
+          <h2 id="quality-banner-title">{t('quality.bannerTitle')}</h2>
+          {qualityAnomalies.map((anomaly) => (
+            <p key={anomaly.id}>
+              {t('quality.bannerBody', {
+                period: anomaly.period,
+                fields: anomaly.fields.map((field) => field.field).join(', '),
+                samples: anomaly.pairedRepos ?? anomaly.sampleSize,
+              })}
+            </p>
+          ))}
+        </section>
+      ) : null}
 
       <section className="panel dev-promo" aria-labelledby="dev-promo-title">
         <div>
@@ -418,7 +456,7 @@ export function HomeView({
         </section>
       ) : null}
 
-      <InsightsRadar insights={insights} repoMap={repoMap} compare={compare} onToggleCompare={handleToggleCompare} />
+      <InsightsRadar insights={effectiveInsights} repoMap={repoMap} compare={compare} onToggleCompare={handleToggleCompare} />
 
       {topHealth.length > 0 ? (
         <section className="quick-picks" aria-label={t('home.quickPicks')}>
@@ -716,7 +754,7 @@ function InsightsRadar({
   insights: Insights | null;
   repoMap: Map<string, IndexRepo>;
   compare: ReadonlySet<string>;
-  onToggleCompare: (fullName: string) => void;
+  onToggleCompare: (fullName: string, aliases?: string[]) => void;
 }) {
   const { t } = useI18n();
   if (!insights) {
@@ -782,7 +820,7 @@ function InsightCard({
   repo: IndexRepo | undefined;
   compareChecked: boolean;
   compareDisabled: boolean;
-  onToggleCompare: (fullName: string) => void;
+  onToggleCompare: (fullName: string, aliases?: string[]) => void;
 }) {
   const { lang, t } = useI18n();
   return (
@@ -808,7 +846,7 @@ function InsightCard({
               type="checkbox"
               checked={compareChecked}
               disabled={compareDisabled}
-              onChange={() => onToggleCompare(pick.full_name)}
+              onChange={() => onToggleCompare(pick.full_name, repo?.aliases)}
             />
             <span>{t('common.compare')}</span>
           </label>
@@ -825,8 +863,8 @@ interface RepoCardProps {
   hasNote: boolean;
   compareChecked: boolean;
   compareDisabled: boolean;
-  onToggleFavorite: (fullName: string) => void;
-  onToggleCompare: (fullName: string) => void;
+  onToggleFavorite: (fullName: string, aliases?: string[]) => void;
+  onToggleCompare: (fullName: string, aliases?: string[]) => void;
 }
 
 function RepoCard({
@@ -867,7 +905,7 @@ function RepoCard({
               type="checkbox"
               checked={compareChecked}
               disabled={compareDisabled}
-              onChange={() => onToggleCompare(repo.full_name)}
+              onChange={() => onToggleCompare(repo.full_name, repo.aliases)}
             />
             <span>{t('common.compare')}</span>
           </label>
@@ -877,7 +915,7 @@ function RepoCard({
             aria-pressed={favorite}
             aria-label={favorite ? t('home.favorite.remove', { name: repo.full_name }) : t('home.favorite.add', { name: repo.full_name })}
             title={favorite ? t('home.favorite.removeTitle') : t('home.favorite.addTitle')}
-            onClick={() => onToggleFavorite(repo.full_name)}
+            onClick={() => onToggleFavorite(repo.full_name, repo.aliases)}
           >
             {favorite ? '★' : '☆'}
           </button>

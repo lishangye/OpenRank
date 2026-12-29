@@ -650,25 +650,25 @@ test('OpenDigger status messages localize to EN and ZH', async () => {
   assert.equal(missingEn.status, 'unavailable');
 });
 
-test('renamed repositories fall back from canonical to the original OpenDigger path without duplicate cache keys', async () => {
+test('renamed repositories query OpenDigger by canonical current name with original casing and keep one cache key', async () => {
   const storage = memoryStorage();
   const calls: string[] = [];
   const fetchImpl: FetchLike = async (input) => {
     const url = String(input);
     calls.push(url);
     if (url === 'https://api.github.com/repos/antfu/ni') {
-      const [owner, repo] = 'made-in-common/ni'.split('/');
+      const [owner, repo] = 'Made-In-Common/Ni'.split('/');
       return jsonResponse({
         name: repo,
-        full_name: 'made-in-common/ni',
-        html_url: 'https://github.com/made-in-common/ni',
+        full_name: 'Made-In-Common/Ni',
+        html_url: 'https://github.com/Made-In-Common/Ni',
         description: 'Node package manager',
         fork: false,
         created_at: '2020-01-01T00:00:00Z',
         updated_at: '2026-12-20T00:00:00Z',
         pushed_at: '2026-12-20T00:00:00Z',
         homepage: null,
-        stargazers_count: 20000,
+        stargazers_count: 0,
         forks_count: 400,
         open_issues_count: 100,
         language: 'TypeScript',
@@ -684,12 +684,12 @@ test('renamed repositories fall back from canonical to the original OpenDigger p
     if (url.endsWith('/releases/latest')) {
       return jsonResponse({ tag_name: 'v1.0.0', published_at: '2026-11-01T00:00:00Z', html_url: null });
     }
-    if (url.startsWith('https://oss.x-lab.info/open_digger/github/made-in-common/ni/')) {
-      return jsonResponse({ message: 'not found' }, 404);
-    }
-    if (url.startsWith('https://oss.x-lab.info/open_digger/github/antfu/ni/')) {
+    if (url.startsWith('https://oss.open-digger.cn/github/Made-In-Common/Ni/')) {
       const endpoint = url.split('/').pop()?.replace(/\.json$/, '') ?? '';
       return jsonResponse(openDiggerPayload(endpoint));
+    }
+    if (url.startsWith('https://oss.open-digger.cn/github/antfu/ni/')) {
+      return jsonResponse({ message: 'old path must not be queried' }, 500);
     }
     return jsonResponse({ message: 'not found' }, 404);
   };
@@ -702,10 +702,13 @@ test('renamed repositories fall back from canonical to the original OpenDigger p
   });
   assert.equal(result.mode, 'full');
   assert.equal(result.opendiggerStatus, 'ok');
-  assert.equal(result.repo.full_name, 'made-in-common/ni');
+  assert.equal(result.repo.full_name, 'Made-In-Common/Ni');
+  assert.deepEqual(result.repo.aliases, ['antfu/ni']);
+  assert.equal(result.repo.stars, 0);
+  assert.equal(result.repo.fieldStatus?.totalStars?.status, 'measured');
   assert.ok(result.repo.metrics.length > 0);
-  assert.ok(calls.some((url) => url.includes('/made-in-common/ni/openrank.json')));
-  assert.ok(calls.some((url) => url.includes('/antfu/ni/openrank.json')));
+  assert.ok(calls.some((url) => url.includes('/Made-In-Common/Ni/openrank.json')));
+  assert.equal(calls.some((url) => url.includes('/antfu/ni/openrank.json')), false);
   noHan(result.opendiggerMessage, 'EN live repo message');
   const cacheKeys = [...storage.map.keys()].filter((key) => key.startsWith(LIVE_REPO_CACHE_PREFIX));
   assert.deepEqual(cacheKeys, [`${LIVE_REPO_CACHE_PREFIX}antfu/ni`]);

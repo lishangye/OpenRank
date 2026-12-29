@@ -305,7 +305,11 @@ export function buildSeoMeta({
 
   if (route.name === 'repo') {
     const key = `${route.owner}/${route.repo}`.toLowerCase();
-    const repo = repos.find((item) => item.full_name.toLowerCase() === key);
+    const repo = repos.find(
+      (item) =>
+        item.full_name.toLowerCase() === key ||
+        (item.aliases ?? []).some((alias) => alias.toLowerCase() === key),
+    );
     if (!repo) {
       const title =
         lang === 'zh'

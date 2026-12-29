@@ -22,6 +22,12 @@ import {
   LIVE_STALE_DAYS,
   computeLiveActivity,
 } from './live.mjs';
+import {
+  getMetricsFreshness,
+  capConfidenceForFreshness,
+} from './freshness.mjs';
+import { FRESHNESS_POLICY } from './source.mjs';
+import { anomaliesAffectingRepoMetrics, qualityAnomalyFlag } from './quality.mjs';
 
 export const HEALTH_MODEL_VERSION = '1.1';
 
@@ -217,7 +223,7 @@ export function sortMetrics(metrics) {
         metric &&
         typeof metric === 'object' &&
         typeof metric.period === 'string' &&
-        /^\d{4}-\d{2}$/.test(metric.period),
+        /^\d{4}-(0[1-9]|1[0-2])$/.test(metric.period),
     )
     .slice()
     .sort((a, b) => a.period.localeCompare(b.period));
@@ -818,7 +824,7 @@ export function buildDimensionScores(features, pools) {
   return dimensions;
 }
 
-export function buildRiskFlags(repo, features, healthDraft, { latestPeriod }) {
+export function buildRiskFlags(repo, features, healthDraft, { latestPeriod, qualityAnomalies = [] } = {}) {
   const flags = [];
   const add = (id, severity, labelZh, labelEn, evidence, evidenceEn) => {
     const flag = { id, severity, label_zh: labelZh, label_en: labelEn, evidence };
@@ -999,6 +1005,12 @@ export function buildRiskFlags(repo, features, healthDraft, { latestPeriod }) {
     );
   }
 
+  const affectedQuality = anomaliesAffectingRepoMetrics(repo?.metrics, qualityAnomalies);
+  if (affectedQuality.length > 0) {
+    const qualityFlag = qualityAnomalyFlag(affectedQuality);
+    if (qualityFlag && !flags.some((flag) => flag.id === qualityFlag.id)) flags.push(qualityFlag);
+  }
+
   const order = { risk: 0, warn: 1, info: 2 };
   flags.sort((a, b) => order[a.severity] - order[b.severity] || a.id.localeCompare(b.id));
   return flags;
@@ -1136,11 +1148,18 @@ export function buildHealthSummary(health, features, lang = 'zh') {
  * 3) Live GitHub activity summary + explicit guardrails `historicalScore -> score`
  * Returns { healthByKey: Map<lowercase full_name, health>, catalog: {...} }.
  */
-export function computeCatalogHealth(repos) {
+export function computeCatalogHealth(repos, options = {}) {
   const list = Array.isArray(repos) ? repos : [];
+  const asOf = typeof options.asOf === 'string' && Number.isFinite(Date.parse(options.asOf)) ? options.asOf : null;
   const entries = list.map((repo) => {
     const key = typeof repo?.full_name === 'string' ? repo.full_name.toLowerCase() : '';
-    return { repo, key, features: computeFeatures(repo) };
+    const features = computeFeatures(repo);
+    return {
+      repo,
+      key,
+      features,
+      freshness: asOf ? getMetricsFreshness(features.latestPeriod, asOf) : null,
+    };
   });
 
   const pools = new Map();
@@ -1182,7 +1201,10 @@ export function computeCatalogHealth(repos) {
       dataCoverage >= MIN_OVERALL_COVERAGE
         ? roundTo(weightedSum / dataCoverage, 1)
         : null;
-    const confidence = confidenceFor(dataCoverage, entry.features.seriesMonths);
+    const rawConfidence = confidenceFor(dataCoverage, entry.features.seriesMonths);
+    const confidence = entry.freshness
+      ? capConfidenceForFreshness(rawConfidence, entry.freshness)
+      : rawConfidence;
     return { ...entry, dimensions, dataCoverage, rawScore, confidence };
   });
 
@@ -1204,7 +1226,7 @@ export function computeCatalogHealth(repos) {
 
   // Pass 2: calibrate rawScore -> historicalScore, apply live guardrails, emit flags & summaries.
   for (const item of drafts) {
-    const { repo, key, features, dimensions, dataCoverage, rawScore, confidence } = item;
+    const { repo, key, features, dimensions, dataCoverage, rawScore, confidence, freshness } = item;
     const historicalScore = rawScore !== null ? calibrateRawScore(rawScore, calibration) : null;
     const historicalVerdict = scoreToVerdict(historicalScore);
     verdictsBeforeGuardrails[historicalVerdict] += 1;
@@ -1223,7 +1245,26 @@ export function computeCatalogHealth(repos) {
     }
 
     const draft = { score, dimensions, dataCoverage };
-    const flags = buildRiskFlags(repo, features, draft, { latestPeriod });
+    const flags = buildRiskFlags(repo, features, draft, {
+      latestPeriod,
+      qualityAnomalies: options.qualityAnomalies ?? [],
+    });
+    if (freshness && freshness.available && (freshness.stale || freshness.expired)) {
+      const expired = Boolean(freshness.expired);
+      const id = expired ? 'sample-expired' : 'sample-stale';
+      if (!flags.some((flag) => flag.id === id)) {
+        flags.push({
+          id,
+          severity: 'warn',
+          label_zh: expired ? 'OpenDigger 月度样本已过期' : 'OpenDigger 月度样本滞后',
+          label_en: expired ? 'Expired OpenDigger monthly sample' : 'Stale OpenDigger monthly sample',
+          evidence: `OpenDigger 最新指标周期为 ${freshness.latestPeriod}，距评估月份 ${freshness.asOfPeriod} 约 ${freshness.lagMonths} 个月（超过 ${FRESHNESS_POLICY.metricsExpiredAfterMonths} 个月视为过期，不应当作当前高置信数据）。`,
+          evidence_en: `Latest OpenDigger metric period is ${freshness.latestPeriod}, about ${freshness.lagMonths} months behind ${freshness.asOfPeriod} (over ${FRESHNESS_POLICY.metricsExpiredAfterMonths} months is expired and must not be called current high-confidence data).`,
+        });
+        const order = { risk: 0, warn: 1, info: 2 };
+        flags.sort((a, b) => order[a.severity] - order[b.severity] || a.id.localeCompare(b.id));
+      }
+    }
     if (guardrailFlag) {
       flags.push(guardrailFlag);
       const order = { risk: 0, warn: 1, info: 2 };
@@ -1260,6 +1301,7 @@ export function computeCatalogHealth(repos) {
     healthByKey,
     catalog: {
       latestPeriod,
+      asOf,
       total,
       withScore,
       verdictCounts,
