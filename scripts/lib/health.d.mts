@@ -187,7 +187,7 @@ export function buildRiskFlags(
   options: { latestPeriod: string | null },
 ): RiskFlag[];
 export function buildHealthSummary(health: HealthInfo, features: Features, lang?: 'zh' | 'en'): string;
-export function computeCatalogHealth(repos: unknown[]): {
+export function computeCatalogHealth(repos: unknown[], options?: { asOf?: string | null; qualityAnomalies?: unknown[] }): {
   healthByKey: Map<string, HealthInfo>;
   catalog: Record<string, unknown>;
 };

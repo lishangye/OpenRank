@@ -62,6 +62,12 @@ import {
   periodFromIso,
 } from '../../scripts/lib/freshness.mjs';
 import {
+  anomaliesAffectingRepoMetrics,
+  applyQualityToForecast,
+  qualityAnomaliesFromMeta,
+  qualityAnomalyFlag,
+} from '../../scripts/lib/quality.mjs';
+import {
   computeLiveActivity,
   normalizeLiveMetadata,
 } from '../../scripts/lib/live.mjs';
@@ -246,6 +252,7 @@ export interface ClientHealthOptions {
   meta?: DatasetMeta | null;
   latestCatalogPeriod?: string | null;
   asOf?: string | null;
+  qualityAnomalies?: ReturnType<typeof qualityAnomaliesFromMeta>;
 }
 
 /** Compute Health Model v1.1 client-side using meta.json reference quantiles/anchors/guardrails. */
@@ -312,6 +319,13 @@ export function computeClientHealth(
     draft,
     { latestPeriod: options.latestCatalogPeriod ?? meta?.latestPeriod ?? null },
   );
+  const affectedQuality = anomaliesAffectingRepoMetrics(metrics, options.qualityAnomalies ?? []);
+  if (affectedQuality.length > 0) {
+    const qualityFlag = qualityAnomalyFlag(affectedQuality);
+    if (qualityFlag && !flags.some((flag) => flag.id === qualityFlag.id)) {
+      flags.push(qualityFlag as unknown as RiskFlag);
+    }
+  }
   if (freshness && freshness.available && (freshness.stale || freshness.expired)) {
     const expired = Boolean(freshness.expired);
     const id = expired ? 'sample-expired' : 'sample-stale';
@@ -329,7 +343,7 @@ export function computeClientHealth(
   if (guardrailFlag) {
     flags.push(guardrailFlag);
   }
-  if (guardrailFlag || (freshness && (freshness.stale || freshness.expired))) {
+  if (guardrailFlag || (freshness && (freshness.stale || freshness.expired)) || affectedQuality.length > 0) {
     const order: Record<RiskSeverity, number> = { risk: 0, warn: 1, info: 2 };
     flags.sort((a, b) => order[a.severity] - order[b.severity] || a.id.localeCompare(b.id));
   }
@@ -866,11 +880,16 @@ export async function runLiveRepoCheck(
   const metrics = openDigger.metrics;
   const openrank = openDigger.latestOpenrank?.value ?? null;
   const period = openDigger.latestOpenrank?.period ?? null;
-  const forecastResult = forecastOpenrank(metrics, {
+  const qualityAnomalies = qualityAnomaliesFromMeta(options.meta);
+  const forecastBase = forecastOpenrank(metrics, {
     now: fetchedAt,
     sourceId: OPENDIGGER_SOURCE.id,
     expectedSourceId: OPENDIGGER_SOURCE.id,
   });
+  const forecastResult = {
+    ...forecastBase,
+    forecast: applyQualityToForecast(forecastBase.forecast, qualityAnomalies, metrics),
+  };
   const domain: Domain = classifyDevRepo({
     full_name: canonicalFullName,
     description: normalized.description,
@@ -933,6 +952,7 @@ export async function runLiveRepoCheck(
       meta: options.meta ?? null,
       latestCatalogPeriod: options.meta?.latestPeriod ?? null,
       asOf: fetchedAt,
+      qualityAnomalies,
     });
   }
 

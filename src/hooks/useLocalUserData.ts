@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { MAX_COMPARE, toggleCompareList, type ToggleCompareResult } from '../lib/compare';
+import { MAX_COMPARE, type ToggleCompareResult } from '../lib/compare';
 import {
   ACTION_PLAN_KEY,
   loadActionPlan,
@@ -10,6 +10,7 @@ import {
 } from '../lib/recommendations';
 import type { WatchSnapshot, WatchSnapshotEntry } from '../lib/watchlist';
 import type { VerdictKey } from '../types';
+import { setRepoNote, toggleRepoInList } from '../lib/aliasPrefs';
 
 export const FAVORITES_KEY = 'openrank:favorites';
 export const NOTES_KEY = 'openrank:notes';
@@ -61,13 +62,11 @@ export function useFavorites() {
     };
   }, []);
 
-  const toggleFavorite = useCallback((fullName: string) => {
+  const toggleFavorite = useCallback((fullName: string, aliases: string[] = []) => {
     setFavorites((previous) => {
-      const next = previous.includes(fullName)
-        ? previous.filter((item) => item !== fullName)
-        : [...previous, fullName];
-      writeStringArray(FAVORITES_KEY, next);
-      return next;
+      const result = toggleRepoInList(previous, { full_name: fullName, aliases });
+      writeStringArray(FAVORITES_KEY, result.list);
+      return result.list;
     });
   }, []);
 
@@ -131,8 +130,8 @@ export function useCompare() {
   }, []);
 
   const toggleCompare = useCallback(
-    (fullName: string): ToggleCompareResult => {
-      const result = toggleCompareList(compare, fullName, MAX_COMPARE);
+    (fullName: string, aliases: string[] = []): ToggleCompareResult => {
+      const result = toggleRepoInList(compare, { full_name: fullName, aliases }, MAX_COMPARE);
       if (!result.limitReached) {
         setCompare(result.list);
         writeStringArray(COMPARE_KEY, result.list);
@@ -147,9 +146,14 @@ export function useCompare() {
     writeStringArray(COMPARE_KEY, []);
   }, []);
 
-  const removeCompare = useCallback((fullName: string) => {
+  const removeCompare = useCallback((fullName: string, aliases: string[] = []) => {
     setCompare((previous) => {
-      const next = previous.filter((item) => item !== fullName);
+      const group = new Set(
+        [fullName, ...aliases]
+          .map((name) => (typeof name === 'string' ? name.trim().toLowerCase() : ''))
+          .filter(Boolean),
+      );
+      const next = previous.filter((item) => !group.has(item.trim().toLowerCase()));
       writeStringArray(COMPARE_KEY, next);
       return next;
     });
@@ -192,11 +196,9 @@ export function useNotes() {
     };
   }, []);
 
-  const setNote = useCallback((fullName: string, text: string) => {
+  const setNote = useCallback((fullName: string, text: string, aliases: string[] = []) => {
     setNotes((previous) => {
-      const next = { ...previous };
-      if (text.length === 0) delete next[fullName];
-      else next[fullName] = text;
+      const next = setRepoNote(previous, { full_name: fullName, aliases }, text);
       try {
         window.localStorage.setItem(NOTES_KEY, JSON.stringify(next));
       } catch {

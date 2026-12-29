@@ -32,7 +32,7 @@ interface CompareViewProps {
   catalog: IndexRepo[];
   meta: DatasetMeta | null;
   compare: ReadonlySet<string>;
-  onRemoveCompare: (fullName: string) => void;
+  onRemoveCompare: (fullName: string, aliases?: string[]) => void;
   onClearCompare: () => void;
 }
 
@@ -318,8 +318,9 @@ export function CompareView({
   }
 
   function removeAndNavigate(fullName: string) {
+    const target = found.find((repo) => repo.full_name === fullName);
     const remaining = found.filter((repo) => repo.full_name !== fullName).map((repo) => repo.full_name);
-    onRemoveCompare(fullName);
+    onRemoveCompare(fullName, target?.aliases ?? []);
     if (remaining.length >= 2) {
       window.location.hash = compareHash(remaining);
     } else {

@@ -4,6 +4,7 @@ import { CompareBar } from './components/CompareBar';
 import { useCompare, useFavorites, useNotes } from './hooks/useLocalUserData';
 import { loadIndex } from './lib/data';
 import { withDatasetFreshness } from './lib/freshness';
+import { buildAliasNoteView, canonicalizeRepoNameList } from './lib/aliasPrefs';
 import {
   detectInitialLang,
   detectRequestedLang,
@@ -238,14 +239,10 @@ function AppShell({ initialState }: { initialState?: AppInitialState }) {
     }
     return set;
   }, [favorites, repoMap]);
-  const effectiveNotes = useMemo(() => {
-    const resolved: Record<string, string> = { ...notes };
-    for (const [name, text] of Object.entries(notes)) {
-      const target = repoMap.get(name.toLowerCase());
-      if (target && resolved[target.full_name] === undefined) resolved[target.full_name] = text;
-    }
-    return resolved;
-  }, [notes, repoMap]);
+  const effectiveNotes = useMemo(
+    () => buildAliasNoteView(notes, repos ?? []),
+    [notes, repos],
+  );
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -290,12 +287,22 @@ function AppShell({ initialState }: { initialState?: AppInitialState }) {
   const initialDetailRepo =
     initialState?.detailRepo &&
     route.name === 'repo' &&
-    initialState.detailRepo.full_name.toLowerCase() ===
-      `${route.owner}/${route.repo}`.toLowerCase()
+    [initialState.detailRepo.full_name, ...(initialState.detailRepo.aliases ?? [])].some(
+      (name) => name.toLowerCase() === `${route.owner}/${route.repo}`.toLowerCase(),
+    )
       ? initialState.detailRepo
       : undefined;
 
-  const compareSet = useMemo(() => new Set(compare), [compare]);
+  const resolvedCompare = useMemo(
+    () =>
+      canonicalizeRepoNameList(compare, (name) => repoMap.get(name.toLowerCase()) ?? null),
+    [compare, repoMap],
+  );
+  const compareSet = useMemo(() => new Set(resolvedCompare), [resolvedCompare]);
+  function removeCompareResolved(fullName: string, aliases: string[] = []) {
+    const resolved = repoMap.get(fullName.toLowerCase());
+    removeCompare(fullName, [...aliases, ...(resolved?.aliases ?? [])]);
+  }
 
   function changeLanguage(next: Lang) {
     if (typeof window !== 'undefined') {
@@ -426,7 +433,7 @@ function AppShell({ initialState }: { initialState?: AppInitialState }) {
         catalog={repos ?? []}
         meta={meta}
         compare={compareSet}
-        onRemoveCompare={removeCompare}
+        onRemoveCompare={removeCompareResolved}
         onClearCompare={clearCompare}
       />
     );
@@ -446,7 +453,7 @@ function AppShell({ initialState }: { initialState?: AppInitialState }) {
             <a href={homePath(lang)}>{t('app.nav.home')}</a>
             <a href={rankingsPath('overview', lang)}>{t('app.nav.rankings')}</a>
             <a href="#/dev">{t('app.nav.dev')}</a>
-            <a href={compare.length >= 2 ? compareHash(compare) : '#/compare'}>
+            <a href={resolvedCompare.length >= 2 ? compareHash(resolvedCompare) : '#/compare'}>
               {t('app.nav.compare')}
             </a>
             <a href={REPO_REQUEST_URL} target="_blank" rel="noopener noreferrer">
@@ -481,7 +488,11 @@ function AppShell({ initialState }: { initialState?: AppInitialState }) {
       <main className="container">{content}</main>
 
       {route.name !== 'compare' ? (
-        <CompareBar compare={compare} onRemove={removeCompare} onClear={clearCompare} />
+        <CompareBar
+          compare={resolvedCompare}
+          onRemove={(name) => removeCompareResolved(name)}
+          onClear={clearCompare}
+        />
       ) : null}
 
       <footer className="site-footer">

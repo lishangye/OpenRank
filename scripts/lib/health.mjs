@@ -27,6 +27,7 @@ import {
   capConfidenceForFreshness,
 } from './freshness.mjs';
 import { FRESHNESS_POLICY } from './source.mjs';
+import { anomaliesAffectingRepoMetrics, qualityAnomalyFlag } from './quality.mjs';
 
 export const HEALTH_MODEL_VERSION = '1.1';
 
@@ -823,7 +824,7 @@ export function buildDimensionScores(features, pools) {
   return dimensions;
 }
 
-export function buildRiskFlags(repo, features, healthDraft, { latestPeriod }) {
+export function buildRiskFlags(repo, features, healthDraft, { latestPeriod, qualityAnomalies = [] } = {}) {
   const flags = [];
   const add = (id, severity, labelZh, labelEn, evidence, evidenceEn) => {
     const flag = { id, severity, label_zh: labelZh, label_en: labelEn, evidence };
@@ -1002,6 +1003,12 @@ export function buildRiskFlags(repo, features, healthDraft, { latestPeriod }) {
       `该仓库最新指标周期为 ${features.latestPeriod}，落后目录最新周期 ${latestPeriod} 约 ${diff} 个月。`,
       `This repository's latest metric period is ${features.latestPeriod}, about ${diff} months behind the catalog's latest period ${latestPeriod}.`,
     );
+  }
+
+  const affectedQuality = anomaliesAffectingRepoMetrics(repo?.metrics, qualityAnomalies);
+  if (affectedQuality.length > 0) {
+    const qualityFlag = qualityAnomalyFlag(affectedQuality);
+    if (qualityFlag && !flags.some((flag) => flag.id === qualityFlag.id)) flags.push(qualityFlag);
   }
 
   const order = { risk: 0, warn: 1, info: 2 };
@@ -1238,7 +1245,10 @@ export function computeCatalogHealth(repos, options = {}) {
     }
 
     const draft = { score, dimensions, dataCoverage };
-    const flags = buildRiskFlags(repo, features, draft, { latestPeriod });
+    const flags = buildRiskFlags(repo, features, draft, {
+      latestPeriod,
+      qualityAnomalies: options.qualityAnomalies ?? [],
+    });
     if (freshness && freshness.available && (freshness.stale || freshness.expired)) {
       const expired = Boolean(freshness.expired);
       const id = expired ? 'sample-expired' : 'sample-stale';

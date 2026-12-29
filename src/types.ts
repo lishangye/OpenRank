@@ -42,6 +42,8 @@ export interface RiskFlag {
   label_en: string;
   evidence: string;
   evidence_en?: string;
+  evidencePeriods?: string[];
+  evidenceFields?: string[];
 }
 
 export type LiveActivityStatus = 'active' | 'quiet' | 'stale' | 'archived' | 'unknown';
@@ -145,6 +147,8 @@ export interface ForecastInfo {
   sourceId?: string;
   expired?: boolean;
   freshnessStatus?: string;
+  qualityAdjusted?: boolean;
+  qualityPeriods?: string[];
 }
 
 export interface HealthInfo {

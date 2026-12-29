@@ -44,6 +44,11 @@ import {
   FRESHNESS_POLICY,
 } from './lib/source.mjs';
 import { getMetricsFreshness, getForecastFreshness, periodFromIso } from './lib/freshness.mjs';
+import {
+  QUALITY_POLICY,
+  applyQualityToForecast,
+  detectCrossMonthAnomalies,
+} from './lib/quality.mjs';
 
 const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -1152,7 +1157,10 @@ export async function runSync(options = {}) {
     `Catalog: catalogSeeds=${catalogSeeds.size}, total repos materialized=${repos.length}, radar selected=${selectedRadar.length}/${radarSeeds.size} candidates`,
   );
 
-  // 7) Forecast next 6 months only from current-source metrics with known dates.
+  // 7) Catalog-wide cross-month quality check before forecasts/health.
+  const qualityAnomalies = detectCrossMonthAnomalies(repos);
+
+  // Forecast next 6 months only from current-source metrics with known dates.
   for (const repo of repos) {
     const openrankStatus = repo.fieldStatus?.openrank?.status;
     const trusted = openrankStatus === 'measured' || openrankStatus === 'fallback';
@@ -1168,13 +1176,14 @@ export async function runSync(options = {}) {
       sourceId: OPENDIGGER_SOURCE.id,
       expectedSourceId: OPENDIGGER_SOURCE.id,
     });
-    repo.forecast = forecast;
+    repo.forecast = applyQualityToForecast(forecast, qualityAnomalies, repo.metrics);
     repo.forecastReason = reason;
   }
 
   // 8) Health model + risk flags + summaries (freshness-aware at generatedAt).
   const { healthByKey, catalog: healthCatalog } = computeCatalogHealth(repos, {
     asOf: generatedAt,
+    qualityAnomalies,
   });
   for (const repo of repos) {
     repo.health = healthByKey.get(repo.full_name.toLowerCase());
@@ -1410,6 +1419,8 @@ export async function runSync(options = {}) {
         history: counts.withForecastHistory,
         expired: forecastExpiredCount,
       },
+      qualityPolicy: resolvedJson(QUALITY_POLICY),
+      qualityAnomalies: resolvedJson(qualityAnomalies),
     },
     healthModel: buildHealthModelMeta(healthCatalog),
     insights: {
@@ -1437,6 +1448,15 @@ export async function runSync(options = {}) {
     meta.warnings = [
       ...meta.warnings,
       `OpenDigger 最新月度样本 ${latestPeriod ?? '—'} 相对 ${generatedAt.slice(0, 10)} 已过期（约 ${latestFreshness.lagMonths} 个月），健康置信度已降级且不展示过期预测。`,
+    ].slice(0, MAX_WARNINGS);
+  }
+  if (qualityAnomalies.length > 0) {
+    const summary = qualityAnomalies
+      .map((item) => `${item.period}(${item.fields.map((field) => field.field).join('/')}, ~${item.pairedRepos} repos)`)
+      .join('；');
+    meta.warnings = [
+      ...meta.warnings,
+      `检测到全目录跨月批量突变：${summary}。仅作为数据质量提示，不推断上游或具体成因，不修改原值；跨月比较可能偏移，相关预测置信度已降级为参考。`,
     ].slice(0, MAX_WARNINGS);
   }
   if (liveStats.rateLimited > 0 || liveStats.skippedForBudget > 0) {

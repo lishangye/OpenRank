@@ -37,7 +37,7 @@
    - `issue_response_time`（取其 `levels` 分桶计算响应率，见下）、`issues_new`、`issues_closed`、
    - `change_requests`、`new_contributors`。
    - 归一化为最近 12 个月的月度序列；真实 `0` 是有效实测值并保留。字段缺失/空响应/404/网络失败不会崩溃；仅在上一快照同源同版本且该字段有值时显式标记为 `fallback`，旧根 `oss.x-lab.info` 或种子/旧快照数据绝不静默混入当前序列；
-   - 每个仓库写入 `metricsSource` 与按字段的 `fieldStatus`（`status` = `measured`/`missing`/`fallback`/`cached`/`seed`、`latestPeriod`、`missing`、`fetchedAt`）。`meta.monitoring.fields` 记录各字段覆盖、缺失、回退与最新周期；`meta.monitoring.metricsFreshness` 记录整体时效；
+   - 每个仓库写入 `metricsSource` 与按字段的 `fieldStatus`（`status` = `measured`/`missing`/`fallback`/`cached`/`seed`、`latestPeriod`、`missing`、`fetchedAt`）；连续同源 fallback 不刷新原实测 `fetchedAt`。`meta.monitoring.fields` 记录各字段覆盖、缺失、回退与最新周期；`meta.monitoring.metricsFreshness` 记录整体时效；`meta.monitoring.qualityAnomalies` / `qualityPolicy` 记录全目录跨月异常（期间、字段、配对仓库数/样本数）：当连续两个月、两个或以上独立计数指标在 ≥50 个同批有效配对样本中出现 ≥2/3 同向 ≥3 倍突变时触发（排除零分母与缺测，不硬编码日期/项目、不改原值、不推断成因），相关仓库获得 `quality-cross-month-anomaly` 警示标记，跨越异常窗口的预测置信度降级（high→medium/medium→low）并标记 `qualityAdjusted`，中英首页、详情与预测区域明确提示跨月比较可能偏移、不能作为实际增长或维护承诺；
    - GitHub 实时元数据同时更新顶层 `stars`（总 Stars，允许 0，来源写入 `fieldStatus.totalStars`）、`archived`/`pushedAt` 等；预置种子 Stars 仅在无 GitHub 实测时作为 `seed` 标记，不能冒充当前实测；
    - 重命名/转移仓库通过 GitHub `/repos/:owner/:repo` 重定向识别，目录条目以当前 `full_name` 原大小写规范化并按小写键去重，旧名写入 `aliases`；构建时为旧路径生成 `noindex` 跳转别名，SEO canonical、sitemap 与 RSS/目录链接只保留现名，旧 hash 与收藏可解析到现名；
    - 未使用 `bus_factor`：其公开语义与数值口径未能可靠核对，因此不纳入模型（`meta.json` 的 `healthModel.metricNotes` 也有记录）。

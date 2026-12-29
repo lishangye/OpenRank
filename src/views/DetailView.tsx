@@ -23,6 +23,8 @@ import { useActionPlan } from '../hooks/useLocalUserData';
 import type { ToggleCompareResult } from '../lib/compare';
 import { loadRepoShard } from '../lib/data';
 import { withRepoFreshness } from '../lib/freshness';
+import { NOTE_CONFLICT_SEPARATOR } from '../lib/aliasPrefs';
+import { metaQualityAnomalies } from '../lib/quality';
 import { formatDateOnly, formatDateTime, formatInteger, formatOpenrank } from '../lib/format';
 import {
   GithubApiError,
@@ -73,11 +75,11 @@ interface DetailViewProps {
   catalogLoading: boolean;
   catalogError: string | null;
   favorites: ReadonlySet<string>;
-  onToggleFavorite: (fullName: string) => void;
+  onToggleFavorite: (fullName: string, aliases?: string[]) => void;
   notes: Record<string, string>;
-  onNoteChange: (fullName: string, text: string) => void;
+  onNoteChange: (fullName: string, text: string, aliases?: string[]) => void;
   compare: ReadonlySet<string>;
-  onToggleCompare: (fullName: string) => ToggleCompareResult;
+  onToggleCompare: (fullName: string, aliases?: string[]) => ToggleCompareResult;
 }
 
 const SOURCE_LABELS: Record<RepoSource, string> = {
@@ -126,6 +128,7 @@ export function DetailView({
   const [liveLoading, setLiveLoading] = useState(false);
   const [liveError, setLiveError] = useState<GithubApiError | null>(null);
   const [liveRetryKey, setLiveRetryKey] = useState(0);
+  const qualityAnomalies = useMemo(() => metaQualityAnomalies(meta), [meta]);
   const [tokenDraft, setTokenDraft] = useState(() => readGithubToken(typeof window !== 'undefined' ? window.sessionStorage : null));
   const [tokenNotice, setTokenNotice] = useState('');
   const [hasToken, setHasToken] = useState(() => Boolean(readGithubToken(typeof window !== 'undefined' ? window.sessionStorage : null)));
@@ -389,6 +392,7 @@ export function DetailView({
   const currentRepo = repo;
   const favorite = favorites.has(repo.full_name);
   const note = notes[repo.full_name] ?? '';
+  const noteConflict = note.includes(NOTE_CONFLICT_SEPARATOR);
   const trend = computeTrend(repo.metrics);
   const metrics = repo.metrics ?? [];
   const openrankPoints: TrendPoint[] = metrics.map((metric) => ({
@@ -426,8 +430,8 @@ export function DetailView({
   const liveActivity = health.liveActivity ?? repo.live?.liveActivity ?? null;
   const liveFetchedAt = repo.live?.fetchedAt ?? meta?.liveFetchedAt ?? null;
 
-  function handleToggleCompare(fullName: string) {
-    const result = onToggleCompare(fullName);
+  function handleToggleCompare(fullName: string, aliases: string[] = []) {
+    const result = onToggleCompare(fullName, aliases);
     setCompareNotice(
       result.limitReached
         ? t('detail.compareLimit')
@@ -534,6 +538,21 @@ export function DetailView({
         </section>
       ) : null}
 
+      {qualityAnomalies.length > 0 ? (
+        <section className="panel quality-banner" role="note" aria-labelledby="detail-quality-title">
+          <h2 id="detail-quality-title">{t('quality.bannerTitle')}</h2>
+          {qualityAnomalies.map((anomaly) => (
+            <p key={anomaly.id}>
+              {t('quality.bannerBody', {
+                period: anomaly.period,
+                fields: anomaly.fields.map((field) => field.field).join(', '),
+                samples: anomaly.pairedRepos ?? anomaly.sampleSize,
+              })}
+            </p>
+          ))}
+        </section>
+      ) : null}
+
       <header className="panel detail-head">
         <div className="detail-head-main">
           <div className="badge-row">
@@ -580,7 +599,7 @@ export function DetailView({
             <button
               type="button"
               className="btn btn-primary"
-              onClick={() => handleToggleCompare(repo.full_name)}
+              onClick={() => handleToggleCompare(repo.full_name, repo.aliases)}
               disabled={compareDisabled}
               title={compareDisabled ? t('home.card.compareLimitTitle') : undefined}
             >
@@ -590,7 +609,7 @@ export function DetailView({
               type="button"
               className={`btn fav-btn-large ${favorite ? 'is-active' : ''}`}
               aria-pressed={favorite}
-              onClick={() => onToggleFavorite(repo.full_name)}
+              onClick={() => onToggleFavorite(repo.full_name, repo.aliases)}
             >
               {favorite ? t('detail.action.favorite') : t('detail.action.addFavorite')}
             </button>
@@ -982,6 +1001,11 @@ export function DetailView({
               <h2 id="forecast-title">{t('detail.forecast.title')}</h2>
               <ForecastBadge forecast={forecast} />
             </div>
+            {qualityAnomalies.length > 0 || forecast?.qualityAdjusted ? (
+              <p className="quality-forecast-notice" role="note">
+                {t('quality.forecastNotice')}
+              </p>
+            ) : null}
             {forecast && forecast.expired ? (
               <div className="forecast-expired-notice" role="note">
                 <p>
@@ -1164,7 +1188,7 @@ export function DetailView({
                           type="checkbox"
                           checked={checked}
                           disabled={disabled}
-                          onChange={() => handleToggleCompare(item.full_name)}
+                          onChange={() => handleToggleCompare(item.full_name, item.aliases)}
                         />
                         <span>{checked ? t('detail.similar.added') : t('detail.similar.add')}</span>
                       </label>
@@ -1293,8 +1317,13 @@ export function DetailView({
               rows={6}
               maxLength={1000}
               placeholder={t('detail.aside.notePlaceholder')}
-              onChange={(event) => onNoteChange(repo.full_name, event.target.value)}
+              onChange={(event) => onNoteChange(repo.full_name, event.target.value, repo.aliases)}
             />
+            {noteConflict ? (
+              <p className="panel-note note-conflict" role="note">
+                {t('detail.aside.noteConflict')}
+              </p>
+            ) : null}
             <p className="panel-note">
               {note.trim() ? t('detail.aside.noteSaved') : t('detail.aside.noteUnsaved')}
             </p>
