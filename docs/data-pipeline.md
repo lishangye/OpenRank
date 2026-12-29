@@ -45,7 +45,7 @@
 4. **趋势预测（离线规则）**：`scripts/lib/forecast.mjs` 基于存储的 OpenRank 月度序列计算 `forecast`（见[实时信号与趋势预测](forecast-and-live.md)）。
 5. **可选 LLM 点评**：`npm run summarize` 仅在配置 `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` 时调用 OpenAI 兼容接口；未配置或失败回退为规则文案。健康摘要与所有指标均由离线规则生成，前端运行时不调用任何 LLM。
 
-> **关于 `issue_response_time` 的重要核查**：OpenDigger 的 `issue_response_time.json` 中 `avg` 字段量纲为「天」，但公开数据里大量出现负值（例如某仓库 2024-10 为 -5476.69，疑似上游 `issue_created_at` 时间戳异常），不能直接使用。因此本项目改用同一文件里稳定的 `levels` 分桶：`[≤3 天, ≤7 天, ≤15 天, >15 天]`（未响应计入 `>15 天`），计算 **7 天内响应率 = (levels[0]+levels[1]) / sum(levels)**，范围 0–1，越高越好。
+> **关于 `issue_response_time` 的重要核查**：OpenDigger 的 `issue_response_time.json` 中 `avg` 字段量纲为「天」，但公开数据里大量出现负值（例如某仓库 2024-10 为 -5476.69，疑似上游 `issue_created_at` 时间戳异常），不能直接使用。因此本项目改用同一文件里稳定的 `levels` 分桶：`[≤3 天, ≤7 天, ≤15 天, >15 天]`（未响应不进入前两档），计算 **7 天内响应率 = (levels[0]+levels[1]) / sum(levels)**，范围 0–1，越高越好。
 
 > **OpenDigger 数据限制与口径变化**：月度数据存在发布滞后，最新周期以 `meta.json` 的 `latestPeriod` 与 `meta.monitoring.metricsFreshness` 为准；公共数据切换到官方 OSS 根后，同月的 OpenRank 等数值可能与旧根不同，因此不跨根拼接历史窗口。新项目/部分仓库可能没有 Issues 或其他指标；页面对缺失指标如实标注为「数据不足」，不会给出自信的健康分。月度样本滞后超过 1 个月标记滞后、超过 3 个月视为过期（不硬编码具体日期，按 `generatedAt`/当前评估时间动态计算）：过期样本的置信度降级为低、写入 `sample-expired` 提示，过期预测不进入首页预测榜/行动建议/对比数值，详情页仅显示过期说明。OpenRank 衡量关注度与协作活跃，**不等于代码质量、安全性或文档完整度**。
 
@@ -53,9 +53,11 @@
 
 - 保留 105 条 legacy 基线，加入 `scripts/curated-repos.json` 精选目录与 `scripts/sources.json` 手动仓库；
 - 执行 3 条温和 GitHub Search 查询（每页 20 条，间隔 1.2s），只保留具备 OpenDigger OpenRank 且 ≥ 7 项指标字段的候选，最多 20 个进入 `radar` 分组；部分搜索失败时保留上次 radar（last-good）；
-- 为所有候选抓取 10 个 OpenDigger 指标（并发 14），404 单独统计，非 404 失败复用上次成功数据；任一指标成功即与旧序列合并，避免单点抖动丢失历史；
+- 为所有候选抓取 10 个 OpenDigger 指标（并发 14），404/空响应按缺失记录；非 404 失败仅在上一快照同源同版本且该字段有值时显式标记 fallback（连续回退不刷新原实测 fetchedAt），绝不与旧源/种子历史混合拼接；
 - 为最终目录仓库抓取实时 GitHub 元数据（最多 2 次 REST 请求/仓库，并发 6，遵守 403/429 与 rate-limit 响应头，配额不足提前停止并复用上次 `live`；无 `GITHUB_TOKEN` 时跳过网络抓取并沿用缓存）；
-- 计算领域（`scripts/lib/domain.mjs`，精选目录用显式领域，其余按关键词规则）、健康模型、风险信号、实时标记、6 个月 OpenRank 预测与四组 insights；校验完整数据集、`index.json` schema 与 `insights.json`（含 `live` / `forecast`）通过后才写入分片、索引、meta、insights 与 `public/badges/*.json`，失败则保留旧文件并退出非零；
+- 保留同一来源完整 maps 的最新实测 OpenRank（即使早于 12 个月合并窗口而明显过期，仍记录 `openrank`/`period` 与 `fieldStatus.openrank.latestPeriod`，不拿其他指标周期代替 OpenRank 日期；此类过期序列不参与当前预测）；
+- 切源或输入（来源/现名/语言/Stars/OpenRank/周期/序列）变化时重建规则评语，旧 LLM 评语仅在 `reviewContext` 与当前输入一致时保留；
+- 计算领域（`scripts/lib/domain.mjs`，精选目录用显式领域，其余按关键词规则）、健康模型、风险信号、实时标记、6 个月 OpenRank 预测与四组 insights；校验完整数据集、`index.json` schema 与 `insights.json`（含 `live` / `forecast`）通过后才写入分片、索引、meta、insights 与 `public/badges/*.json`，失败则保留旧文件并退出非零；若多仓库同步出现源大面积缺失（全 404/空/超时或 OpenRank 全缺）则 fail-closed 非零退出并保留旧快照，单仓无覆盖正常；
 - 完整同步约 1.5–2.5 分钟（约 2800 次 OpenDigger JSON 请求 + 最多约 526 次 GitHub 实时请求，可接受）。
 
 ## 真实同步前提、口径变化与回滚

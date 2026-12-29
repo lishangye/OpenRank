@@ -222,7 +222,7 @@ export function sortMetrics(metrics) {
         metric &&
         typeof metric === 'object' &&
         typeof metric.period === 'string' &&
-        /^\d{4}-\d{2}$/.test(metric.period),
+        /^\d{4}-(0[1-9]|1[0-2])$/.test(metric.period),
     )
     .slice()
     .sort((a, b) => a.period.localeCompare(b.period));

@@ -374,6 +374,16 @@ test('offline fixture sync isolates old source data, updates stars, aliases rena
           tags: ['ai'],
           domain: 'ai',
         },
+        {
+          full_name: 'Truncated/Repo',
+          owner: 'Truncated',
+          repo: 'Repo',
+          description: 'old openrank outside 12-month union',
+          language: 'Go',
+          stars: 1,
+          tags: ['ai'],
+          domain: 'ai',
+        },
       ]),
     );
     writeFileSync(
@@ -383,6 +393,8 @@ test('offline fixture sync isolates old source data, updates stars, aliases rena
 
     // Simulate a checkout that still contains the old-source snapshot.
     const oldGood = previousRepo('Good/Repo', { openrank: 9999, period: '2024-10' });
+    oldGood.review = 'old LLM review 9999 2024-10';
+    oldGood.reviewSource = 'llm';
     oldGood.metrics = periodRange(2024, 1, 10).map((month) => ({
       ...oldGood.metrics[0],
       period: month,
@@ -408,6 +420,7 @@ test('offline fixture sync isolates old source data, updates stars, aliases rena
       'old/legacy': { full_name: 'NewOwner/NewName', stars: 321, archived: false },
       'newowner/newname': { full_name: 'NewOwner/NewName', stars: 321, archived: false },
       'good/repo': { full_name: 'Good/Repo', stars: 4321, archived: false },
+      'truncated/repo': { full_name: 'Truncated/Repo', stars: 9, archived: false },
       'empty/legacy': { full_name: 'Empty/Legacy', stars: 12, archived: false },
       'zero/legacy': { full_name: 'Zero/Legacy', stars: 0, archived: true },
       'oldfail/repo': { full_name: 'OldFail/Repo', stars: 77, archived: false },
@@ -454,7 +467,19 @@ test('offline fixture sync isolates old source data, updates stars, aliases rena
         const [owner, repo, file] = rest.split('/');
         const endpoint = file.replace(/\.json$/, '');
         const key = `${owner}/${repo}`;
-        if (key === 'Good/Repo') return json(openDiggerPayload(endpoint, months, 100));
+        if (key === 'Good/Repo') {
+          const payload = openDiggerPayload(endpoint, months, 100);
+          if (endpoint === 'openrank') {
+            return json({ ...payload, '2026-00': 123, '2026-13': 456, '2027-01': 999 });
+          }
+          return json(payload);
+        }
+        if (key === 'Truncated/Repo') {
+          if (endpoint === 'openrank') {
+            return json({ '2025-09': 96.08, '2025-10': 0.54, '2026-13': 1, '2027-01': 2 });
+          }
+          return json(openDiggerPayload(endpoint, months, 30));
+        }
         if (key === 'NewOwner/NewName') return json(openDiggerPayload(endpoint, months, 50));
         if (key === 'Zero/Legacy') {
           if (endpoint === 'issue_response_time') {
@@ -540,6 +565,24 @@ test('offline fixture sync isolates old source data, updates stars, aliases rena
     const good = shards.find((repo) => repo.full_name === 'Good/Repo');
     assert.ok(good);
     assert.equal(good.openrank, 105);
+    assert.equal(good.period, '2026-11');
+    assert.equal(good.reviewSource, 'rule');
+    assert.equal(good.review.includes('old LLM review'), false);
+    assert.match(good.review, /105\.00/);
+    assert.match(good.review, /2026-11/);
+    assert.match(good.review, /4,321 Stars/);
+    assert.equal(good.reviewContext.sourceId, OPENDIGGER_SOURCE.id);
+    assert.equal(good.reviewContext.stars, 4321);
+
+    const truncated = shards.find((repo) => repo.full_name === 'Truncated/Repo');
+    assert.ok(truncated);
+    assert.equal(truncated.openrank, 0.54);
+    assert.equal(truncated.period, '2025-10');
+    assert.equal(truncated.fieldStatus.openrank.status, 'measured');
+    assert.equal(truncated.fieldStatus.openrank.latestPeriod, '2025-10');
+    assert.ok(truncated.metrics.some((row) => row.period === '2025-10' && row.openrank === 0.54));
+    assert.equal(truncated.metrics.some((row) => row.period === '2026-00' || row.period === '2026-13' || row.period === '2027-01'), false);
+    assert.equal(truncated.forecast, null);
     assert.ok(good.metrics.every((row) => row.period.startsWith('2026-')));
     assert.equal(good.forecast.expired, false);
     assert.equal(good.metricsSource.id, OPENDIGGER_SOURCE.id);
@@ -555,6 +598,8 @@ test('offline fixture sync isolates old source data, updates stars, aliases rena
     assert.equal(retry.fieldStatus.openrank.status, 'fallback');
     assert.equal(retry.fieldStatus.openrank.missing, false);
     assert.equal(retry.fieldStatus.openrank.latestPeriod, '2026-11');
+    assert.equal(retry.fieldStatus.openrank.fetchedAt, '2026-12-01T00:00:00.000Z');
+    assert.equal(retry.fieldStatus.openrank.checkedAt, NOW);
     assert.equal(retry.openrank, 55);
 
     assert.equal(meta.sources.opendigger.root, 'https://oss.open-digger.cn/github');
@@ -568,6 +613,13 @@ test('offline fixture sync isolates old source data, updates stars, aliases rena
     assert.equal(meta.monitoring.aliases.repos >= 1, true);
     assert.equal(meta.monitoring.stars.measured >= 4, true);
     assert.equal(meta.monitoring.forecasts.expired, 0);
+    assert.equal(
+      meta.counts.forecastDirections.rising +
+        meta.counts.forecastDirections.stable +
+        meta.counts.forecastDirections.falling,
+      meta.counts.withForecast,
+    );
+    assert.equal(meta.counts.withForecast, meta.counts.withFreshForecast);
     assert.equal(meta.monitoring.metricsFreshness.status, 'fresh');
     assert.ok(meta.warnings.some((warning) => warning.includes('fallback')));
     for (const repo of shards) {
@@ -579,5 +631,106 @@ test('offline fixture sync isolates old source data, updates stars, aliases rena
     }
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('sync fails closed on widespread source outage but allows a single uncovered repo', async () => {
+  const json = (body, status = 200) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'content-type': 'application/json' },
+    });
+  function makeRoot(legacy, curated, options = {}) {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'openrank-source-outage-'));
+    mkdirSync(path.join(root, 'scripts'), { recursive: true });
+    mkdirSync(path.join(root, 'public', 'data'), { recursive: true });
+    writeFileSync(path.join(root, 'scripts', 'legacy-repos.json'), JSON.stringify(legacy));
+    writeFileSync(path.join(root, 'scripts', 'curated-repos.json'), JSON.stringify(curated));
+    writeFileSync(path.join(root, 'scripts', 'sources.json'), JSON.stringify({ manualRepos: [], searchQueries: [] }));
+    if (options.oldFiles) {
+      for (const [name, content] of Object.entries(options.oldFiles)) {
+        writeFileSync(path.join(root, 'public', 'data', name), content);
+      }
+    }
+    return root;
+  }
+  function mockGitHub(names) {
+    return async (input) => {
+      const url = String(input);
+      if (url.startsWith('https://api.github.com/repos/')) {
+        if (url.endsWith('/releases/latest')) return json({ message: 'none' }, 404);
+        const parts = url.split('/');
+        const fullName = names[`${parts[4]}/${parts[5]}`.toLowerCase()];
+        if (!fullName) return json({ message: 'not found' }, 404);
+        const [owner, repo] = fullName.split('/');
+        return json({
+          name: repo,
+          full_name: fullName,
+          html_url: `https://github.com/${fullName}`,
+          description: 'fixture',
+          fork: false,
+          created_at: '2024-01-01T00:00:00Z',
+          updated_at: '2026-12-01T00:00:00Z',
+          pushed_at: '2026-12-01T00:00:00Z',
+          stargazers_count: 1,
+          forks_count: 0,
+          open_issues_count: 0,
+          language: 'TypeScript',
+          topics: [],
+          archived: false,
+          disabled: false,
+          owner: { login: owner },
+        });
+      }
+      return json({ message: 'not found' }, 404);
+    };
+  }
+
+  const root = makeRoot(
+    [
+      { full_name: 'a/one', owner: 'a', repo: 'one', stars: 1, tags: [] },
+      { full_name: 'b/two', owner: 'b', repo: 'two', stars: 1, tags: [] },
+    ],
+    [{ full_name: 'a/one', owner: 'a', repo: 'one', stars: 1, tags: [], domain: 'other' }],
+    {
+      oldFiles: {
+        'meta.json': '{"sentinel":"keep-old-meta"}',
+        'index.json': '{"sentinel":"keep-old-index"}',
+      },
+    },
+  );
+  try {
+    const result = await runSync({
+      root,
+      fetchImpl: mockGitHub({ 'a/one': 'a/one', 'b/two': 'b/two' }),
+      token: 'fixture-token',
+      now: new Date(NOW),
+    });
+    assert.equal(result.ok, false);
+    assert.ok(result.errors.some((error) => error.includes('OpenDigger source appears unavailable')));
+    assert.equal(readFileSync(path.join(root, 'public', 'data', 'meta.json'), 'utf8'), '{"sentinel":"keep-old-meta"}');
+    assert.equal(readFileSync(path.join(root, 'public', 'data', 'index.json'), 'utf8'), '{"sentinel":"keep-old-index"}');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+
+  const singleRoot = makeRoot(
+    [{ full_name: 'solo/repo', owner: 'solo', repo: 'repo', stars: 1, tags: [] }],
+    [{ full_name: 'solo/repo', owner: 'solo', repo: 'repo', stars: 1, tags: [], domain: 'other' }],
+  );
+  try {
+    const result = await runSync({
+      root: singleRoot,
+      fetchImpl: mockGitHub({ 'solo/repo': 'solo/repo' }),
+      token: 'fixture-token',
+      now: new Date(NOW),
+    });
+    assert.equal(result.ok, true, JSON.stringify(result.errors ?? []));
+    const meta = JSON.parse(readFileSync(path.join(singleRoot, 'public', 'data', 'meta.json'), 'utf8'));
+    assert.equal(meta.counts.total, 1);
+    assert.equal(meta.counts.withOpenrank, 0);
+    assert.ok(meta.monitoring.fields.openrank.missing >= 1);
+  } finally {
+    rmSync(singleRoot, { recursive: true, force: true });
   }
 });

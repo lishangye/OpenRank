@@ -254,7 +254,7 @@ function toFinite(value: unknown): number | null {
 function sortedMetrics(metrics: RepoMetric[] | null | undefined): RepoMetric[] {
   if (!Array.isArray(metrics)) return [];
   return metrics
-    .filter((metric) => metric && /^\d{4}-\d{2}$/.test(metric.period))
+    .filter((metric) => metric && /^\d{4}-(0[1-9]|1[0-2])$/.test(metric.period))
     .slice()
     .sort((a, b) => a.period.localeCompare(b.period));
 }
@@ -524,7 +524,7 @@ export function monthsLagBetweenPeriodAndIso(
   period: string | null | undefined,
   isoDate: string | null | undefined,
 ): number | null {
-  if (!period || !/^\d{4}-\d{2}$/.test(period)) return null;
+  if (!period || !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return null;
   if (!isoDate || !Number.isFinite(Date.parse(isoDate))) return null;
   const [py, pm] = period.split('-').map(Number);
   const date = new Date(isoDate);

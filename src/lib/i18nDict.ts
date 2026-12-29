@@ -412,7 +412,7 @@ export const zh = {
     '每个细分指标在本目录内按平均值排名换算为 0–100 分（并列取平均排名），因此健康分是「在目录中的相对位置」，会随目录变化。',
   'detail.caveat.responseTitle': 'Issue 响应率：',
   'detail.caveat.response':
-    'OpenDigger issue_response_time 的 avg 字段经核查为负值且量纲不可靠，本项目改用其 levels 分桶（≤3 天 / ≤7 天 / ≤15 天 / >15 天，未响应计入末桶）计算 7 天内响应率，数值越高越好。',
+    'OpenDigger issue_response_time 的 avg 字段经核查为负值且量纲不可靠，本项目改用其 levels 分桶（≤3 天 / ≤7 天 / ≤15 天 / >15 天，未响应不进入前两档）计算 7 天内响应率，数值越高越好。',
   'detail.caveat.busTitle': '未使用 bus_factor：',
   'detail.caveat.bus':
     '其公开语义与数值口径未能可靠核对，因此用 participants 规模与 new_contributors 占比间接反映贡献者结构。',
@@ -1041,7 +1041,7 @@ export const en: Record<TranslationKey, string> = {
     'Each sub-metric is ranked by average rank within this catalog and mapped to 0–100 (ties share average rank), so the health score is a relative position in the catalog and shifts as the catalog changes.',
   'detail.caveat.responseTitle': 'Issue response rate:',
   'detail.caveat.response':
-    'OpenDigger issue_response_time avg values were verified to be negative and unreliable, so we use its levels buckets (≤3d / ≤7d / ≤15d / >15d, unanswered in the last bucket) to derive the 7-day response rate; higher is better.',
+    'OpenDigger issue_response_time avg values were verified to be negative and unreliable, so we use its levels buckets (≤3d / ≤7d / ≤15d / >15d; unanswered issues never enter the first two buckets) to derive the 7-day response rate; higher is better.',
   'detail.caveat.busTitle': 'bus_factor not used:',
   'detail.caveat.bus':
     'Its public semantics and numeric granularity could not be reliably verified, so participants scale and new_contributors ratio indirectly reflect contributor structure.',

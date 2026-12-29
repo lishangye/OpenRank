@@ -59,6 +59,7 @@ import { OPENDIGGER_SOURCE, GITHUB_LIVE_SOURCE } from '../../scripts/lib/source.
 import {
   getMetricsFreshness,
   capConfidenceForFreshness,
+  periodFromIso,
 } from '../../scripts/lib/freshness.mjs';
 import {
   computeLiveActivity,
@@ -152,7 +153,7 @@ function extractMonthlyPairs(raw: unknown): Array<[string, number]> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
   const pairs: Array<[string, number]> = [];
   for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (!/^\d{4}-\d{2}$/.test(key)) continue;
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(key)) continue;
     const num = toFinite(value);
     if (num !== null) pairs.push([key, num]);
   }
@@ -169,7 +170,7 @@ function normalizeResponseTimeLevels(raw: unknown): Record<string, number> {
   if (!levels || typeof levels !== 'object' || Array.isArray(levels)) return {};
   const result: Record<string, number> = {};
   const periods = Object.keys(levels as Record<string, unknown>)
-    .filter((key) => /^\d{4}-\d{2}$/.test(key))
+    .filter((key) => /^\d{4}-(0[1-9]|1[0-2])$/.test(key))
     .sort();
   for (const period of periods) {
     const buckets = (levels as Record<string, unknown>)[period];
@@ -193,21 +194,33 @@ function extractMetricMap(field: string, raw: unknown): Record<string, number> {
 
 function buildMultiMetricSeries(
   maps: Record<string, Record<string, number>>,
-  limit = 12,
+  options: { limit?: number; maxPeriod?: string | null; preserveLatestFields?: string[] } = {},
 ): RepoMetric[] {
+  const limit = options.limit ?? 12;
+  const maxPeriod = options.maxPeriod ?? null;
+  const preserveLatestFields = options.preserveLatestFields ?? ['openrank'];
   const normalized: Record<string, Map<string, number>> = {};
   const periodSet = new Set<string>();
   for (const field of METRIC_FIELDS) {
     const map = new Map<string, number>();
     for (const [period, value] of Object.entries(maps[field] ?? {})) {
-      if (!/^\d{4}-\d{2}$/.test(period) || !Number.isFinite(value)) continue;
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period) || !Number.isFinite(value)) continue;
+      if (maxPeriod && period > maxPeriod) continue;
       map.set(period, value);
       periodSet.add(period);
     }
     normalized[field] = map;
   }
   const periods = [...periodSet].sort().slice(-limit);
-  return periods.map((period) => {
+  const selected = new Set(periods);
+  for (const field of preserveLatestFields) {
+    const fieldMap = normalized[field];
+    if (!fieldMap || fieldMap.size === 0) continue;
+    const latest = [...fieldMap.keys()].sort().slice(-1)[0];
+    if (latest) selected.add(latest);
+  }
+  const sorted = [...selected].sort();
+  return sorted.map((period) => {
     const point = { period } as RepoMetric;
     for (const field of METRIC_FIELDS) {
       point[field] = normalized[field].has(period)
@@ -430,6 +443,7 @@ export interface OpenDiggerFieldStatus {
 
 export interface OpenDiggerResult {
   metrics: RepoMetric[];
+  latestOpenrank: { period: string; value: number } | null;
   status: 'ok' | 'partial' | 'unavailable';
   succeeded: number;
   notFound: number;
@@ -484,23 +498,40 @@ export async function fetchOpenDiggerMetrics(
     }),
   );
   throwIfAborted(options.signal);
+  const maxPeriod = periodFromIso(fetchedAt);
   const maps: Record<string, Record<string, number>> = {};
   const fieldStatus: Record<string, OpenDiggerFieldStatus> = {};
   for (const [field, map, fieldState] of results) {
-    maps[field] = map;
-    const periods = Object.keys(map)
-      .filter((key) => /^\d{4}-\d{2}$/.test(key))
-      .sort();
+    const filtered: Record<string, number> = {};
+    for (const [period, value] of Object.entries(map)) {
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) continue;
+      if (maxPeriod && period > maxPeriod) continue;
+      filtered[period] = value;
+    }
+    maps[field] = filtered;
+    const periods = Object.keys(filtered).sort();
     fieldStatus[field] = {
       source: OPENDIGGER_SOURCE.id,
       sourceVersion: OPENDIGGER_SOURCE.version,
-      status: fieldState,
+      status: fieldState === 'measured' && periods.length === 0 ? 'missing' : fieldState,
       latestPeriod: periods.length ? periods[periods.length - 1] : null,
-      missing: fieldState === 'missing',
+      missing: periods.length === 0,
       fetchedAt,
     };
   }
-  const metrics = buildMultiMetricSeries(maps, 12);
+  const openrankPeriods = Object.keys(maps.openrank ?? {}).sort();
+  const latestOpenrankPeriod = openrankPeriods.length
+    ? openrankPeriods[openrankPeriods.length - 1]
+    : null;
+  const latestOpenrank =
+    latestOpenrankPeriod !== null
+      ? { period: latestOpenrankPeriod, value: maps.openrank[latestOpenrankPeriod] }
+      : null;
+  const metrics = buildMultiMetricSeries(maps, {
+    limit: 12,
+    maxPeriod,
+    preserveLatestFields: ['openrank'],
+  });
   const anyData = metrics.some((row) => METRIC_FIELDS.some((field) => row[field] !== null));
   const status: OpenDiggerResult['status'] = !anyData
     ? 'unavailable'
@@ -520,6 +551,7 @@ export async function fetchOpenDiggerMetrics(
   const message = options.lang === 'en' ? messageEn : messageZh;
   return {
     metrics,
+    latestOpenrank,
     status,
     succeeded,
     notFound,
@@ -832,15 +864,8 @@ export async function runLiveRepoCheck(
   throwIfAborted(options.signal);
 
   const metrics = openDigger.metrics;
-  const latestOpenrank = [...metrics]
-    .reverse()
-    .find((row) => typeof row.openrank === 'number' && Number.isFinite(row.openrank));
-  const openrank = latestOpenrank?.openrank ?? null;
-  const period =
-    latestOpenrank?.period ??
-    [...metrics].reverse().find((row) => METRIC_FIELDS.some((field) => row[field] !== null))
-      ?.period ??
-    null;
+  const openrank = openDigger.latestOpenrank?.value ?? null;
+  const period = openDigger.latestOpenrank?.period ?? null;
   const forecastResult = forecastOpenrank(metrics, {
     now: fetchedAt,
     sourceId: OPENDIGGER_SOURCE.id,

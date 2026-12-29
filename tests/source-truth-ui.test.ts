@@ -521,3 +521,49 @@ test('rankings label expired samples instead of implying current high-confidence
     (globalThis as { window?: unknown }).window = original;
   }
 });
+
+test('live check preserves latest measured OpenRank outside the 12-month union and rejects invalid/future months', async () => {
+  const fetchImpl: FetchLike = async (input) => {
+    const url = String(input);
+    if (url === 'https://api.github.com/repos/octo/truncated') {
+      return jsonResponse(githubPayload('octo/truncated'));
+    }
+    if (url === 'https://api.github.com/repos/octo/truncated/releases/latest') {
+      return jsonResponse({ message: 'none' }, 404);
+    }
+    if (url.startsWith('https://oss.open-digger.cn/github/octo/truncated/')) {
+      const endpoint = url.split('/').pop()?.replace(/\.json$/, '') ?? '';
+      if (endpoint === 'openrank') {
+        return jsonResponse({
+          '2025-09': 96.08,
+          '2025-10': 0.54,
+          '2026-00': 1,
+          '2026-13': 2,
+          '2027-01': 3,
+        });
+      }
+      return jsonResponse(openDiggerPayload(endpoint, months2026(), 30));
+    }
+    return jsonResponse({}, 404);
+  };
+  const result = await runLiveRepoCheck('octo', 'truncated', {
+    meta: META,
+    storage: memoryStorage(),
+    fetchImpl,
+    now: () => NOW,
+  });
+  assert.equal(result.mode, 'full');
+  assert.equal(result.repo.openrank, 0.54);
+  assert.equal(result.repo.period, '2025-10');
+  assert.equal(result.repo.fieldStatus?.openrank?.latestPeriod, '2025-10');
+  assert.equal(result.repo.fieldStatus?.openrank?.status, 'measured');
+  assert.ok(result.repo.metrics.some((row) => row.period === '2025-10' && row.openrank === 0.54));
+  assert.equal(
+    result.repo.metrics.some(
+      (row) => row.period === '2026-00' || row.period === '2026-13' || row.period === '2027-01',
+    ),
+    false,
+  );
+  assert.notEqual(result.repo.period, '2026-11');
+  assert.ok(result.repo.forecast === null || result.repo.forecast.expired === true);
+});

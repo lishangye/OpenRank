@@ -43,7 +43,7 @@ import {
   GITHUB_LIVE_SOURCE,
   FRESHNESS_POLICY,
 } from './lib/source.mjs';
-import { getMetricsFreshness, getForecastFreshness } from './lib/freshness.mjs';
+import { getMetricsFreshness, getForecastFreshness, periodFromIso } from './lib/freshness.mjs';
 
 const DEFAULT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -394,16 +394,49 @@ function readPreviousRepos(paths = PATHS) {
 }
 
 
+function reviewContextFor(repo) {
+  return {
+    sourceId: repo.metricsSource?.id ?? null,
+    sourceVersion: repo.metricsSource?.version ?? null,
+    full_name: repo.full_name,
+    language: repo.language ?? null,
+    stars: repo.stars,
+    openrank: repo.openrank,
+    period: repo.period,
+    metricsLatestPeriod: Array.isArray(repo.metrics) && repo.metrics.length
+      ? repo.metrics[repo.metrics.length - 1].period ?? null
+      : null,
+    metricsCount: Array.isArray(repo.metrics) ? repo.metrics.length : 0,
+  };
+}
+
+function sameReviewContext(a, b) {
+  if (!a || typeof a !== 'object' || !b || typeof b !== 'object') return false;
+  return (
+    a.sourceId === b.sourceId &&
+    a.sourceVersion === b.sourceVersion &&
+    a.full_name === b.full_name &&
+    (a.language ?? null) === (b.language ?? null) &&
+    a.stars === b.stars &&
+    a.openrank === b.openrank &&
+    a.period === b.period &&
+    a.metricsLatestPeriod === b.metricsLatestPeriod &&
+    a.metricsCount === b.metricsCount
+  );
+}
+
 function keepExistingReview(existing, repoForRule) {
+  const context = reviewContextFor(repoForRule);
   if (
     existing &&
     typeof existing.review === 'string' &&
     existing.review.trim() &&
-    (existing.reviewSource === 'llm' || existing.reviewSource === 'rule')
+    (existing.reviewSource === 'llm' || existing.reviewSource === 'rule') &&
+    sameReviewContext(existing.reviewContext, context)
   ) {
-    return { review: existing.review, reviewSource: existing.reviewSource };
+    return { review: existing.review, reviewSource: existing.reviewSource, reviewContext: context };
   }
-  return { review: buildRuleReview(repoForRule), reviewSource: 'rule' };
+  return { review: buildRuleReview(repoForRule), reviewSource: 'rule', reviewContext: context };
 }
 
 function latestMetric(metrics, field) {
@@ -428,8 +461,19 @@ function metricFieldCoverage(metrics) {
 
 function latestPeriodOfMap(map) {
   if (!map || typeof map !== 'object') return null;
-  const periods = Object.keys(map).filter((key) => /^\d{4}-\d{2}$/.test(key)).sort();
+  const periods = Object.keys(map).filter((key) => /^\d{4}-(0[1-9]|1[0-2])$/.test(key)).sort();
   return periods.length ? periods[periods.length - 1] : null;
+}
+
+function filterMapToMaxPeriod(map, maxPeriod) {
+  if (!map || typeof map !== 'object') return {};
+  const result = {};
+  for (const [period, value] of Object.entries(map)) {
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) continue;
+    if (maxPeriod && period > maxPeriod) continue;
+    result[period] = value;
+  }
+  return result;
 }
 
 function sameMetricsSource(repo) {
@@ -443,6 +487,7 @@ function sameMetricsSource(repo) {
 }
 
 async function fetchRepoMetricMaps(seedMetrics, previous, generatedAt) {
+  const maxPeriod = periodFromIso(generatedAt);
   const previousCompatible = sameMetricsSource(previous);
   const previousFieldStatus =
     previousCompatible && previous.fieldStatus && typeof previous.fieldStatus === 'object'
@@ -450,7 +495,9 @@ async function fetchRepoMetricMaps(seedMetrics, previous, generatedAt) {
       : {};
   const previousMaps = {};
   for (const field of METRIC_FIELDS) {
-    previousMaps[field] = previousCompatible ? metricMapFromSeries(previous?.metrics, field) : {};
+    previousMaps[field] = previousCompatible
+      ? filterMapToMaxPeriod(metricMapFromSeries(previous?.metrics, field), maxPeriod)
+      : {};
   }
   const maps = {};
   const fieldStatus = {};
@@ -475,7 +522,7 @@ async function fetchRepoMetricMaps(seedMetrics, previous, generatedAt) {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         const raw = await fetchJson(url, {}, OPENDIGGER_TIMEOUT_MS);
-        parsed = extractMetricMap(field, raw);
+        parsed = filterMapToMaxPeriod(extractMetricMap(field, raw), maxPeriod);
         stats.succeeded += 1;
         succeeded = true;
         lastError = null;
@@ -519,6 +566,14 @@ async function fetchRepoMetricMaps(seedMetrics, previous, generatedAt) {
       };
     } else if (Object.keys(fallbackMap).length > 0 && previousCompatible) {
       // Explicit, non-silent same-source fallback only. Old-source/seed data is never reused.
+      // Repeated fallback keeps the original measured timestamp instead of refreshing it.
+      const previousStatus = previousFieldStatus[field];
+      const measuredAt =
+        typeof previousStatus?.fetchedAt === 'string'
+          ? previousStatus.fetchedAt
+          : typeof previous?.metricsSource?.fetchedAt === 'string'
+            ? previous.metricsSource.fetchedAt
+            : null;
       maps[field] = fallbackMap;
       stats.fallback += 1;
       fieldStatus[field] = {
@@ -527,9 +582,10 @@ async function fetchRepoMetricMaps(seedMetrics, previous, generatedAt) {
         status: 'fallback',
         latestPeriod: fallbackPeriod,
         missing: false,
-        fetchedAt: generatedAt,
-        fallbackFrom: previousFieldStatus[field]?.fetchedAt ?? previous?.live?.fetchedAt ?? null,
-        fallbackPeriod: fallbackPeriod ?? previous?.period ?? null,
+        fetchedAt: measuredAt,
+        checkedAt: generatedAt,
+        fallbackFrom: previousStatus?.fetchedAt ?? previous?.metricsSource?.fetchedAt ?? null,
+        fallbackPeriod: fallbackPeriod ?? previousStatus?.latestPeriod ?? previous?.period ?? null,
         error: lastError?.message ?? 'request failed',
       };
     } else {
@@ -905,7 +961,14 @@ export async function runSync(options = {}) {
       fetchStats.fallback += stats.fallback;
       fetchStats.missing += stats.missing;
       if (stats.fallback > 0) fetchStats.fallbackRepos += 1;
-      metricsByKey.set(key, buildMultiMetricSeries(maps, { limit: DEFAULT_SERIES_MONTHS }));
+      metricsByKey.set(
+        key,
+        buildMultiMetricSeries(maps, {
+          limit: DEFAULT_SERIES_MONTHS,
+          maxPeriod: periodFromIso(generatedAt),
+          preserveLatestFields: ['openrank'],
+        }),
+      );
       fieldStatusByKey.set(key, fieldStatus);
       if (fetchStats.reposAttempted % 25 === 0) {
         console.log(`OpenDigger fetched ${fetchStats.reposAttempted}/${allSeeds.length} repos`);
@@ -913,6 +976,27 @@ export async function runSync(options = {}) {
     }
   }
   await Promise.all(Array.from({ length: OPENDIGGER_CONCURRENCY }, seedWorker));
+
+  const measuredFields = Math.max(0, fetchStats.succeeded - fetchStats.empty);
+  const openrankAvailableCount = [...metricsByKey.values()].filter((series) =>
+    series.some((row) => isFiniteNumber(row.openrank)),
+  ).length;
+  const totalRequests = fetchStats.requests;
+  const unavailableRequests = fetchStats.notFound + fetchStats.empty + fetchStats.failures;
+  const severeOutage =
+    allSeeds.length > 1 &&
+    totalRequests > 0 &&
+    (measuredFields === 0 ||
+      fetchStats.failures === totalRequests ||
+      unavailableRequests >= Math.ceil(totalRequests * 0.95) ||
+      openrankAvailableCount === 0);
+  if (severeOutage) {
+    const errors = [
+      `OpenDigger source appears unavailable/mostly missing across ${allSeeds.length} repos: requests=${totalRequests}, measuredFields=${measuredFields}, openrankRepos=${openrankAvailableCount}, notFound=${fetchStats.notFound}, empty=${fetchStats.empty}, failures=${fetchStats.failures}. Keeping previous dataset untouched.`,
+    ];
+    console.error(errors[0]);
+    return { ok: false, errors };
+  }
 
   function materializeRepo(seed, metrics, segmentKind) {
     const existing = seed.existing;
@@ -1153,13 +1237,14 @@ export async function runSync(options = {}) {
     liveActivity: healthCatalog.liveActivityCounts,
     liveGuardrailTriggered: healthCatalog.liveGuardrailTriggered,
     liveGuardrailDowngraded: healthCatalog.liveGuardrailDowngraded,
-    withForecast: repos.filter((repo) => repo.forecast !== null).length,
+    withForecast: forecastFreshCount,
+    withForecastHistory: repos.filter((repo) => repo.forecast !== null).length,
     withFreshForecast: forecastFreshCount,
     expiredForecasts: forecastExpiredCount,
     forecastDirections: {
-      rising: repos.filter((repo) => repo.forecast?.direction === 'rising').length,
-      stable: repos.filter((repo) => repo.forecast?.direction === 'stable').length,
-      falling: repos.filter((repo) => repo.forecast?.direction === 'falling').length,
+      rising: repos.filter((repo) => repo.forecast && !repo.forecast.expired && repo.forecast.direction === 'rising').length,
+      stable: repos.filter((repo) => repo.forecast && !repo.forecast.expired && repo.forecast.direction === 'stable').length,
+      falling: repos.filter((repo) => repo.forecast && !repo.forecast.expired && repo.forecast.direction === 'falling').length,
     },
     renamedRepos: repos.filter((repo) => Array.isArray(repo.aliases) && repo.aliases.length > 0).length,
     aliases: repos.reduce((sum, repo) => sum + (repo.aliases?.length ?? 0), 0),
@@ -1320,8 +1405,9 @@ export async function runSync(options = {}) {
       stars: starsStatusCounts,
       aliases: { repos: counts.renamedRepos, total: counts.aliases },
       forecasts: {
-        total: counts.withForecast,
+        total: forecastFreshCount,
         fresh: forecastFreshCount,
+        history: counts.withForecastHistory,
         expired: forecastExpiredCount,
       },
     },
@@ -1405,7 +1491,7 @@ export async function runSync(options = {}) {
     `GitHub search ${searchSucceeded}/${searchQueries.length}, manual ${manuallyFetched}/${validManualRepos.length}; OpenDigger ${fetchStats.succeeded}/${fetchStats.requests} requests ok (404=${fetchStats.notFound}, empty=${fetchStats.empty}, failures=${fetchStats.failures}, fallback=${fetchStats.fallback})`,
   );
   console.log(
-    `Live GitHub ${liveStatus}: fetched=${liveStats.succeeded}, cached=${liveStats.cached}, missing=${liveStats.missing}, requests=${liveStats.repoRequests + liveStats.releaseRequests}; Forecast ${counts.withForecast}/${counts.total} (fresh=${forecastFreshCount}, expired=${forecastExpiredCount}, rising=${counts.forecastDirections.rising}, stable=${counts.forecastDirections.stable}, falling=${counts.forecastDirections.falling})`,
+    `Live GitHub ${liveStatus}: fetched=${liveStats.succeeded}, cached=${liveStats.cached}, missing=${liveStats.missing}, requests=${liveStats.repoRequests + liveStats.releaseRequests}; Forecast available=${counts.withForecast}/${counts.total} (history=${counts.withForecastHistory}, fresh=${forecastFreshCount}, expired=${forecastExpiredCount}, rising=${counts.forecastDirections.rising}, stable=${counts.forecastDirections.stable}, falling=${counts.forecastDirections.falling})`,
   );
   console.log(
     `Output: ${path.relative(PATHS.root, PATHS.indexPath)} (${Buffer.byteLength(indexJson)} bytes), ${repos.length} shard(s) under ${path.relative(PATHS.root, PATHS.shardDirPath)}, ${repos.length} badge(s) under ${path.relative(PATHS.root, PATHS.badgesDir)}, ${path.relative(PATHS.root, PATHS.insightsPath)}, ${path.relative(PATHS.root, PATHS.metaPath)}`,

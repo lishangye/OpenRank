@@ -5,7 +5,7 @@
  */
 import { FRESHNESS_POLICY } from './source.mjs';
 
-const PERIOD_RE = /^(\d{4})-(\d{2})$/;
+const PERIOD_RE = /^(\d{4})-(0[1-9]|1[0-2])$/;
 
 export function periodFromIso(iso) {
   if (typeof iso !== 'string' || !iso.trim()) return null;
