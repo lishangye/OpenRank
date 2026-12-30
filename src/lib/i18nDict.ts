@@ -238,6 +238,9 @@ export const zh = {
   'userData.invalidField': '字段 {field} 格式不正确',
   'userData.invalidRepo': '仓库名称格式不正确：{name}',
   'userData.tooManyCompare': '对比篮最多包含 3 个项目',
+  'userData.storageReadError': '无法读取或访问本机存储，请检查浏览器存储权限后重试',
+  'userData.storageWriteError': '写入本机存储失败，已尝试恢复本次修改的数据；请稍后重试并核对本地数据',
+  'userData.storageRollbackError': '写入本机存储失败且未能恢复原数据，本地数据可能已部分写入，请核对收藏、笔记、对比与行动建议',
 
   'badges.forecast.title':
     'OpenRank 未来 {horizon} 个月预测：{direction}{pct}（锚定最新采样月 {period}，非相对今天；置信度 {confidence}，{mape}）',
@@ -872,6 +875,9 @@ export const en: Record<TranslationKey, string> = {
   'userData.invalidField': 'Field {field} has an invalid format',
   'userData.invalidRepo': 'Invalid repository name: {name}',
   'userData.tooManyCompare': 'The compare basket can contain at most 3 projects',
+  'userData.storageReadError': 'Could not read or access local storage; check browser storage permissions and retry',
+  'userData.storageWriteError': 'Failed to write local storage; attempted to restore the data changed by this import. Please retry and verify your local data',
+  'userData.storageRollbackError': 'Failed to write local storage and could not restore original data; local data may be partially written. Please review favorites, notes, compare and action plan',
 
   'badges.forecast.title':
     'OpenRank forecast for the next {horizon} months: {direction}{pct} (anchored to latest sampled month {period}, not today; confidence {confidence}, {mape})',

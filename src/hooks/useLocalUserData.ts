@@ -3,7 +3,6 @@ import { MAX_COMPARE, type ToggleCompareResult } from '../lib/compare';
 import {
   ACTION_PLAN_KEY,
   loadActionPlan,
-  parseActionPlan,
   saveActionPlan,
   toggleActionPlanItem,
   type ActionPlanState,
@@ -537,11 +536,17 @@ function notifyUserDataChanged(): void {
   }
 }
 
+export type UserDataImportErrorKey =
+  | UserDataValidationError['errorKey']
+  | 'userData.storageReadError'
+  | 'userData.storageWriteError'
+  | 'userData.storageRollbackError';
+
 export interface UserDataImportResult {
   ok: boolean;
   mode: UserDataImportMode;
   error?: string;
-  errorKey?: UserDataValidationError['errorKey'];
+  errorKey?: UserDataImportErrorKey;
   field?: string;
   name?: string;
   rollbackFailed?: boolean;
@@ -556,30 +561,16 @@ interface ImportStorageSnapshot {
   value: string | null;
 }
 
-function parseStringArrayRaw(raw: string | null): string[] {
-  if (!raw) return [];
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is string => typeof item === 'string');
-  } catch {
-    return [];
-  }
-}
-
-function parseNotesRaw(raw: string | null): Record<string, string> {
-  if (!raw) return {};
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!isPlainObject(parsed)) return {};
-    const result: Record<string, string> = {};
-    for (const [key, value] of Object.entries(parsed)) {
-      if (typeof value === 'string') result[key] = value;
-    }
-    return result;
-  } catch {
-    return {};
-  }
+function snapshotStorage(snapshot: Record<ImportStorageKey, ImportStorageSnapshot>): StorageLike {
+  return {
+    getItem(key: string): string | null {
+      const entry = snapshot[key as ImportStorageKey];
+      return entry ? entry.value : null;
+    },
+    setItem() {
+      throw new Error('snapshot storage is read-only');
+    },
+  };
 }
 
 function restoreSnapshotKey(
@@ -631,7 +622,12 @@ export function importUserData(
     };
   }
   if (!storage) {
-    return { ok: false, mode, error: 'localStorage unavailable', errorKey: 'userData.invalidPayload' };
+    return {
+      ok: false,
+      mode,
+      error: 'localStorage unavailable',
+      errorKey: 'userData.storageReadError',
+    };
   }
 
   let snapshot: Record<ImportStorageKey, ImportStorageSnapshot>;
@@ -642,17 +638,17 @@ export function importUserData(
       snapshot[key] = { present: raw !== null, value: raw };
     }
   } catch {
-    return { ok: false, mode, error: 'localStorage read failed', errorKey: 'userData.invalidPayload' };
+    return {
+      ok: false,
+      mode,
+      error: 'localStorage read failed',
+      errorKey: 'userData.storageReadError',
+    };
   }
 
-  const existing: UserDataExport = {
-    version: USER_DATA_VERSION,
-    exportedAt: new Date().toISOString(),
-    favorites: parseStringArrayRaw(snapshot[FAVORITES_KEY].value),
-    notes: parseNotesRaw(snapshot[NOTES_KEY].value),
-    compare: parseStringArrayRaw(snapshot[COMPARE_KEY].value),
-    actionPlan: parseActionPlan(snapshot[ACTION_PLAN_KEY].value),
-  };
+  // Reuse exportUserData's existing parsing/cleaning rules against the snapshot
+  // only; the real storage is never read again after the snapshot above.
+  const existing = exportUserData(snapshotStorage(snapshot));
   const incoming = validation.data;
   const next = mode === 'overwrite' ? incoming : mergeUserData(existing, incoming);
   const pendingWrites: Array<{ key: ImportStorageKey; value: string }> = [
@@ -693,7 +689,7 @@ export function importUserData(
         ok: false,
         mode,
         error: `localStorage write failed; rollback failed for ${rollbackFailedKeys.join(', ')}`,
-        errorKey: 'userData.invalidPayload',
+        errorKey: 'userData.storageRollbackError',
         rollbackFailed: true,
       };
     }
@@ -701,7 +697,7 @@ export function importUserData(
       ok: false,
       mode,
       error: 'localStorage write failed; rollback restored original data',
-      errorKey: 'userData.invalidPayload',
+      errorKey: 'userData.storageWriteError',
     };
   }
 

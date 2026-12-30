@@ -65,6 +65,7 @@ import {
   parseUserDataImport,
   serializeUserData,
   validateUserDataPayload,
+  type UserDataImportResult,
 } from '../src/hooks/useLocalUserData';
 import { ACTION_PLAN_KEY } from '../src/lib/recommendations';
 import type { RepoMetric } from '../src/types';
@@ -673,4 +674,110 @@ test('user data import reports rollback failures without throwing, notifying or 
   assert.equal(removeResult.notifications, 0);
   assert.equal(removeFailStorage.map.get(FAVORITES_KEY), missingKeyInitial[FAVORITES_KEY]);
   assert.equal(removeFailStorage.map.has(NOTES_KEY), true);
+});
+
+function displayedImportError(result: UserDataImportResult, lang: 'zh' | 'en'): string {
+  const message = result.errorKey
+    ? translate(lang, result.errorKey, { field: result.field || '—', name: result.name || '—' })
+    : result.error ?? '';
+  return translate(lang, 'userData.importError', { error: message });
+}
+
+test('user data import uses distinct bilingual storage errors while preserving validation and success paths', () => {
+  const initial: Record<string, string> = {
+    [FAVORITES_KEY]: JSON.stringify(['old/one']),
+    [NOTES_KEY]: JSON.stringify({ 'old/one': 'keep' }),
+    [COMPARE_KEY]: JSON.stringify(['old/one']),
+    [ACTION_PLAN_KEY]: JSON.stringify({ 'old/one': ['risk-1'] }),
+  };
+
+  const read = captureUserDataNotifications(() =>
+    importUserData(
+      validImportPayload,
+      'merge',
+      failingUserDataStorage(initial, { getFailKey: NOTES_KEY }),
+    ),
+  );
+  const unavailable = importUserData(validImportPayload, 'merge', null);
+  const write = captureUserDataNotifications(() =>
+    importUserData(
+      validImportPayload,
+      'merge',
+      failingUserDataStorage(initial, { setFailKey: NOTES_KEY }),
+    ),
+  );
+  const rollback = captureUserDataNotifications(() =>
+    importUserData(
+      validImportPayload,
+      'merge',
+      failingUserDataStorage(initial, {
+        setFailKey: NOTES_KEY,
+        rollbackFailKey: FAVORITES_KEY,
+      }),
+    ),
+  );
+  assert.equal(read.result.errorKey, 'userData.storageReadError');
+  assert.equal(unavailable.errorKey, 'userData.storageReadError');
+  assert.equal(write.result.errorKey, 'userData.storageWriteError');
+  assert.equal(write.result.rollbackFailed, undefined);
+  assert.equal(rollback.result.errorKey, 'userData.storageRollbackError');
+  assert.equal(rollback.result.rollbackFailed, true);
+  assert.equal(read.notifications, 0);
+  assert.equal(write.notifications, 0);
+  assert.equal(rollback.notifications, 0);
+
+  for (const lang of ['zh', 'en'] as const) {
+    const formatError = translate(lang, 'userData.invalidPayload');
+    const readMessage = translate(lang, 'userData.storageReadError');
+    const writeMessage = translate(lang, 'userData.storageWriteError');
+    const rollbackMessage = translate(lang, 'userData.storageRollbackError');
+    assert.notEqual(readMessage, formatError);
+    assert.notEqual(writeMessage, formatError);
+    assert.notEqual(rollbackMessage, formatError);
+    assert.notEqual(readMessage, writeMessage);
+    assert.notEqual(writeMessage, rollbackMessage);
+    assert.notEqual(readMessage, rollbackMessage);
+    if (lang === 'en') {
+      assert.doesNotMatch(readMessage, /[\u3400-\u9fff]/);
+      assert.doesNotMatch(writeMessage, /[\u3400-\u9fff]/);
+      assert.doesNotMatch(rollbackMessage, /[\u3400-\u9fff]/);
+    }
+  }
+  assert.match(translate('zh', 'userData.storageReadError'), /本机存储/);
+  assert.match(translate('en', 'userData.storageReadError'), /local storage/i);
+  assert.match(translate('zh', 'userData.storageWriteError'), /恢复/);
+  assert.match(translate('en', 'userData.storageWriteError'), /restore/i);
+  assert.match(translate('zh', 'userData.storageRollbackError'), /部分写入/);
+  assert.match(translate('zh', 'userData.storageRollbackError'), /核对/);
+  assert.match(translate('en', 'userData.storageRollbackError'), /partially written/i);
+  assert.match(translate('en', 'userData.storageRollbackError'), /review/i);
+  assert.match(displayedImportError(read.result, 'zh'), /导入失败：.*本机存储/);
+  assert.match(displayedImportError(read.result, 'en'), /Import failed: .*local storage/i);
+  assert.match(displayedImportError(write.result, 'zh'), /写入本机存储失败/);
+  assert.match(displayedImportError(write.result, 'en'), /Failed to write local storage/i);
+  assert.match(displayedImportError(rollback.result, 'zh'), /本地数据可能已部分写入/);
+  assert.match(displayedImportError(rollback.result, 'en'), /local data may be partially written/i);
+
+  const invalidJson = importUserData('{not json', 'merge', failingUserDataStorage(initial));
+  const invalidVersion = importUserData({ version: 2 }, 'merge', failingUserDataStorage(initial));
+  assert.equal(invalidJson.errorKey, 'userData.invalidJson');
+  assert.equal(invalidVersion.errorKey, 'userData.invalidField');
+  assert.match(displayedImportError(invalidJson, 'zh'), /不是合法的 JSON/);
+  assert.match(displayedImportError(invalidJson, 'en'), /Not valid JSON/);
+  assert.match(displayedImportError(invalidVersion, 'zh'), /字段 version 格式不正确/);
+  assert.match(displayedImportError(invalidVersion, 'en'), /Field version has an invalid format/);
+
+  const successStorage = failingUserDataStorage(initial);
+  const success = captureUserDataNotifications(() =>
+    importUserData(validImportPayload, 'overwrite', successStorage),
+  );
+  assert.equal(success.result.ok, true);
+  assert.equal(success.result.errorKey, undefined);
+  assert.equal(success.result.rollbackFailed, undefined);
+  assert.equal(success.notifications, 1);
+  const persisted = exportUserData(successStorage);
+  assert.deepEqual(persisted.favorites, validImportPayload.favorites);
+  assert.deepEqual(persisted.notes, validImportPayload.notes);
+  assert.deepEqual(persisted.compare, validImportPayload.compare);
+  assert.deepEqual(persisted.actionPlan, validImportPayload.actionPlan);
 });
