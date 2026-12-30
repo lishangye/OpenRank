@@ -27,6 +27,14 @@
 - **开发者侧写** `#/dev`：输入 GitHub 用户名生成六维公开画像、角色/任务侧写与目录项目匹配，支持 `#/dev/<username>` 分享和 Markdown 导出，全程在浏览器内完成。
 - **求体检**：通过 [Issue 模板](.github/ISSUE_TEMPLATE/repo_request.md) 推荐仓库；站点无后端，维护者按需收录并在下次同步发布。
 
+## Tabbit 妙招（Skills Market）
+
+仓库内置了一份可直接发布到 [Tabbit](https://www.tabbit.com/) 妙招市场的技能包，在 Tabbit 对话框输入 `/` 选择「开源项目体检官」，给出 GitHub 仓库链接或 `owner/repo`，即可读取本站在线体检报告，按固定模板输出结论先行的体检报告；也支持 2–3 个项目对比与「本周异动雷达」：
+
+- 任务妙招（Agent Skill）：[skills/openrank-repo-checkup/SKILL.md](skills/openrank-repo-checkup/SKILL.md)
+- 提示词妙招（变量 `{{仓库}}`）：[skills/openrank-repo-checkup/prompt.md](skills/openrank-repo-checkup/prompt.md)
+- 发布说明（标题、简介、封面建议与使用示例）：[skills/README.md](skills/README.md)
+
 ## 快速开始
 
 ```bash
