@@ -23,6 +23,14 @@ OpenRank is a 100% static frontend that turns OpenDigger metrics and GitHub meta
 - **Developer profile** `#/dev`: public GitHub profile → six-dimension profile, role/task narrative, and project matching entirely in the browser, with `#/dev/<username>` sharing and Markdown export.
 - **Request a checkup**: recommend a repository via the [issue template](.github/ISSUE_TEMPLATE/repo_request.md); this is a static site with no backend.
 
+## Tabbit Skill
+
+A ready-to-publish skill pack for the [Tabbit](https://www.tabbit.com/) Skills Market ships in this repository: invoke 「开源项目体检官」 from Tabbit to turn any GitHub repository URL or `owner/repo` into a health report backed by the live OpenRank site, compare 2–3 repositories, or read the weekly change radar.
+
+- Task skill (Agent Skill): [skills/openrank-repo-checkup/SKILL.md](skills/openrank-repo-checkup/SKILL.md)
+- Prompt skill (variable `{{仓库}}`): [skills/openrank-repo-checkup/prompt.md](skills/openrank-repo-checkup/prompt.md)
+- Publishing notes (title, intro, cover tips and examples): [skills/README.md](skills/README.md)
+
 ## Quick Start
 
 ```bash
