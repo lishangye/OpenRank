@@ -56,6 +56,9 @@ import {
 } from '../scripts/lib/badges.mjs';
 import { repoShardSlug } from '../scripts/lib/shard.mjs';
 import {
+  COMPARE_KEY,
+  FAVORITES_KEY,
+  NOTES_KEY,
   USER_DATA_VERSION,
   exportUserData,
   importUserData,
@@ -63,6 +66,7 @@ import {
   serializeUserData,
   validateUserDataPayload,
 } from '../src/hooks/useLocalUserData';
+import { ACTION_PLAN_KEY } from '../src/lib/recommendations';
 import type { RepoMetric } from '../src/types';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -489,4 +493,184 @@ test('user data import errors carry field and repo name for localized messages',
     });
     assert.ok(repoMessage.includes('bad'), `${lang} repo message was: ${repoMessage}`);
   }
+});
+
+function failingUserDataStorage(
+  initial: Record<string, string>,
+  options: {
+    getFailKey?: string;
+    setFailKey?: string;
+    rollbackFailKey?: string;
+    removeFailKey?: string;
+  } = {},
+) {
+  const map = new Map(Object.entries(initial));
+  const setCounts = new Map<string, number>();
+  return {
+    map,
+    getItem(key: string) {
+      if (key === options.getFailKey) throw new Error(`read blocked: ${key}`);
+      return map.get(key) ?? null;
+    },
+    setItem(key: string, value: string) {
+      const count = (setCounts.get(key) ?? 0) + 1;
+      setCounts.set(key, count);
+      if (key === options.setFailKey) throw new Error(`write blocked: ${key}`);
+      if (key === options.rollbackFailKey && count >= 2) {
+        throw new Error(`restore blocked: ${key}`);
+      }
+      map.set(key, value);
+    },
+    removeItem(key: string) {
+      if (key === options.removeFailKey) throw new Error(`remove blocked: ${key}`);
+      map.delete(key);
+    },
+  };
+}
+
+function captureUserDataNotifications<T>(run: () => T): { result: T; notifications: number } {
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  let notifications = 0;
+  (globalThis as { window?: unknown }).window = {
+    dispatchEvent: () => {
+      notifications += 1;
+      return true;
+    },
+  };
+  try {
+    return { result: run(), notifications };
+  } finally {
+    (globalThis as { window?: unknown }).window = originalWindow;
+  }
+}
+
+const STORAGE_IMPORT_KEYS = [FAVORITES_KEY, NOTES_KEY, COMPARE_KEY, ACTION_PLAN_KEY] as const;
+
+const validImportPayload = {
+  version: 1,
+  exportedAt: '2026-12-31T00:00:00.000Z',
+  favorites: ['new/one', 'new/two'],
+  notes: { 'new/one': 'fresh note' },
+  compare: ['new/one'],
+  actionPlan: { 'new/two': ['growth-1'] },
+};
+
+test('user data import restores every snapshotted key when any storage write fails', () => {
+  const initial: Record<string, string> = {
+    [FAVORITES_KEY]: JSON.stringify(['old/one']),
+    // NOTES_KEY is intentionally absent to verify rollback removes newly created keys.
+    [COMPARE_KEY]: '',
+    [ACTION_PLAN_KEY]: JSON.stringify({ 'old/one': ['risk-1'] }),
+  };
+  for (const mode of ['merge', 'overwrite'] as const) {
+    for (const failKey of STORAGE_IMPORT_KEYS) {
+      const storage = failingUserDataStorage(initial, { setFailKey: failKey });
+      const { result, notifications } = captureUserDataNotifications(() =>
+        importUserData(validImportPayload, mode, storage),
+      );
+      assert.equal(result.ok, false, `${mode}/${failKey} should fail`);
+      assert.equal(result.rollbackFailed, undefined, `${mode}/${failKey} rollback should succeed`);
+      assert.equal(notifications, 0, `${mode}/${failKey} must not notify`);
+      for (const key of STORAGE_IMPORT_KEYS) {
+        assert.equal(
+          storage.map.has(key),
+          key in initial,
+          `${mode}/${failKey} presence mismatch for ${key}`,
+        );
+        if (key in initial) {
+          assert.equal(storage.map.get(key), initial[key], `${mode}/${failKey} value mismatch for ${key}`);
+        }
+      }
+    }
+  }
+});
+
+test('user data import writes all four stores and notifies exactly once on success', () => {
+  for (const mode of ['merge', 'overwrite'] as const) {
+    const storage = failingUserDataStorage({
+      [FAVORITES_KEY]: JSON.stringify(['old/one']),
+      [NOTES_KEY]: JSON.stringify({ 'old/one': 'keep' }),
+      [COMPARE_KEY]: JSON.stringify(['old/one']),
+      [ACTION_PLAN_KEY]: JSON.stringify({ 'old/one': ['risk-1'] }),
+    });
+    const { result, notifications } = captureUserDataNotifications(() =>
+      importUserData(validImportPayload, mode, storage),
+    );
+    assert.equal(result.ok, true, `${mode} should succeed`);
+    assert.equal(notifications, 1, `${mode} should notify once`);
+    const persisted = exportUserData(storage);
+    if (mode === 'merge') {
+      assert.deepEqual(persisted.favorites, ['old/one', 'new/one', 'new/two']);
+      assert.deepEqual(persisted.notes, { 'old/one': 'keep', 'new/one': 'fresh note' });
+      assert.deepEqual(persisted.compare, ['old/one', 'new/one']);
+      assert.deepEqual(persisted.actionPlan, { 'old/one': ['risk-1'], 'new/two': ['growth-1'] });
+    } else {
+      assert.deepEqual(persisted.favorites, validImportPayload.favorites);
+      assert.deepEqual(persisted.notes, validImportPayload.notes);
+      assert.deepEqual(persisted.compare, validImportPayload.compare);
+      assert.deepEqual(persisted.actionPlan, validImportPayload.actionPlan);
+    }
+  }
+});
+
+test('user data import aborts without writing when any snapshot read fails', () => {
+  const initial: Record<string, string> = {
+    [FAVORITES_KEY]: JSON.stringify(['old/one']),
+    [NOTES_KEY]: JSON.stringify({ 'old/one': 'keep' }),
+    [COMPARE_KEY]: JSON.stringify(['old/one']),
+    [ACTION_PLAN_KEY]: JSON.stringify({ 'old/one': ['risk-1'] }),
+  };
+  for (const mode of ['merge', 'overwrite'] as const) {
+    for (const getFailKey of STORAGE_IMPORT_KEYS) {
+      const storage = failingUserDataStorage(initial, { getFailKey });
+      const { result, notifications } = captureUserDataNotifications(() =>
+        importUserData(validImportPayload, mode, storage),
+      );
+      assert.equal(result.ok, false, `${mode}/${getFailKey} should fail`);
+      assert.match(result.error ?? '', /read failed/, `${mode}/${getFailKey} error should mention read`);
+      assert.equal(notifications, 0, `${mode}/${getFailKey} must not notify`);
+      assert.deepEqual(Object.fromEntries(storage.map), initial);
+    }
+  }
+});
+
+test('user data import reports rollback failures without throwing, notifying or claiming success', () => {
+  const initial: Record<string, string> = {
+    [FAVORITES_KEY]: JSON.stringify(['old/one']),
+    [NOTES_KEY]: JSON.stringify({ 'old/one': 'keep' }),
+    [COMPARE_KEY]: JSON.stringify(['old/one']),
+    [ACTION_PLAN_KEY]: JSON.stringify({ 'old/one': ['risk-1'] }),
+  };
+  const restoreFailStorage = failingUserDataStorage(initial, {
+    setFailKey: NOTES_KEY,
+    rollbackFailKey: FAVORITES_KEY,
+  });
+  const restoreResult = captureUserDataNotifications(() =>
+    importUserData(validImportPayload, 'overwrite', restoreFailStorage),
+  );
+  assert.equal(restoreResult.result.ok, false);
+  assert.equal(restoreResult.result.rollbackFailed, true);
+  assert.match(restoreResult.result.error ?? '', /rollback failed/);
+  assert.equal(restoreResult.notifications, 0);
+  assert.equal(restoreFailStorage.map.get(FAVORITES_KEY), JSON.stringify(['new/one', 'new/two']));
+  assert.equal(restoreFailStorage.map.get(NOTES_KEY), initial[NOTES_KEY]);
+
+  const missingKeyInitial: Record<string, string> = {
+    [FAVORITES_KEY]: JSON.stringify(['old/one']),
+    [COMPARE_KEY]: JSON.stringify(['old/one']),
+    [ACTION_PLAN_KEY]: JSON.stringify({ 'old/one': ['risk-1'] }),
+  };
+  const removeFailStorage = failingUserDataStorage(missingKeyInitial, {
+    setFailKey: COMPARE_KEY,
+    removeFailKey: NOTES_KEY,
+  });
+  const removeResult = captureUserDataNotifications(() =>
+    importUserData(validImportPayload, 'overwrite', removeFailStorage),
+  );
+  assert.equal(removeResult.result.ok, false);
+  assert.equal(removeResult.result.rollbackFailed, true);
+  assert.match(removeResult.result.error ?? '', /rollback failed/);
+  assert.equal(removeResult.notifications, 0);
+  assert.equal(removeFailStorage.map.get(FAVORITES_KEY), missingKeyInitial[FAVORITES_KEY]);
+  assert.equal(removeFailStorage.map.has(NOTES_KEY), true);
 });

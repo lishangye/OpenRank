@@ -1048,6 +1048,7 @@ export const ACTION_PLAN_KEY = 'openrank:action-plan';
 export interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem?(key: string): void;
 }
 
 function planKey(fullName: string): string {
@@ -1124,11 +1125,13 @@ export function loadActionPlan(storage: StorageLike | null | undefined): ActionP
 export function saveActionPlan(
   storage: StorageLike | null | undefined,
   state: ActionPlanState,
-): void {
-  if (!storage) return;
+): boolean {
+  if (!storage) return false;
   try {
     storage.setItem(ACTION_PLAN_KEY, serializeActionPlan(state));
+    return true;
   } catch {
     // localStorage 不可用时仅保留内存状态
+    return false;
   }
 }

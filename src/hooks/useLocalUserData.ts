@@ -3,6 +3,7 @@ import { MAX_COMPARE, type ToggleCompareResult } from '../lib/compare';
 import {
   ACTION_PLAN_KEY,
   loadActionPlan,
+  parseActionPlan,
   saveActionPlan,
   toggleActionPlanItem,
   type ActionPlanState,
@@ -543,13 +544,65 @@ export interface UserDataImportResult {
   errorKey?: UserDataValidationError['errorKey'];
   field?: string;
   name?: string;
+  rollbackFailed?: boolean;
   data?: UserDataExport;
+}
+
+const IMPORT_STORAGE_KEYS = [FAVORITES_KEY, NOTES_KEY, COMPARE_KEY, ACTION_PLAN_KEY] as const;
+type ImportStorageKey = (typeof IMPORT_STORAGE_KEYS)[number];
+
+interface ImportStorageSnapshot {
+  present: boolean;
+  value: string | null;
+}
+
+function parseStringArrayRaw(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is string => typeof item === 'string');
+  } catch {
+    return [];
+  }
+}
+
+function parseNotesRaw(raw: string | null): Record<string, string> {
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainObject(parsed)) return {};
+    const result: Record<string, string> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === 'string') result[key] = value;
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function restoreSnapshotKey(
+  storage: StorageLike,
+  key: ImportStorageKey,
+  snapshot: ImportStorageSnapshot,
+): void {
+  if (snapshot.present) {
+    storage.setItem(key, snapshot.value ?? '');
+    return;
+  }
+  if (typeof storage.removeItem !== 'function') {
+    throw new Error(`removeItem unavailable for ${key}`);
+  }
+  storage.removeItem(key);
 }
 
 /**
  * Validate and apply a user data payload (JSON text or parsed object).
  * `merge` unions favorites/compare/action-plan and merges notes (imported wins);
- * `overwrite` replaces all four local stores.
+ * `overwrite` replaces all four local stores. Existing values are snapshotted
+ * before writing and restored on failure; a rollback failure is reported as a
+ * failed import because Web Storage has no cross-key transaction.
  */
 export function importUserData(
   payload: string | unknown,
@@ -577,19 +630,81 @@ export function importUserData(
       name: validation.name,
     };
   }
-  const incoming = validation.data;
-  const next =
-    mode === 'overwrite'
-      ? incoming
-      : mergeUserData(exportUserData(storage), incoming);
-  try {
-    storage?.setItem(FAVORITES_KEY, JSON.stringify(next.favorites));
-    storage?.setItem(NOTES_KEY, JSON.stringify(next.notes));
-    storage?.setItem(COMPARE_KEY, JSON.stringify(next.compare.slice(0, MAX_COMPARE_ITEMS)));
-    saveActionPlan(storage, next.actionPlan);
-  } catch {
+  if (!storage) {
     return { ok: false, mode, error: 'localStorage unavailable', errorKey: 'userData.invalidPayload' };
   }
+
+  let snapshot: Record<ImportStorageKey, ImportStorageSnapshot>;
+  try {
+    snapshot = {} as Record<ImportStorageKey, ImportStorageSnapshot>;
+    for (const key of IMPORT_STORAGE_KEYS) {
+      const raw = storage.getItem(key);
+      snapshot[key] = { present: raw !== null, value: raw };
+    }
+  } catch {
+    return { ok: false, mode, error: 'localStorage read failed', errorKey: 'userData.invalidPayload' };
+  }
+
+  const existing: UserDataExport = {
+    version: USER_DATA_VERSION,
+    exportedAt: new Date().toISOString(),
+    favorites: parseStringArrayRaw(snapshot[FAVORITES_KEY].value),
+    notes: parseNotesRaw(snapshot[NOTES_KEY].value),
+    compare: parseStringArrayRaw(snapshot[COMPARE_KEY].value),
+    actionPlan: parseActionPlan(snapshot[ACTION_PLAN_KEY].value),
+  };
+  const incoming = validation.data;
+  const next = mode === 'overwrite' ? incoming : mergeUserData(existing, incoming);
+  const pendingWrites: Array<{ key: ImportStorageKey; value: string }> = [
+    { key: FAVORITES_KEY, value: JSON.stringify(next.favorites) },
+    { key: NOTES_KEY, value: JSON.stringify(next.notes) },
+    { key: COMPARE_KEY, value: JSON.stringify(next.compare.slice(0, MAX_COMPARE_ITEMS)) },
+  ];
+  const writtenKeys: ImportStorageKey[] = [];
+  let failed = false;
+  for (const { key, value } of pendingWrites) {
+    try {
+      storage.setItem(key, value);
+    } catch {
+      failed = true;
+      break;
+    }
+    writtenKeys.push(key);
+  }
+  if (!failed) {
+    if (saveActionPlan(storage, next.actionPlan)) {
+      writtenKeys.push(ACTION_PLAN_KEY);
+    } else {
+      failed = true;
+    }
+  }
+
+  if (failed) {
+    const rollbackFailedKeys: ImportStorageKey[] = [];
+    for (const key of [...writtenKeys].reverse()) {
+      try {
+        restoreSnapshotKey(storage, key, snapshot[key]);
+      } catch {
+        rollbackFailedKeys.push(key);
+      }
+    }
+    if (rollbackFailedKeys.length > 0) {
+      return {
+        ok: false,
+        mode,
+        error: `localStorage write failed; rollback failed for ${rollbackFailedKeys.join(', ')}`,
+        errorKey: 'userData.invalidPayload',
+        rollbackFailed: true,
+      };
+    }
+    return {
+      ok: false,
+      mode,
+      error: 'localStorage write failed; rollback restored original data',
+      errorKey: 'userData.invalidPayload',
+    };
+  }
+
   notifyUserDataChanged();
   return { ok: true, mode, data: next };
 }
