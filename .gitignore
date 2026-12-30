@@ -15,3 +15,8 @@ coverage/
 .DS_Store
 .idea/
 .vscode/
+
+# Generated skill digests (built by scripts/build-skill-digest.mjs during `npm run build`)
+public/data/skill-radar.json
+public/data/skill-catalog.json
+public/data/skill-catalog/
