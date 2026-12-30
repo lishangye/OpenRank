@@ -910,7 +910,7 @@ export function DetailView({
             </div>
             {openrankWindow?.changePct !== null && openrankWindow?.changePct !== undefined ? (
               <p className="panel-note">
-                {formatOpenrank(openrankWindow.recentAvg)} ({openrankWindow.recentRange}) → {formatOpenrank(openrankWindow.priorAvg)} ({openrankWindow.priorRange}) · {formatSignedPercent(openrankWindow.changePct)}
+                {formatOpenrank(openrankWindow.priorAvg)} ({openrankWindow.priorRange}) → {formatOpenrank(openrankWindow.recentAvg)} ({openrankWindow.recentRange}) · {formatSignedPercent(openrankWindow.changePct)}
               </p>
             ) : null}
           </section>

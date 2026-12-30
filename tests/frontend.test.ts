@@ -616,6 +616,120 @@ test('health frontend helpers compute windows, evidence rows, similarity and Mar
   assert.equal(similar[0].full_name, 'gamma/legacy-editor');
 });
 
+test('detail evidence note renders prior window before recent window in both languages', () => {
+  const originalWindow = (globalThis as { window?: unknown }).window;
+  const makeStorage = () => {
+    const map = new Map<string, string>();
+    return {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        map.set(key, value);
+      },
+      removeItem: (key: string) => {
+        map.delete(key);
+      },
+    };
+  };
+  const windowFixture = (prior: number[], recent: number[]): Repo => {
+    const periods = ['2024-05', '2024-06', '2024-07', '2024-08', '2024-09', '2024-10'];
+    const values = [...prior, ...recent];
+    return makeRepo({
+      full_name: 'fixture/rank-window',
+      openrank: recent[recent.length - 1],
+      period: periods[periods.length - 1],
+      metrics: periods.map((period, index) => metric({ period, openrank: values[index] })),
+    });
+  };
+  const renderDetail = (fixture: Repo, lang: 'zh' | 'en') => {
+    const stub = {
+      location: {
+        search: `?lang=${lang}`,
+        hash: '#/repo/fixture/rank-window',
+        href: `http://localhost/?lang=${lang}#/repo/fixture/rank-window`,
+        origin: 'http://localhost',
+        pathname: '/',
+      },
+      localStorage: makeStorage(),
+      sessionStorage: makeStorage(),
+      scrollTo: () => undefined,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    };
+    (globalThis as { window?: unknown }).window = stub;
+    const AppWithProps = App as (
+      props: NonNullable<Parameters<typeof App>[0]>,
+    ) => ReturnType<typeof App>;
+    const html = renderToStaticMarkup(
+      createElement(AppWithProps, {
+        initialState: {
+          route: { name: 'repo', owner: 'fixture', repo: 'rank-window' },
+          lang,
+          repos: [fixture],
+          meta: null,
+          insights: null,
+          detailRepo: fixture,
+        },
+      }),
+    );
+    const notes = Array.from(html.matchAll(/<p class="panel-note">([\s\S]*?)<\/p>/g)).map(
+      (match) => match[1].replace(/<!-- -->/g, ''),
+    );
+    return { html, note: notes.find((text) => text.includes('→')) };
+  };
+  try {
+    const rising = windowFixture([90, 120, 150], [180, 210, 240]);
+    const falling = windowFixture([240, 300, 360], [120, 150, 180]);
+    const cases = [
+      {
+        fixture: rising,
+        prior: '120.00 (2024-05~2024-07)',
+        recent: '210.00 (2024-08~2024-10)',
+        expected: '120.00 (2024-05~2024-07) → 210.00 (2024-08~2024-10) · +75.0%',
+      },
+      {
+        fixture: falling,
+        prior: '300.00 (2024-05~2024-07)',
+        recent: '150.00 (2024-08~2024-10)',
+        expected: '300.00 (2024-05~2024-07) → 150.00 (2024-08~2024-10) · -50.0%',
+      },
+    ];
+    for (const lang of ['zh', 'en'] as const) {
+      for (const item of cases) {
+        const { html, note } = renderDetail(item.fixture, lang);
+        assert.ok(note, `${lang} detail window note rendered`);
+        assert.match(
+          html,
+          lang === 'zh' ? /关键指标与证据/ : /Key metrics and evidence/,
+          `${lang} detail evidence section localized`,
+        );
+        const priorIndex = note.indexOf(item.prior);
+        const recentIndex = note.indexOf(item.recent);
+        assert.ok(priorIndex >= 0, `${lang} shows prior value and range`);
+        assert.ok(recentIndex > priorIndex, `${lang} shows recent value and range after prior`);
+        assert.equal(note, item.expected);
+      }
+    }
+
+    const missingPrior = makeRepo({
+      full_name: 'fixture/rank-window',
+      openrank: 130,
+      period: '2024-08',
+      metrics: [
+        metric({ period: '2024-05', openrank: 100 }),
+        metric({ period: '2024-06', openrank: 110 }),
+        metric({ period: '2024-07', openrank: 120 }),
+        metric({ period: '2024-08', openrank: 130 }),
+      ],
+    });
+    for (const lang of ['zh', 'en'] as const) {
+      const { note } = renderDetail(missingPrior, lang);
+      assert.equal(note, undefined, `${lang} hides window note when prior window is incomplete`);
+    }
+  } finally {
+    (globalThis as { window?: unknown }).window = originalWindow;
+  }
+});
+
 test('findSimilarRepos prefers same domain then same language and sorts by health', () => {
   const target = makeRepo({
     full_name: 'x/target',
