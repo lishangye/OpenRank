@@ -41,7 +41,7 @@
    - GitHub 实时元数据同时更新顶层 `stars`（总 Stars，允许 0，来源写入 `fieldStatus.totalStars`）、`archived`/`pushedAt` 等；预置种子 Stars 仅在无 GitHub 实测时作为 `seed` 标记，不能冒充当前实测；
    - 重命名/转移仓库通过 GitHub `/repos/:owner/:repo` 重定向识别，目录条目以当前 `full_name` 原大小写规范化并按小写键去重，旧名写入 `aliases`；构建时为旧路径生成 `noindex` 跳转别名，SEO canonical、sitemap 与 RSS/目录链接只保留现名，旧 hash 与收藏可解析到现名；
    - 未使用 `bus_factor`：其公开语义与数值口径未能可靠核对，因此不纳入模型（`meta.json` 的 `healthModel.metricNotes` 也有记录）。
-3. **实时 GitHub 信号（离线规则）**：`scripts/lib/live.mjs` 对 GitHub 实时元数据做归一化并生成 `live.flags`（见[实时信号与趋势预测](forecast-and-live.md)）。实时字段不进入健康分模型，健康分与旧快照保持同一口径、可直接比较。
+3. **实时 GitHub 信号（离线规则）**：`scripts/lib/live.mjs` 对 GitHub 实时元数据做归一化并生成 `live.flags`（见[实时信号与趋势预测](forecast-and-live.md)）。实时字段不参与五维历史分及 `rawScore` → `historicalScore` 校准，但在健康模型 v1.1 中作为显式护栏，对已归档/禁用或长期停更仓库限制最终得分上限与结论，同时保留 `historicalScore`；缺少实时数据（`live: null` 或无推送时间）时不施加护栏，最终分沿用历史校准分。
 4. **趋势预测（离线规则）**：`scripts/lib/forecast.mjs` 基于存储的 OpenRank 月度序列计算 `forecast`（见[实时信号与趋势预测](forecast-and-live.md)）。
 5. **可选 LLM 点评**：`npm run summarize` 仅在配置 `LLM_BASE_URL` / `LLM_API_KEY` / `LLM_MODEL` 时调用 OpenAI 兼容接口；未配置或失败回退为规则文案。健康摘要与所有指标均由离线规则生成，前端运行时不调用任何 LLM。
 
@@ -99,8 +99,8 @@
 
 - 这是构建时生成的静态快照，不是实时服务；展示时间为 `meta.json` 的 `generatedAt`，GitHub Pages 每日刷新一次。实时 GitHub 信号为同步时抓取（`live.fetchedAt` / `meta.liveFetchedAt`），不是页面打开时的实时值。
 - OpenDigger 公共数据可能滞后且覆盖有限；OpenDigger 的 `stars` 是月度新增 Stars，不是 GitHub 总 Stars（总 Stars 来自 GitHub 实时元数据并记录在 `fieldStatus.totalStars`）；部分仓库缺少 Issues 指标（如仓库关闭 Issues 或数据源缺失）。趋势预测只使用当前数据源、有明确时间的最新采样月，过期预测会被标注并隐藏，不构成保证。
-- 百分位归一化使健康分依赖当前目录构成；新增/删除目录仓库会改变相对分数，不能跨不同版本快照直接比较绝对分。实时信号与实时风险标记不参与健康分，保持健康分与旧快照口径一致。
-- 实时信号最多每仓库 2 次 GitHub REST 请求；限流/失败/无 token 时复用上次 `live` 缓存，仍无缓存则 `live: null`，此时详情页降级为仅展示 OpenDigger 数据。Release 缺失/间隔长仅作 info（很多项目通过 tag 或包管理器分发），不代表停止维护。
+- 百分位归一化使健康分依赖当前目录构成；新增/删除目录仓库会改变相对分数，不能跨不同版本快照直接比较绝对分。实时字段不参与五维历史分与校准，但健康模型 v1.1 的实时活跃护栏会限制已归档/禁用或长期停更仓库的最终 `score` / `verdict`；缺少实时数据时不施加护栏，最终分沿用 `historicalScore`。
+- 实时信号最多每仓库 2 次 GitHub REST 请求；限流/失败/无 token 时复用上次 `live` 缓存，仍无缓存则 `live: null`，`liveActivity.status` 为 `unknown`，健康分沿用 `historicalScore` 且不施加实时护栏，此时详情页降级为仅展示 OpenDigger 数据。Release 缺失/间隔长仅作 info（很多项目通过 tag 或包管理器分发），不代表停止维护。
 - 健康分基于关注度/活跃度/社区响应等代理指标，**不衡量代码质量、安全漏洞、许可证合规或文档质量**；选型前请结合代码审查、Issue 讨论与实际试用。
 - 历史基线是旧版 `rankopen.sql` 的既有快照（105 条），现已补充 OpenDigger 月度指标；旧快照分数字段保存在 `scripts/legacy-repos.json`，页面使用 OpenDigger 最新周期分数（无覆盖时回退基线快照分数）。
 - 精选目录 `scripts/curated-repos.json` 的 Stars/描述/语言仍作为目录元数据快照（供健康分计算，避免每日变化导致分数漂移）；`live` 中的推送、Release、归档、Issue、License 等字段每日刷新。

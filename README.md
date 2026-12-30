@@ -17,7 +17,7 @@
 - **体检报告** `#/repo/<owner>/<name>`：活跃度、社区与响应、增长趋势、可持续性 / 风险、影响力五维健康分与雷达图，附数据化风险信号、关键指标表、月度趋势与 Markdown 报告导出。
 - **项目对比** `#/compare?repos=a/b,c/d`：2–3 个仓库并排对比五维与关键指标、预测方向与实时信号，高亮每行最优并自动生成「怎么选」结论。
 - **本周异动雷达**：首页「上升最快 / 值得关注的新项目 / 风险预警 / 预测上升」四组卡片，每条附数据化理由。
-- **实时 GitHub 信号**：每日同步最近推送、最新 Release、归档/禁用、未关闭 Issue、License、Topics 等，附实时风险标记，与 OpenDigger 月度指标分开展示且不参与健康分。
+- **实时 GitHub 信号**：每日同步最近推送、最新 Release、归档/禁用、未关闭 Issue、License、Topics 等，附实时风险标记；与 OpenDigger 月度指标分开展示，不参与五维历史分计算，但在健康模型 v1.1 中作为显式护栏限制已归档/禁用或长期停更仓库的最终得分上限与结论（同时保留历史校准分）。
 - **6 个月趋势预测**：基于最近 ≤12 个月 OpenRank 的阻尼对数线性趋势外推，附方向、回测 MAPE、置信度与不确定性区间；锚定最新采样月而非今天，数据不足时不虚构。
 - **行动建议**：规则生成中英双语 Evidence → Prescription → Track 建议与「适合谁」提示，附证据、步骤和链接，可勾选追踪并随 Markdown 导出。
 - **独立中英文静态页与 SEO**：构建时为 GitHub Pages `/OpenRank/` 生成可直接打开/刷新/分享的独立页面——`/OpenRank/`、`/OpenRank/en/`、`/OpenRank/repo/<owner>/<repo>/`、`/OpenRank/en/repo/...` 与 `/OpenRank/rankings/`（语言、技术栈/主题排行榜）。首包 HTML 含独立 H1、摘要、真实指标、数据日期、来源、相关项目与可爬内链，无 JS 可遍历全部项目；每页含本地化 title/description、HTTPS canonical、双向 hreflang + x-default、OG/Twitter 与 SoftwareSourceCode / BreadcrumbList / ItemList JSON-LD；旧 `#/repo`、`#/dev`、`#/compare` 链接继续兼容。详见 [SEO、静态生成与收录](docs/seo.md)。

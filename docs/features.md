@@ -28,7 +28,7 @@
   - 结论 + 综合健康分 + 置信度/覆盖率 + 五维雷达图与维度条；
   - 规则生成的数据化摘要（如已存 LLM 点评也会显示）；
   - 风险信号与提示（含 evidence）；
-  - **实时信号 / Live signals**：GitHub REST 抓取时间、最近推送/更新、最新 Release、未关闭 Issue、Forks、归档/禁用、License、默认分支、Homepage、Topics 与实时风险标记，明确标注与 OpenDigger 最新采样月的时间差异及「不参与健康分」；
+  - **实时信号 / Live signals**：GitHub REST 抓取时间、最近推送/更新、最新 Release、未关闭 Issue、Forks、归档/禁用、License、默认分支、Homepage、Topics 与实时风险标记，明确标注与 OpenDigger 最新采样月的时间差异；实时字段不参与五维历史分计算，但作为健康模型 v1.1 的显式护栏，对已归档/禁用或长期停更仓库限制最终得分上限与结论（同时保留历史校准分）；
   - 关键指标与证据表（最新 / 近 3 月均值或合计 / 近 3 月环比）；
   - OpenRank / Activity / 月度 Stars 趋势图 + 可展开的最近 12 期完整月度表；
   - **趋势预测 / Forecast**：历史实线 + 预测虚线 + 不确定性区间图表、一句话结论、方法/回测 MAPE/置信度与口径说明；短序列/缺失时显示不可用原因而不虚构数据；
