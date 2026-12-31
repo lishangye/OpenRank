@@ -38,7 +38,7 @@
    - `change_requests`、`new_contributors`。
    - 归一化为最近 12 个月的月度序列；真实 `0` 是有效实测值并保留。字段缺失/空响应/404/网络失败不会崩溃；仅在上一快照同源同版本且该字段有值时显式标记为 `fallback`，旧根 `oss.x-lab.info` 或种子/旧快照数据绝不静默混入当前序列；
    - 每个仓库写入 `metricsSource` 与按字段的 `fieldStatus`（`status` = `measured`/`missing`/`fallback`/`cached`/`seed`、`latestPeriod`、`missing`、`fetchedAt`）；连续同源 fallback 不刷新原实测 `fetchedAt`。`meta.monitoring.fields` 记录各字段覆盖、缺失、回退与最新周期；`meta.monitoring.metricsFreshness` 记录整体时效；`meta.monitoring.qualityAnomalies` / `qualityPolicy` 记录全目录跨月异常（期间、字段、配对仓库数/样本数）：当连续两个月、两个或以上独立计数指标在 ≥50 个同批有效配对样本中出现 ≥2/3 同向 ≥3 倍突变时触发（排除零分母与缺测，不硬编码日期/项目、不改原值、不推断成因），相关仓库获得 `quality-cross-month-anomaly` 警示标记，跨越异常窗口的预测置信度降级（high→medium/medium→low）并标记 `qualityAdjusted`，中英首页、详情与预测区域明确提示跨月比较可能偏移、不能作为实际增长或维护承诺；
-   - GitHub 实时元数据同时更新顶层 `stars`（总 Stars，允许 0，来源写入 `fieldStatus.totalStars`）、`archived`/`pushedAt` 等；预置种子 Stars 仅在无 GitHub 实测时作为 `seed` 标记，不能冒充当前实测；
+   - GitHub 实时元数据同时更新顶层 `stars`（总 Stars，允许 0，来源写入 `fieldStatus.totalStars`，无凭据时仅复用已有可核实 `live.stars` 缓存）、`archived`/`pushedAt` 等；预置种子/旧快照顶层 Stars 与 OpenDigger 月度新增 Stars 都不会冒充当前总 Stars，无实时且无可核实缓存时记为 `missing`；
    - 重命名/转移仓库通过 GitHub `/repos/:owner/:repo` 重定向识别，目录条目以当前 `full_name` 原大小写规范化并按小写键去重，旧名写入 `aliases`；构建时为旧路径生成 `noindex` 跳转别名，SEO canonical、sitemap 与 RSS/目录链接只保留现名，旧 hash 与收藏可解析到现名；
    - 未使用 `bus_factor`：其公开语义与数值口径未能可靠核对，因此不纳入模型（`meta.json` 的 `healthModel.metricNotes` 也有记录）。
 3. **实时 GitHub 信号（离线规则）**：`scripts/lib/live.mjs` 对 GitHub 实时元数据做归一化并生成 `live.flags`（见[实时信号与趋势预测](forecast-and-live.md)）。实时字段不进入健康分模型，健康分与旧快照保持同一口径、可直接比较。
@@ -54,7 +54,8 @@
 - 保留 105 条 legacy 基线，加入 `scripts/curated-repos.json` 精选目录与 `scripts/sources.json` 手动仓库；
 - 执行 3 条温和 GitHub Search 查询（每页 20 条，间隔 1.2s），只保留具备 OpenDigger OpenRank 且 ≥ 7 项指标字段的候选，最多 20 个进入 `radar` 分组；部分搜索失败时保留上次 radar（last-good）；
 - 为所有候选抓取 10 个 OpenDigger 指标（并发 14），404/空响应按缺失记录；非 404 失败仅在上一快照同源同版本且该字段有值时显式标记 fallback（连续回退不刷新原实测 fetchedAt），绝不与旧源/种子历史混合拼接；
-- 为最终目录仓库抓取实时 GitHub 元数据（最多 2 次 REST 请求/仓库，并发 6，遵守 403/429 与 rate-limit 响应头，配额不足提前停止并复用上次 `live`；无 `GITHUB_TOKEN` 时跳过网络抓取并沿用缓存）；
+- 为最终目录仓库抓取实时 GitHub 元数据（最多 2 次 REST 请求/仓库，并发 6，遵守 403/429 与 rate-limit 响应头，配额不足提前停止并复用上次 `live`；无 `GITHUB_TOKEN` 时跳过网络抓取并沿用带可解析 `fetchedAt` 的已有 `live` 缓存）；
+- 若最终目录所有仓库的 GitHub 总 Stars 均缺失（例如旧快照 `live` 未记录 `stars`、首次离线运行或已有凭据但实时抓取全部失败且无缓存），仍按无凭据/离线约定成功退出，不会阻塞合法首次或离线运行，但会同时在控制台与 `meta.warnings` 明确告警并说明总 Stars 展示与健康分影响力维度（GitHub Stars 占该维度 30%）受影响，提示检查 `GITHUB_TOKEN` 凭据、网络或 API 配额后重新同步；不会用种子/旧版顶层 Stars 或 OpenDigger 月度新增 Stars 补值，部分缺失仅逐仓标记并在 `meta.monitoring.stars` 统计；
 - 保留同一来源完整 maps 的最新实测 OpenRank（即使早于 12 个月合并窗口而明显过期，仍记录 `openrank`/`period` 与 `fieldStatus.openrank.latestPeriod`，不拿其他指标周期代替 OpenRank 日期；此类过期序列不参与当前预测）；
 - 切源或输入（来源/现名/语言/Stars/OpenRank/周期/序列）变化时重建规则评语，旧 LLM 评语仅在 `reviewContext` 与当前输入一致时保留；
 - 计算领域（`scripts/lib/domain.mjs`，精选目录用显式领域，其余按关键词规则）、健康模型、风险信号、实时标记、6 个月 OpenRank 预测与四组 insights；校验完整数据集、`index.json` schema 与 `insights.json`（含 `live` / `forecast`）通过后才写入分片、索引、meta、insights 与 `public/badges/*.json`，失败则保留旧文件并退出非零；若多仓库同步出现源大面积缺失（全 404/空/超时或 OpenRank 全缺）则 fail-closed 非零退出并保留旧快照，单仓无覆盖正常；

@@ -19,7 +19,7 @@ import {
 import { forecastOpenrank } from '../scripts/lib/forecast.mjs';
 import { normalizeLiveMetadata } from '../scripts/lib/live.mjs';
 import { repoShardFilename } from '../scripts/lib/shard.mjs';
-import { runSync } from '../scripts/sync.mjs';
+import { evaluateTotalStars, runSync } from '../scripts/sync.mjs';
 
 const NOW = '2026-12-20T00:00:00.000Z';
 
@@ -288,6 +288,52 @@ test('real zero values stay measured while GitHub live metadata carries zero sta
   assert.equal(live.fullName, 'Zero/Repo');
   assert.equal(live.archived, true);
   assert.equal(live.pushedAt, '2026-12-01T00:00:00.000Z');
+});
+
+test('total stars guard counts missing fields and keeps real zero as valid', () => {
+  const missing = (repo = {}) => ({
+    ...repo,
+    stars: null,
+    fieldStatus: { totalStars: { status: 'missing', missing: true } },
+  });
+  const measured = (stars) => ({
+    stars,
+    fieldStatus: { totalStars: { status: 'measured', missing: false } },
+  });
+
+  const offlineOldSnapshot = missing({ live: { fetchedAt: '2026-12-25T16:08:47.030Z' } });
+  const allMissing = evaluateTotalStars([offlineOldSnapshot, missing()]);
+  assert.deepEqual(allMissing.counts, { measured: 0, cached: 0, fallback: 0, seed: 0, missing: 2 });
+  assert.ok(allMissing.warning);
+  assert.ok(allMissing.warning.includes('GitHub 总 Stars 全部缺失'));
+  assert.ok(allMissing.warning.includes('GITHUB_TOKEN'));
+  assert.ok(allMissing.warning.includes('凭据'));
+  assert.ok(allMissing.warning.includes('网络'));
+  assert.ok(allMissing.warning.includes('配额'));
+  assert.ok(allMissing.warning.includes('影响力'));
+
+  const missingField = evaluateTotalStars([{ stars: 42 }]);
+  assert.equal(missingField.counts.missing, 1);
+  assert.ok(missingField.warning);
+
+  const normal = evaluateTotalStars([measured(123)]);
+  assert.deepEqual(normal.counts, { measured: 1, cached: 0, fallback: 0, seed: 0, missing: 0 });
+  assert.equal(normal.warning, null);
+
+  const realZero = evaluateTotalStars([measured(0)]);
+  assert.equal(realZero.counts.measured, 1);
+  assert.equal(realZero.counts.missing, 0);
+  assert.equal(realZero.warning, null);
+
+  const cachedZero = evaluateTotalStars([
+    { stars: 0, fieldStatus: { totalStars: { status: 'cached', missing: false } } },
+  ]);
+  assert.equal(cachedZero.counts.cached, 1);
+  assert.equal(cachedZero.warning, null);
+
+  const partial = evaluateTotalStars([measured(0), missing()]);
+  assert.deepEqual(partial.counts, { measured: 1, cached: 0, fallback: 0, seed: 0, missing: 1 });
+  assert.equal(partial.warning, null);
 });
 
 test('offline fixture sync isolates old source data, updates stars, aliases renames with case, and monitors fields', async () => {
@@ -612,6 +658,8 @@ test('offline fixture sync isolates old source data, updates stars, aliases rena
     assert.equal(meta.monitoring.fields.openrank.fallback, 1);
     assert.equal(meta.monitoring.aliases.repos >= 1, true);
     assert.equal(meta.monitoring.stars.measured >= 4, true);
+    assert.equal(meta.monitoring.stars.missing, 0);
+    assert.equal(meta.warnings.some((warning) => warning.includes('GitHub 总 Stars 全部缺失')), false);
     assert.equal(meta.monitoring.forecasts.expired, 0);
     assert.equal(
       meta.counts.forecastDirections.rising +
