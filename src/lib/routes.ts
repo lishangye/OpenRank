@@ -177,6 +177,16 @@ export function compareHash(fullNames: string[]): string {
   return `#/compare?repos=${fullNames.map(encodeFullName).join(',')}`;
 }
 
+/** Absolute share URL for a compare selection, preserving the active UI language. */
+export function compareShareUrl(
+  fullNames: string[],
+  lang: Lang,
+  origin: string,
+  pathname: string,
+): string {
+  return `${origin}${pathname}${compareHash(fullNames)}&lang=${lang}`;
+}
+
 export function devHash(username?: string | null): string {
   const trimmed = username?.trim();
   if (!trimmed) return '#/dev';
