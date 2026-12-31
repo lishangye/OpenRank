@@ -804,6 +804,135 @@ async function run() {
       pass('local data import: Tab focus, visible focus, localized name, Enter/Space, cancel/reselect, valid import and invalid warning (ZH/EN)');
     }
 
+    // ---------------------------------------------------------------------
+    // 7) Compare navigation: language-preserving share links and return flows
+    // ---------------------------------------------------------------------
+    {
+      const { context, page } = await newPage();
+      await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: localOrigin });
+      const localErrors = [];
+      page.on('pageerror', (error) => localErrors.push(`pageerror: ${error.message}`));
+      page.on('response', (response) => {
+        if (response.url().startsWith(localOrigin) && response.status() >= 400) {
+          localErrors.push(`${response.status()} ${response.url()}`);
+        }
+      });
+      const compareReposFromUrl = (url) => {
+        const hash = url.startsWith('#') ? url : new URL(url).hash;
+        const query = hash.includes('?') ? hash.slice(hash.indexOf('?') + 1) : '';
+        return (new URLSearchParams(query).get('repos') ?? '')
+          .split(',')
+          .filter(Boolean)
+          .map((name) => decodeURIComponent(name));
+      };
+
+      // List selection in EN -> compare -> detail -> go compare keeps both repos.
+      await page.goto(`${baseUrl}en/`, { waitUntil: 'networkidle' });
+      await page.waitForSelector('.repo-card');
+      const compareBoxes = page.locator('.repo-card input[type="checkbox"]');
+      await compareBoxes.nth(0).check();
+      await compareBoxes.nth(1).check();
+      const selected = await page.locator('.compare-chip a').allInnerTexts();
+      assert.equal(selected.length, 2);
+      await page.click('.compare-go');
+      await page.waitForSelector('.compare-table');
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      assert.match(page.url(), /\/OpenRank\/en\/#\/compare\?repos=/);
+      const enShare = (await page.locator('.share-link').innerText()).trim();
+      const enShareUrl = new URL(enShare);
+      assert.equal(enShareUrl.pathname, '/OpenRank/en/');
+      assert.equal(new URLSearchParams(enShareUrl.hash.split('?')[1]).get('lang'), 'en');
+      assert.deepEqual(compareReposFromUrl(enShare), selected);
+      await page.click('.compare-actions button.btn-primary');
+      await page.waitForFunction(() => Boolean(document.querySelector('.compare-head .compare-notice')));
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), enShare);
+      const firstRepoLink = page.locator('.compare-table thead a').first();
+      const firstHref = await firstRepoLink.getAttribute('href');
+      await firstRepoLink.click();
+      await page.waitForSelector('h1.detail-title');
+      assert.equal(new URL(page.url()).pathname, firstHref);
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      const goCompareHref = await page.locator('.detail-topline a').nth(1).getAttribute('href');
+      assert.deepEqual(compareReposFromUrl(goCompareHref), selected);
+      await page.locator('.detail-topline a').nth(1).click();
+      await page.waitForSelector('.compare-table');
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      assert.deepEqual(compareReposFromUrl(page.url()), selected);
+
+      // Fresh browser opening the EN share link keeps EN and both projects.
+      const recipient = await newPage();
+      await recipient.page.goto(enShare, { waitUntil: 'networkidle' });
+      await recipient.page.waitForSelector('.compare-table');
+      assert.equal(await recipient.page.locator('html').getAttribute('lang'), 'en');
+      assert.deepEqual(
+        await recipient.page.locator('.compare-table thead th a').allInnerTexts(),
+        selected,
+      );
+      await recipient.context.close();
+
+      // Legacy ZH compare link still works; direct compare -> detail -> browser back returns.
+      const legacy = await newPage();
+      await legacy.page.goto(`${baseUrl}#/compare?repos=astral-sh/uv,rails/rails`, {
+        waitUntil: 'networkidle',
+      });
+      await legacy.page.waitForSelector('.compare-table');
+      assert.equal(await legacy.page.locator('html').getAttribute('lang'), 'zh-CN');
+      const zhShare = (await legacy.page.locator('.share-link').innerText()).trim();
+      assert.match(zhShare, /#\/compare\?repos=astral-sh\/uv,rails\/rails&lang=zh$/);
+      await legacy.page.locator('.compare-table thead a').first().click();
+      await legacy.page.waitForSelector('h1.detail-title');
+      await legacy.page.goBack();
+      await legacy.page.waitForSelector('.compare-table');
+      assert.equal(await legacy.page.locator('html').getAttribute('lang'), 'zh-CN');
+      assert.deepEqual(compareReposFromUrl(legacy.page.url()), ['astral-sh/uv', 'rails/rails']);
+      await legacy.context.close();
+
+      // Localized path + switched language keeps explicit lang=zh in the share link.
+      const localized = await newPage();
+      await localized.page.goto(
+        `${baseUrl}en/repo/astral-sh/uv/#/compare?repos=astral-sh/uv,rails/rails`,
+        { waitUntil: 'networkidle' },
+      );
+      await localized.page.waitForSelector('.compare-table');
+      assert.equal(await localized.page.locator('html').getAttribute('lang'), 'en');
+      await localized.page.click('.lang-switch a:has-text("中文")');
+      assert.equal(await localized.page.locator('html').getAttribute('lang'), 'zh-CN');
+      const zhLocalizedShare = (await localized.page.locator('.share-link').innerText()).trim();
+      assert.match(
+        zhLocalizedShare,
+        /\/OpenRank\/en\/repo\/astral-sh\/uv\/#\/compare\?repos=astral-sh\/uv,rails\/rails&lang=zh$/,
+      );
+      const localizedRecipient = await newPage();
+      await localizedRecipient.page.goto(zhLocalizedShare, { waitUntil: 'networkidle' });
+      await localizedRecipient.page.waitForSelector('.compare-table');
+      assert.equal(await localizedRecipient.page.locator('html').getAttribute('lang'), 'zh-CN');
+      await localizedRecipient.context.close();
+      await localized.context.close();
+
+      // Malformed/duplicate input is ignored; overflow keeps the first 3 projects.
+      const edge = await newPage();
+      await edge.page.goto(`${baseUrl}#/compare?repos=bad,,astral-sh/uv,astral-sh/uv`, {
+        waitUntil: 'networkidle',
+      });
+      await edge.page.waitForFunction(() =>
+        document.querySelector('main')?.textContent?.includes('不足 2 个'),
+      );
+      assert.equal(await edge.page.locator('.compare-table').count(), 0);
+      assert.match(await edge.page.locator('main').innerText(), /astral-sh\/uv/);
+      await edge.page.goto(
+        `${baseUrl}#/compare?repos=astral-sh/uv,rails/rails,facebook/react,vitejs/vite`,
+        { waitUntil: 'networkidle' },
+      );
+      await edge.page.waitForSelector('.compare-table');
+      assert.equal(await edge.page.locator('.compare-table thead th').count(), 4);
+      assert.match(await edge.page.locator('.compare-notice').first().innerText(), /vitejs\/vite/);
+      await edge.context.close();
+
+      assert.deepEqual(localErrors, [], `unexpected local errors: ${localErrors.join('\n')}`);
+      await context.close();
+      pass('compare navigation: language-preserving share/copy links, list/direct/back, invalid input and overflow');
+    }
+
     console.log(`[e2e-seo] OK ${results.length} suites passed against static /OpenRank/ hosting.`);
   } finally {
     await browser.close();

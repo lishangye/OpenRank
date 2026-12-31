@@ -25,7 +25,7 @@ import { useI18n } from '../lib/i18n';
 import type { Lang } from '../lib/i18nDict';
 import { getLiveStatus } from '../lib/live';
 import { parseRepoInput, runLiveRepoCheck, type LiveRepoOptions } from '../lib/liveRepo';
-import { compareHash } from '../lib/routes';
+import { compareHash, compareShareUrl } from '../lib/routes';
 import { homePath, repoPath } from '../lib/site';
 import type { DatasetMeta, IndexRepo, Repo } from '../types';
 
@@ -170,6 +170,15 @@ export function CompareView({
   );
   const found = resolved.found;
   const conclusion = useMemo(() => buildCompareConclusion(found, lang), [found, lang]);
+  const shareHref =
+    typeof window === 'undefined'
+      ? ''
+      : compareShareUrl(
+          found.map((repo) => repo.full_name),
+          lang,
+          window.location.origin,
+          window.location.pathname,
+        );
 
   const rows: CompareRow[] = useMemo(() => {
     if (found.length < 2) return [];
@@ -320,7 +329,7 @@ export function CompareView({
   }, [found, lang, t]);
 
   function handleCopyShare() {
-    const url = window.location.href;
+    const url = shareHref;
     if (navigator.clipboard?.writeText) {
       navigator.clipboard
         .writeText(url)
@@ -401,8 +410,6 @@ export function CompareView({
       </div>
     );
   }
-
-  const shareHref = `${window.location.origin}${window.location.pathname}${compareHash(found.map((repo) => repo.full_name))}`;
 
   return (
     <div className="compare-view">
