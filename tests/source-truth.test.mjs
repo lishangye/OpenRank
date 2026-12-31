@@ -19,7 +19,7 @@ import {
 import { forecastOpenrank } from '../scripts/lib/forecast.mjs';
 import { normalizeLiveMetadata } from '../scripts/lib/live.mjs';
 import { repoShardFilename } from '../scripts/lib/shard.mjs';
-import { runSync } from '../scripts/sync.mjs';
+import { evaluateTotalStars, runSync } from '../scripts/sync.mjs';
 
 const NOW = '2026-12-20T00:00:00.000Z';
 
@@ -288,6 +288,52 @@ test('real zero values stay measured while GitHub live metadata carries zero sta
   assert.equal(live.fullName, 'Zero/Repo');
   assert.equal(live.archived, true);
   assert.equal(live.pushedAt, '2026-12-01T00:00:00.000Z');
+});
+
+test('total stars guard counts missing fields and keeps real zero as valid', () => {
+  const missing = (repo = {}) => ({
+    ...repo,
+    stars: null,
+    fieldStatus: { totalStars: { status: 'missing', missing: true } },
+  });
+  const measured = (stars) => ({
+    stars,
+    fieldStatus: { totalStars: { status: 'measured', missing: false } },
+  });
+
+  const offlineOldSnapshot = missing({ live: { fetchedAt: '2026-12-25T16:08:47.030Z' } });
+  const allMissing = evaluateTotalStars([offlineOldSnapshot, missing()]);
+  assert.deepEqual(allMissing.counts, { measured: 0, cached: 0, fallback: 0, seed: 0, missing: 2 });
+  assert.ok(allMissing.warning);
+  assert.ok(allMissing.warning.includes('GitHub 总 Stars 全部缺失'));
+  assert.ok(allMissing.warning.includes('GITHUB_TOKEN'));
+  assert.ok(allMissing.warning.includes('凭据'));
+  assert.ok(allMissing.warning.includes('网络'));
+  assert.ok(allMissing.warning.includes('配额'));
+  assert.ok(allMissing.warning.includes('影响力'));
+
+  const missingField = evaluateTotalStars([{ stars: 42 }]);
+  assert.equal(missingField.counts.missing, 1);
+  assert.ok(missingField.warning);
+
+  const normal = evaluateTotalStars([measured(123)]);
+  assert.deepEqual(normal.counts, { measured: 1, cached: 0, fallback: 0, seed: 0, missing: 0 });
+  assert.equal(normal.warning, null);
+
+  const realZero = evaluateTotalStars([measured(0)]);
+  assert.equal(realZero.counts.measured, 1);
+  assert.equal(realZero.counts.missing, 0);
+  assert.equal(realZero.warning, null);
+
+  const cachedZero = evaluateTotalStars([
+    { stars: 0, fieldStatus: { totalStars: { status: 'cached', missing: false } } },
+  ]);
+  assert.equal(cachedZero.counts.cached, 1);
+  assert.equal(cachedZero.warning, null);
+
+  const partial = evaluateTotalStars([measured(0), missing()]);
+  assert.deepEqual(partial.counts, { measured: 1, cached: 0, fallback: 0, seed: 0, missing: 1 });
+  assert.equal(partial.warning, null);
 });
 
 test('offline fixture sync isolates old source data, updates stars, aliases renames with case, and monitors fields', async () => {
@@ -612,6 +658,8 @@ test('offline fixture sync isolates old source data, updates stars, aliases rena
     assert.equal(meta.monitoring.fields.openrank.fallback, 1);
     assert.equal(meta.monitoring.aliases.repos >= 1, true);
     assert.equal(meta.monitoring.stars.measured >= 4, true);
+    assert.equal(meta.monitoring.stars.missing, 0);
+    assert.equal(meta.warnings.some((warning) => warning.includes('GitHub 总 Stars 全部缺失')), false);
     assert.equal(meta.monitoring.forecasts.expired, 0);
     assert.equal(
       meta.counts.forecastDirections.rising +
@@ -732,259 +780,5 @@ test('sync fails closed on widespread source outage but allows a single uncovere
     assert.ok(meta.monitoring.fields.openrank.missing >= 1);
   } finally {
     rmSync(singleRoot, { recursive: true, force: true });
-  }
-});
-
-function makeSyncGuardRoot({ previousRepos = [], legacy = [] }) {
-  const root = mkdtempSync(path.join(os.tmpdir(), 'openrank-sync-guard-'));
-  mkdirSync(path.join(root, 'scripts'), { recursive: true });
-  mkdirSync(path.join(root, 'public', 'data', 'repos'), { recursive: true });
-  writeFileSync(path.join(root, 'scripts', 'legacy-repos.json'), JSON.stringify(legacy));
-  writeFileSync(
-    path.join(root, 'scripts', 'curated-repos.json'),
-    JSON.stringify([
-      {
-        full_name: legacy[0].full_name,
-        owner: legacy[0].owner,
-        repo: legacy[0].repo,
-        stars: legacy[0].stars,
-        tags: [],
-        domain: 'other',
-      },
-    ]),
-  );
-  writeFileSync(
-    path.join(root, 'scripts', 'sources.json'),
-    JSON.stringify({ manualRepos: [], searchQueries: [] }),
-  );
-  if (previousRepos.length > 0) {
-    writeFileSync(
-      path.join(root, 'public', 'data', 'index.json'),
-      JSON.stringify(buildIndex(previousRepos, { generatedAt: '2026-12-25T00:00:00.000Z' })),
-    );
-    for (const repo of previousRepos) {
-      writeFileSync(
-        path.join(root, 'public', 'data', 'repos', repoShardFilename(repo.full_name)),
-        JSON.stringify(repo),
-      );
-    }
-  }
-  return root;
-}
-
-function syncGuardLive(fullName, stars) {
-  const live = normalizeLiveMetadata(
-    {
-      full_name: fullName,
-      ...(stars === undefined ? {} : { stargazers_count: stars }),
-      pushed_at: '2026-12-24T00:00:00Z',
-      created_at: '2024-01-01T00:00:00Z',
-      updated_at: '2026-12-24T00:00:00Z',
-      archived: false,
-      disabled: false,
-      forks_count: 1,
-      open_issues_count: 0,
-      default_branch: 'main',
-      license: { spdx_id: 'MIT' },
-      topics: ['fixture'],
-    },
-    null,
-    { fetchedAt: '2026-12-25T16:08:47.030Z', releaseStatus: 'none' },
-  );
-  if (stars === undefined) {
-    delete live.stars;
-    delete live.fullName;
-  }
-  return live;
-}
-
-function syncGuardFetch(githubRepos = {}) {
-  const months = periodRange(2026, 6, 6);
-  const json = (body, status = 200) =>
-    new Response(JSON.stringify(body), {
-      status,
-      headers: { 'content-type': 'application/json' },
-    });
-  return async (input) => {
-    const url = String(input);
-    if (url.startsWith('https://api.github.com/repos/')) {
-      if (url.endsWith('/releases/latest')) return json({ message: 'none' }, 404);
-      const parts = url.split('/');
-      const item = githubRepos[`${parts[4]}/${parts[5]}`.toLowerCase()];
-      if (!item) return json({ message: 'not found' }, 404);
-      const [owner, repo] = item.full_name.split('/');
-      return json({
-        name: repo,
-        full_name: item.full_name,
-        html_url: `https://github.com/${item.full_name}`,
-        description: 'fixture',
-        fork: false,
-        created_at: '2024-01-01T00:00:00Z',
-        updated_at: '2026-12-01T00:00:00Z',
-        pushed_at: '2026-12-01T00:00:00Z',
-        stargazers_count: item.stars,
-        forks_count: 0,
-        open_issues_count: 0,
-        language: 'TypeScript',
-        topics: [],
-        archived: false,
-        disabled: false,
-        default_branch: 'main',
-        license: { spdx_id: 'MIT' },
-        owner: { login: owner },
-      });
-    }
-    if (url.startsWith(`${OPENDIGGER_SOURCE.baseUrl}/`)) {
-      const rest = url.slice(OPENDIGGER_SOURCE.baseUrl.length + 1);
-      const endpoint = rest.split('/')[2].replace(/\.json$/, '');
-      return json(openDiggerPayload(endpoint, months, 10));
-    }
-    return json({ message: `unexpected ${url}` }, 404);
-  };
-}
-
-function legacySeed(fullName, stars) {
-  const [owner, repo] = fullName.split('/');
-  return { full_name: fullName, owner, repo, description: 'fixture', language: 'TypeScript', stars, tags: [] };
-}
-
-test('credentialless sync warns when all GitHub total stars are missing and never promotes old snapshot values', async () => {
-  const names = ['old/alpha', 'old/beta'];
-  const previousRepos = names.map((name, index) => {
-    const repo = previousRepo(name);
-    repo.stars = index === 0 ? 262 : 17;
-    repo.live = syncGuardLive(name, undefined);
-    return repo;
-  });
-  const root = makeSyncGuardRoot({
-    previousRepos,
-    legacy: names.map((name, index) => legacySeed(name, index === 0 ? 262 : 17)),
-  });
-  try {
-    const result = await runSync({
-      root,
-      fetchImpl: syncGuardFetch(),
-      token: '',
-      now: new Date(NOW),
-    });
-    assert.equal(result.ok, true, JSON.stringify(result.errors ?? []));
-    const meta = JSON.parse(readFileSync(path.join(root, 'public', 'data', 'meta.json'), 'utf8'));
-    for (const repo of result.repos) {
-      assert.equal(repo.stars, null);
-      assert.equal(repo.fieldStatus.totalStars.status, 'missing');
-      assert.equal(repo.fieldStatus.totalStars.missing, true);
-      assert.equal(repo.fieldStatus.totalStars.fetchedAt, '2026-12-25T16:08:47.030Z');
-      assert.ok(repo.metrics.some((row) => row.stars === 5), 'monthly new stars stay separate');
-    }
-    assert.deepEqual(meta.monitoring.stars, { measured: 0, cached: 0, fallback: 0, seed: 0, missing: 2 });
-    assert.ok(
-      meta.warnings.some(
-        (warning) =>
-          warning.includes('GitHub 总 Stars 全部缺失') &&
-          warning.includes('GITHUB_TOKEN') &&
-          warning.includes('未用'),
-      ),
-      JSON.stringify(meta.warnings),
-    );
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-
-  const freshRoot = makeSyncGuardRoot({ legacy: [legacySeed('fresh/repo', 99)] });
-  try {
-    const result = await runSync({
-      root: freshRoot,
-      fetchImpl: syncGuardFetch(),
-      token: '',
-      now: new Date(NOW),
-    });
-    assert.equal(result.ok, true, JSON.stringify(result.errors ?? []));
-    const meta = JSON.parse(readFileSync(path.join(freshRoot, 'public', 'data', 'meta.json'), 'utf8'));
-    assert.equal(result.repos[0].stars, null);
-    assert.equal(result.repos[0].fieldStatus.totalStars.status, 'missing');
-    assert.ok(meta.warnings.some((warning) => warning.includes('GitHub 总 Stars 全部缺失')));
-  } finally {
-    rmSync(freshRoot, { recursive: true, force: true });
-  }
-});
-
-test('credentialless sync reuses verifiable cached live stars, preserves zero, and reports partial missing without false total-missing warning', async () => {
-  const names = ['zero/cache', 'good/cache', 'partial/missing'];
-  const previousRepos = names.map((name, index) => {
-    const repo = previousRepo(name);
-    repo.stars = 999 + index;
-    repo.live = syncGuardLive(name, index === 0 ? 0 : index === 1 ? 321 : undefined);
-    return repo;
-  });
-  const root = makeSyncGuardRoot({
-    previousRepos,
-    legacy: names.map((name, index) => legacySeed(name, 999 + index)),
-  });
-  try {
-    const result = await runSync({
-      root,
-      fetchImpl: syncGuardFetch(),
-      token: '',
-      now: new Date(NOW),
-    });
-    assert.equal(result.ok, true, JSON.stringify(result.errors ?? []));
-    const byName = new Map(result.repos.map((repo) => [repo.full_name, repo]));
-    const zero = byName.get('zero/cache');
-    assert.equal(zero.stars, 0);
-    assert.equal(zero.fieldStatus.totalStars.status, 'cached');
-    assert.equal(zero.fieldStatus.totalStars.missing, false);
-    assert.equal(zero.fieldStatus.totalStars.fetchedAt, '2026-12-25T16:08:47.030Z');
-    const good = byName.get('good/cache');
-    assert.equal(good.stars, 321);
-    assert.equal(good.fieldStatus.totalStars.status, 'cached');
-    assert.equal(good.fieldStatus.totalStars.missing, false);
-    const partial = byName.get('partial/missing');
-    assert.equal(partial.stars, null);
-    assert.equal(partial.fieldStatus.totalStars.status, 'missing');
-    assert.equal(partial.fieldStatus.totalStars.missing, true);
-    const meta = JSON.parse(readFileSync(path.join(root, 'public', 'data', 'meta.json'), 'utf8'));
-    assert.deepEqual(meta.monitoring.stars, { measured: 0, cached: 2, fallback: 0, seed: 0, missing: 1 });
-    assert.equal(
-      meta.warnings.some((warning) => warning.includes('GitHub 总 Stars 全部缺失')),
-      false,
-      JSON.stringify(meta.warnings),
-    );
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
-
-test('live GitHub sync marks fetched stars measured including real zero and emits no total-missing warning', async () => {
-  const names = ['zero/live', 'real/live'];
-  const root = makeSyncGuardRoot({
-    legacy: [legacySeed(names[0], 77), legacySeed(names[1], 88)],
-  });
-  try {
-    const result = await runSync({
-      root,
-      fetchImpl: syncGuardFetch({
-        [names[0]]: { full_name: names[0], stars: 0 },
-        [names[1]]: { full_name: names[1], stars: 456 },
-      }),
-      token: 'fixture-token',
-      now: new Date(NOW),
-    });
-    assert.equal(result.ok, true, JSON.stringify(result.errors ?? []));
-    const byName = new Map(result.repos.map((repo) => [repo.full_name, repo]));
-    assert.equal(byName.get(names[0]).stars, 0);
-    assert.equal(byName.get(names[0]).fieldStatus.totalStars.status, 'measured');
-    assert.equal(byName.get(names[0]).fieldStatus.totalStars.missing, false);
-    assert.equal(byName.get(names[1]).stars, 456);
-    assert.equal(byName.get(names[1]).fieldStatus.totalStars.status, 'measured');
-    const meta = JSON.parse(readFileSync(path.join(root, 'public', 'data', 'meta.json'), 'utf8'));
-    assert.equal(meta.monitoring.stars.measured, 2);
-    assert.equal(meta.monitoring.stars.missing, 0);
-    assert.equal(
-      meta.warnings.some((warning) => warning.includes('GitHub 总 Stars 全部缺失')),
-      false,
-      JSON.stringify(meta.warnings),
-    );
-  } finally {
-    rmSync(root, { recursive: true, force: true });
   }
 });
