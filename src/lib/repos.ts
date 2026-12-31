@@ -1,5 +1,5 @@
 import type { Domain, IndexRepo, Repo, Segment, VerdictKey } from '../types';
-import { DOMAIN_LABELS, DOMAIN_ORDER, latestMetricValue } from './health';
+import { DOMAIN_LABELS, DOMAIN_LABELS_EN, DOMAIN_ORDER, latestMetricValue } from './health';
 
 export type SortKey = 'health' | 'openrank' | 'activity' | 'growth';
 
@@ -64,6 +64,7 @@ export function filterRepos(repos: IndexRepo[], filters: RepoFilters = {}): Inde
       repo.health?.summary ?? '',
       repo.language ?? '',
       repo.domain ? DOMAIN_LABELS[repo.domain] : '',
+      repo.domain ? DOMAIN_LABELS_EN[repo.domain] : '',
       repo.tags.join(' '),
     ];
     return haystacks.some((text) => text.toLowerCase().includes(query));

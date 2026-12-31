@@ -468,6 +468,7 @@ test('filterAndSortRepos combines query, domain, language and sort', () => {
   });
   assert.deepEqual(combined.map((r) => r.full_name), [
     'delta/legacy-service',
+    'gamma/legacy-editor',
     'epsilon/rust-tool',
     'beta/python-cli',
   ]);
