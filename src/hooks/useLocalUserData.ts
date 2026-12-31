@@ -536,20 +536,64 @@ function notifyUserDataChanged(): void {
   }
 }
 
+export type UserDataImportErrorKey =
+  | UserDataValidationError['errorKey']
+  | 'userData.storageReadError'
+  | 'userData.storageWriteError'
+  | 'userData.storageRollbackError';
+
 export interface UserDataImportResult {
   ok: boolean;
   mode: UserDataImportMode;
   error?: string;
-  errorKey?: UserDataValidationError['errorKey'];
+  errorKey?: UserDataImportErrorKey;
   field?: string;
   name?: string;
+  rollbackFailed?: boolean;
   data?: UserDataExport;
+}
+
+const IMPORT_STORAGE_KEYS = [FAVORITES_KEY, NOTES_KEY, COMPARE_KEY, ACTION_PLAN_KEY] as const;
+type ImportStorageKey = (typeof IMPORT_STORAGE_KEYS)[number];
+
+interface ImportStorageSnapshot {
+  present: boolean;
+  value: string | null;
+}
+
+function snapshotStorage(snapshot: Record<ImportStorageKey, ImportStorageSnapshot>): StorageLike {
+  return {
+    getItem(key: string): string | null {
+      const entry = snapshot[key as ImportStorageKey];
+      return entry ? entry.value : null;
+    },
+    setItem() {
+      throw new Error('snapshot storage is read-only');
+    },
+  };
+}
+
+function restoreSnapshotKey(
+  storage: StorageLike,
+  key: ImportStorageKey,
+  snapshot: ImportStorageSnapshot,
+): void {
+  if (snapshot.present) {
+    storage.setItem(key, snapshot.value ?? '');
+    return;
+  }
+  if (typeof storage.removeItem !== 'function') {
+    throw new Error(`removeItem unavailable for ${key}`);
+  }
+  storage.removeItem(key);
 }
 
 /**
  * Validate and apply a user data payload (JSON text or parsed object).
  * `merge` unions favorites/compare/action-plan and merges notes (imported wins);
- * `overwrite` replaces all four local stores.
+ * `overwrite` replaces all four local stores. Existing values are snapshotted
+ * before writing and restored on failure; a rollback failure is reported as a
+ * failed import because Web Storage has no cross-key transaction.
  */
 export function importUserData(
   payload: string | unknown,
@@ -577,19 +621,86 @@ export function importUserData(
       name: validation.name,
     };
   }
-  const incoming = validation.data;
-  const next =
-    mode === 'overwrite'
-      ? incoming
-      : mergeUserData(exportUserData(storage), incoming);
-  try {
-    storage?.setItem(FAVORITES_KEY, JSON.stringify(next.favorites));
-    storage?.setItem(NOTES_KEY, JSON.stringify(next.notes));
-    storage?.setItem(COMPARE_KEY, JSON.stringify(next.compare.slice(0, MAX_COMPARE_ITEMS)));
-    saveActionPlan(storage, next.actionPlan);
-  } catch {
-    return { ok: false, mode, error: 'localStorage unavailable', errorKey: 'userData.invalidPayload' };
+  if (!storage) {
+    return {
+      ok: false,
+      mode,
+      error: 'localStorage unavailable',
+      errorKey: 'userData.storageReadError',
+    };
   }
+
+  let snapshot: Record<ImportStorageKey, ImportStorageSnapshot>;
+  try {
+    snapshot = {} as Record<ImportStorageKey, ImportStorageSnapshot>;
+    for (const key of IMPORT_STORAGE_KEYS) {
+      const raw = storage.getItem(key);
+      snapshot[key] = { present: raw !== null, value: raw };
+    }
+  } catch {
+    return {
+      ok: false,
+      mode,
+      error: 'localStorage read failed',
+      errorKey: 'userData.storageReadError',
+    };
+  }
+
+  // Reuse exportUserData's existing parsing/cleaning rules against the snapshot
+  // only; the real storage is never read again after the snapshot above.
+  const existing = exportUserData(snapshotStorage(snapshot));
+  const incoming = validation.data;
+  const next = mode === 'overwrite' ? incoming : mergeUserData(existing, incoming);
+  const pendingWrites: Array<{ key: ImportStorageKey; value: string }> = [
+    { key: FAVORITES_KEY, value: JSON.stringify(next.favorites) },
+    { key: NOTES_KEY, value: JSON.stringify(next.notes) },
+    { key: COMPARE_KEY, value: JSON.stringify(next.compare.slice(0, MAX_COMPARE_ITEMS)) },
+  ];
+  const writtenKeys: ImportStorageKey[] = [];
+  let failed = false;
+  for (const { key, value } of pendingWrites) {
+    try {
+      storage.setItem(key, value);
+    } catch {
+      failed = true;
+      break;
+    }
+    writtenKeys.push(key);
+  }
+  if (!failed) {
+    if (saveActionPlan(storage, next.actionPlan)) {
+      writtenKeys.push(ACTION_PLAN_KEY);
+    } else {
+      failed = true;
+    }
+  }
+
+  if (failed) {
+    const rollbackFailedKeys: ImportStorageKey[] = [];
+    for (const key of [...writtenKeys].reverse()) {
+      try {
+        restoreSnapshotKey(storage, key, snapshot[key]);
+      } catch {
+        rollbackFailedKeys.push(key);
+      }
+    }
+    if (rollbackFailedKeys.length > 0) {
+      return {
+        ok: false,
+        mode,
+        error: `localStorage write failed; rollback failed for ${rollbackFailedKeys.join(', ')}`,
+        errorKey: 'userData.storageRollbackError',
+        rollbackFailed: true,
+      };
+    }
+    return {
+      ok: false,
+      mode,
+      error: 'localStorage write failed; rollback restored original data',
+      errorKey: 'userData.storageWriteError',
+    };
+  }
+
   notifyUserDataChanged();
   return { ok: true, mode, data: next };
 }
