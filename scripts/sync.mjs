@@ -1465,6 +1465,12 @@ export async function runSync(options = {}) {
       `GitHub 实时元数据抓取遇到限流/配额不足（rateLimited=${liveStats.rateLimited}, skipped=${liveStats.skippedForBudget}），已停止后续实时请求并复用上次缓存。`,
     ].slice(0, MAX_WARNINGS);
   }
+  const totalStarsPresent = repos.filter((repo) => !repo.fieldStatus?.totalStars?.missing).length;
+  if (repos.length > 0 && totalStarsPresent === 0) {
+    const message = `GitHub 总 Stars 全部缺失（0/${repos.length}）：本次同步没有可用的 GitHub 实时或可核实缓存总 Stars，已按缺失记录，未用种子、旧版或 OpenDigger 月度新增 Stars 冒充当前总数；依赖总 Stars 的展示与健康分影响力维度将受影响，请配置 GITHUB_TOKEN 重新同步。`;
+    console.warn(`[warn] ${message}`);
+    meta.warnings = [message, ...meta.warnings].slice(0, MAX_WARNINGS);
+  }
 
   const index = buildIndex(repos, { generatedAt });
   const indexValidation = validateIndex(index, repos);
