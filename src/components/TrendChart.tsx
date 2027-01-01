@@ -1,4 +1,11 @@
 import { formatCompact } from '../lib/format';
+import {
+  buildMonthDomain,
+  splitContiguousMonths,
+  toDatedMonthPoint,
+  xForMonthIndex,
+  type DatedMonthPoint,
+} from '../lib/chartTimeline';
 import { useI18n } from '../lib/i18n';
 
 export interface TrendPoint {
@@ -19,11 +26,16 @@ const PADDING = { top: 18, right: 20, bottom: 30, left: 58 };
 
 export function TrendChart({ title, color, points, formatValue }: TrendChartProps) {
   const { t } = useI18n();
-  const valid = points.filter(
-    (point): point is { period: string; value: number } =>
+  const dated = points
+    .map(toDatedMonthPoint)
+    .filter((point): point is DatedMonthPoint => point !== null)
+    .sort((a, b) => a.month - b.month);
+  const domain = buildMonthDomain(dated.map((point) => point.period));
+  const valid = dated.filter(
+    (point): point is DatedMonthPoint & { value: number } =>
       point.value !== null && Number.isFinite(point.value),
   );
-  if (valid.length === 0) return null;
+  if (!domain || valid.length === 0) return null;
 
   const values = valid.map((point) => point.value);
   const rawMin = Math.min(...values);
@@ -35,20 +47,22 @@ export function TrendChart({ title, color, points, formatValue }: TrendChartProp
 
   const plotWidth = WIDTH - PADDING.left - PADDING.right;
   const plotHeight = HEIGHT - PADDING.top - PADDING.bottom;
-  const xOf = (index: number) =>
-    valid.length === 1
-      ? PADDING.left + plotWidth / 2
-      : PADDING.left + (index / (valid.length - 1)) * plotWidth;
+  const xOf = (month: number) => xForMonthIndex(month, domain, PADDING.left, plotWidth);
   const yOf = (value: number) =>
     PADDING.top + plotHeight - ((value - min) / (max - min)) * plotHeight;
 
-  const coords = valid.map((point, index) => ({ x: xOf(index), y: yOf(point.value) }));
-  const polyline = coords.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ');
+  const coords = valid.map((point) => ({
+    month: point.month,
+    x: xOf(point.month),
+    y: yOf(point.value),
+  }));
+  const runs = splitContiguousMonths(coords);
+  const isolatedCoords = runs.flatMap((run) => (run.length === 1 ? run : []));
   const lastCoord = coords[coords.length - 1];
   const lastPoint = valid[valid.length - 1];
+  const latestPeriod = lastPoint.period;
   const ticks = [max, (max + min) / 2, min];
-  const firstPeriod = valid[0].period;
-  const lastPeriod = lastPoint.period;
+  const { firstPeriod, lastPeriod } = domain;
 
   return (
     <div className="chart-card">
@@ -56,7 +70,7 @@ export function TrendChart({ title, color, points, formatValue }: TrendChartProp
         <h3>{title}</h3>
         <span className="chart-latest" style={{ color }}>
           {formatValue(lastPoint.value)}
-          {lastPeriod ? <span className="chart-period"> · {lastPeriod}</span> : null}
+          {latestPeriod ? <span className="chart-period"> · {latestPeriod}</span> : null}
         </span>
       </div>
       <svg
@@ -82,20 +96,36 @@ export function TrendChart({ title, color, points, formatValue }: TrendChartProp
             </g>
           );
         })}
-        <polyline
-          points={polyline}
-          fill="none"
-          stroke={color}
-          strokeWidth="2.5"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
+        {runs.map((run, index) => (
+          <polyline
+            key={`run-${index}`}
+            points={run.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ')}
+            fill="none"
+            stroke={color}
+            strokeWidth="2.5"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+        ))}
         {coords.length <= 24 ? (
-          coords.map((point, index) => (
-            <circle key={index} cx={point.x} cy={point.y} r="2.4" fill={color} />
+          coords.map((point) => (
+            <circle key={point.month} cx={point.x} cy={point.y} r="2.4" fill={color} />
           ))
         ) : (
-          <circle cx={lastCoord.x} cy={lastCoord.y} r="4" fill={color} />
+          <>
+            {isolatedCoords
+              .filter((point) => point.month !== lastCoord.month)
+              .map((point) => (
+                <circle
+                  key={`isolated-${point.month}`}
+                  cx={point.x}
+                  cy={point.y}
+                  r="2.4"
+                  fill={color}
+                />
+              ))}
+            <circle cx={lastCoord.x} cy={lastCoord.y} r="4" fill={color} />
+          </>
         )}
         <text x={PADDING.left} y={HEIGHT - 8} className="chart-axis-label">
           {firstPeriod}
