@@ -933,6 +933,154 @@ async function run() {
       pass('compare navigation: language-preserving share/copy links, list/direct/back, invalid input and overflow');
     }
 
+    // ---------------------------------------------------------------------
+    // 8) Compare exit actions return to the localized home page
+    // ---------------------------------------------------------------------
+    {
+      const { context, page } = await newPage();
+      const localErrors = [];
+      page.on('pageerror', (error) => localErrors.push(`pageerror: ${error.message}`));
+      page.on('response', (response) => {
+        if (response.url().startsWith(localOrigin) && response.status() >= 400) {
+          localErrors.push(`${response.status()} ${response.url()}`);
+        }
+      });
+      const entries = [
+        {
+          name: 'ZH static detail',
+          pathPrefix: `${baseUrl}repo/astral-sh/uv/`,
+          homePath: '/OpenRank/',
+          lang: 'zh-CN',
+          hashSuffix: '',
+        },
+        {
+          name: 'EN static detail',
+          pathPrefix: `${baseUrl}en/repo/astral-sh/uv/`,
+          homePath: '/OpenRank/en/',
+          lang: 'en',
+          hashSuffix: '',
+        },
+        {
+          name: 'ZH rankings',
+          pathPrefix: `${baseUrl}rankings/`,
+          homePath: '/OpenRank/',
+          lang: 'zh-CN',
+          hashSuffix: '',
+        },
+        {
+          name: 'EN rankings',
+          pathPrefix: `${baseUrl}en/rankings/topics/`,
+          homePath: '/OpenRank/en/',
+          lang: 'en',
+          hashSuffix: '',
+        },
+        {
+          name: 'ZH root',
+          pathPrefix: baseUrl,
+          homePath: '/OpenRank/',
+          lang: 'zh-CN',
+          hashSuffix: '',
+        },
+        {
+          name: 'EN legacy share link on root',
+          pathPrefix: baseUrl,
+          homePath: '/OpenRank/en/',
+          lang: 'en',
+          hashSuffix: '&lang=en',
+        },
+      ];
+      const compareUrlFor = (entry, repos) =>
+        `${entry.pathPrefix}#/compare?repos=${repos.join(',')}${entry.hashSuffix}`;
+      const waitForHome = (entry) =>
+        page.waitForFunction(
+          ({ path, lang }) =>
+            window.location.pathname === path &&
+            window.location.search === '' &&
+            window.location.hash === '' &&
+            document.documentElement.lang === lang &&
+            document.querySelectorAll('.repo-card').length > 0,
+          { path: entry.homePath, lang: entry.lang },
+          { timeout: 10000 },
+        );
+      const resetStorage = () =>
+        page.evaluate(() => {
+          localStorage.removeItem('openrank:lang');
+          localStorage.removeItem('openrank:compare');
+        });
+
+      for (const entry of entries) {
+        for (const action of ['clear', 'remove']) {
+          const targetUrl = compareUrlFor(entry, ['astral-sh/uv', 'rails/rails']);
+          await page.goto(targetUrl, { waitUntil: 'networkidle' });
+          await page.waitForSelector('.compare-table');
+          assert.equal(await page.locator('html').getAttribute('lang'), entry.lang);
+          assert.equal(await page.locator('.compare-table thead th a').count(), 2);
+
+          if (action === 'clear') {
+            await page.locator('.compare-actions button.btn:not(.btn-primary)').click();
+          } else {
+            await page.locator('.compare-col-actions button').first().click();
+          }
+          await waitForHome(entry);
+          const homeUrl = new URL(page.url());
+          assert.equal(homeUrl.pathname, entry.homePath, `${entry.name} ${action}: home pathname`);
+          assert.equal(homeUrl.search, '', `${entry.name} ${action}: home query`);
+          assert.equal(homeUrl.hash, '', `${entry.name} ${action}: home hash`);
+          assert.equal(await page.locator('html').getAttribute('lang'), entry.lang);
+          assert.equal(await page.locator('.compare-table').count(), 0);
+          assert.equal(await page.locator('h1.detail-title').count(), 0);
+          assert.ok(await page.locator('.repo-card').count() > 0);
+
+          // Browser back/forward and refresh keep the compare/history contract.
+          await page.goBack();
+          await page.waitForSelector('.compare-table');
+          assert.equal(page.url(), targetUrl, `${entry.name} ${action}: back to compare URL`);
+          assert.equal(await page.locator('html').getAttribute('lang'), entry.lang);
+          assert.equal(await page.locator('.compare-table thead th a').count(), 2);
+          await page.goForward();
+          await waitForHome(entry);
+          assert.equal(new URL(page.url()).pathname, entry.homePath);
+          await page.reload({ waitUntil: 'networkidle' });
+          await page.waitForSelector('.repo-card');
+          assert.equal(new URL(page.url()).pathname, entry.homePath, `${entry.name} ${action}: refresh stays home`);
+          assert.equal(new URL(page.url()).hash, '');
+          assert.equal(await page.locator('html').getAttribute('lang'), entry.lang);
+          assert.equal(await page.locator('.compare-table').count(), 0);
+          await resetStorage();
+        }
+
+        // Removing one of three repos keeps the existing compare route and pathname.
+        const targetUrl = compareUrlFor(entry, ['astral-sh/uv', 'rails/rails', 'facebook/react']);
+        const remainingHash = '#/compare?repos=rails/rails,facebook/react';
+        await page.goto(targetUrl, { waitUntil: 'networkidle' });
+        await page.waitForSelector('.compare-table');
+        await page.locator('.compare-col-actions button').first().click();
+        await page.waitForFunction(
+          (expectedHash) => window.location.hash === expectedHash,
+          remainingHash,
+          { timeout: 10000 },
+        );
+        await page.waitForFunction(
+          () => document.querySelectorAll('.compare-table thead th a').length === 2,
+          null,
+          { timeout: 10000 },
+        );
+        const remainingUrl = new URL(page.url());
+        assert.equal(remainingUrl.pathname, new URL(targetUrl).pathname, `${entry.name}: remaining compare keeps pathname`);
+        assert.equal(remainingUrl.hash, remainingHash);
+        assert.equal(await page.locator('html').getAttribute('lang'), entry.lang);
+        assert.deepEqual(await page.locator('.compare-table thead th a').allInnerTexts(), [
+          'rails/rails',
+          'facebook/react',
+        ]);
+        await resetStorage();
+      }
+
+      assert.deepEqual(localErrors, [], `unexpected local errors: ${localErrors.join('\n')}`);
+      await context.close();
+      pass('compare exit navigation: clear/remove-to-few returns to localized home, remaining compare stays, back/forward/refresh');
+    }
+
     console.log(`[e2e-seo] OK ${results.length} suites passed against static /OpenRank/ hosting.`);
   } finally {
     await browser.close();
