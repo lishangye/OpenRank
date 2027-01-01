@@ -57,6 +57,7 @@ export function TrendChart({ title, color, points, formatValue }: TrendChartProp
     y: yOf(point.value),
   }));
   const runs = splitContiguousMonths(coords);
+  const isolatedCoords = runs.flatMap((run) => (run.length === 1 ? run : []));
   const lastCoord = coords[coords.length - 1];
   const lastPoint = valid[valid.length - 1];
   const latestPeriod = lastPoint.period;
@@ -111,7 +112,20 @@ export function TrendChart({ title, color, points, formatValue }: TrendChartProp
             <circle key={point.month} cx={point.x} cy={point.y} r="2.4" fill={color} />
           ))
         ) : (
-          <circle cx={lastCoord.x} cy={lastCoord.y} r="4" fill={color} />
+          <>
+            {isolatedCoords
+              .filter((point) => point.month !== lastCoord.month)
+              .map((point) => (
+                <circle
+                  key={`isolated-${point.month}`}
+                  cx={point.x}
+                  cy={point.y}
+                  r="2.4"
+                  fill={color}
+                />
+              ))}
+            <circle cx={lastCoord.x} cy={lastCoord.y} r="4" fill={color} />
+          </>
         )}
         <text x={PADDING.left} y={HEIGHT - 8} className="chart-axis-label">
           {firstPeriod}
