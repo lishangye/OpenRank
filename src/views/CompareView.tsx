@@ -25,7 +25,7 @@ import { useI18n } from '../lib/i18n';
 import type { Lang } from '../lib/i18nDict';
 import { getLiveStatus } from '../lib/live';
 import { parseRepoInput, runLiveRepoCheck, type LiveRepoOptions } from '../lib/liveRepo';
-import { compareHash, compareShareUrl } from '../lib/routes';
+import { compareHash, compareShareUrl, navigateTo } from '../lib/routes';
 import { homePath, repoPath } from '../lib/site';
 import type { DatasetMeta, IndexRepo, Repo } from '../types';
 
@@ -347,7 +347,7 @@ export function CompareView({
     if (remaining.length >= 2) {
       window.location.hash = compareHash(remaining);
     } else {
-      window.location.hash = '#/';
+      navigateTo(homePath(lang));
     }
   }
 
@@ -434,7 +434,7 @@ export function CompareView({
             className="btn"
             onClick={() => {
               onClearCompare();
-              window.location.hash = '#/';
+              navigateTo(homePath(lang));
             }}
           >
             {t('compare.clearBack')}
