@@ -1,4 +1,12 @@
 import { formatCompact } from '../lib/format';
+import {
+  buildMonthDomain,
+  parseMonthIndex,
+  splitContiguousMonths,
+  toDatedMonthPoint,
+  xForMonthIndex,
+  type DatedMonthPoint,
+} from '../lib/chartTimeline';
 import { buildForecastLagNotice } from '../lib/health';
 import { useI18n } from '../lib/i18n';
 import type { ForecastInfo, LiveActivity } from '../types';
@@ -33,30 +41,27 @@ export function ForecastChart({
     latestPeriod,
     liveActivity,
   });
-  const history = historical.filter(
-    (point): point is { period: string; value: number } =>
+  const datedHistory = historical
+    .map(toDatedMonthPoint)
+    .filter((point): point is DatedMonthPoint => point !== null)
+    .sort((a, b) => a.month - b.month);
+  const history = datedHistory.filter(
+    (point): point is DatedMonthPoint & { value: number } =>
       point.value !== null && Number.isFinite(point.value),
   );
-  const future = forecast.points.filter(
-    (point) => Number.isFinite(point.openrank) && point.openrank >= 0,
-  );
+  const future: Array<{ month: string; openrank: number; monthIndex: number }> = [];
+  for (const point of forecast.points) {
+    const monthIndex = parseMonthIndex(point.month);
+    if (monthIndex === null || !Number.isFinite(point.openrank) || point.openrank < 0) continue;
+    future.push({ month: point.month, openrank: point.openrank, monthIndex });
+  }
   if (history.length === 0 || future.length === 0) return null;
 
-  const periods: string[] = [];
-  const seen = new Set<string>();
-  for (const point of history) {
-    if (!seen.has(point.period)) {
-      seen.add(point.period);
-      periods.push(point.period);
-    }
-  }
-  for (const point of future) {
-    if (!seen.has(point.month)) {
-      seen.add(point.month);
-      periods.push(point.month);
-    }
-  }
-  periods.sort((a, b) => a.localeCompare(b));
+  const domain = buildMonthDomain([
+    ...datedHistory.map((point) => point.period),
+    ...future.map((point) => point.month),
+  ]);
+  if (!domain) return null;
 
   const horizon = future.length;
   const bandPct = forecast.bandPct > 0 ? forecast.bandPct : 10;
@@ -65,6 +70,7 @@ export function ForecastChart({
     const width = (bandPct / 100) * factor;
     return {
       month: point.month,
+      monthIndex: point.monthIndex,
       value: point.openrank,
       low: Math.max(0, point.openrank * (1 - width)),
       high: point.openrank * (1 + width),
@@ -84,21 +90,19 @@ export function ForecastChart({
 
   const plotWidth = WIDTH - PADDING.left - PADDING.right;
   const plotHeight = HEIGHT - PADDING.top - PADDING.bottom;
-  const xOfPeriod = (period: string) => {
-    const index = Math.max(0, periods.indexOf(period));
-    return periods.length === 1
-      ? PADDING.left + plotWidth / 2
-      : PADDING.left + (index / (periods.length - 1)) * plotWidth;
-  };
+  const xOfMonth = (month: number) => xForMonthIndex(month, domain, PADDING.left, plotWidth);
   const yOf = (value: number) =>
     PADDING.top + plotHeight - ((value - min) / (max - min || 1)) * plotHeight;
 
   const historyCoords = history.map((point) => ({
-    x: xOfPeriod(point.period),
+    month: point.month,
+    x: xOfMonth(point.month),
     y: yOf(point.value),
   }));
+  const historyRuns = splitContiguousMonths(historyCoords);
   const forecastCoords = bandPoints.map((point) => ({
-    x: xOfPeriod(point.month),
+    month: point.monthIndex,
+    x: xOfMonth(point.monthIndex),
     y: yOf(point.value),
   }));
   const lastHistory = history[history.length - 1];
@@ -109,19 +113,16 @@ export function ForecastChart({
   ];
   const upper = [
     { x: lastHistoryCoord.x, y: lastHistoryCoord.y },
-    ...bandPoints.map((point) => ({ x: xOfPeriod(point.month), y: yOf(point.high) })),
+    ...bandPoints.map((point) => ({ x: xOfMonth(point.monthIndex), y: yOf(point.high) })),
   ];
   const lower = [
     ...bandPoints
       .slice()
       .reverse()
-      .map((point) => ({ x: xOfPeriod(point.month), y: yOf(point.low) })),
+      .map((point) => ({ x: xOfMonth(point.monthIndex), y: yOf(point.low) })),
     { x: lastHistoryCoord.x, y: lastHistoryCoord.y },
   ];
   const bandPolygon = [...upper, ...lower]
-    .map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`)
-    .join(' ');
-  const historyPolyline = historyCoords
     .map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`)
     .join(' ');
   const forecastPolyline = forecastLine
@@ -130,8 +131,9 @@ export function ForecastChart({
 
   const ticks = [max, (max + min) / 2, min];
   const finalPoint = future[future.length - 1];
-  const lastPeriod = periods[periods.length - 1];
-  const firstPeriod = periods[0];
+  const firstPeriod = domain.firstPeriod;
+  const axisLastPeriod = domain.lastPeriod;
+  const lastPeriod = finalPoint.month;
 
   return (
     <div className="chart-card forecast-chart-card">
@@ -183,14 +185,17 @@ export function ForecastChart({
           className="forecast-divider"
         />
         <polygon points={bandPolygon} className="forecast-band" />
-        <polyline
-          points={historyPolyline}
-          fill="none"
-          stroke={color}
-          strokeWidth="2.5"
-          strokeLinejoin="round"
-          strokeLinecap="round"
-        />
+        {historyRuns.map((run, index) => (
+          <polyline
+            key={`history-${index}`}
+            points={run.map((point) => `${point.x.toFixed(1)},${point.y.toFixed(1)}`).join(' ')}
+            fill="none"
+            stroke={color}
+            strokeWidth="2.5"
+            strokeLinejoin="round"
+            strokeLinecap="round"
+          />
+        ))}
         <polyline
           points={forecastPolyline}
           fill="none"
@@ -217,14 +222,14 @@ export function ForecastChart({
         <text x={PADDING.left} y={HEIGHT - 8} className="chart-axis-label">
           {firstPeriod}
         </text>
-        {lastPeriod !== firstPeriod ? (
+        {axisLastPeriod !== firstPeriod ? (
           <text
             x={WIDTH - PADDING.right}
             y={HEIGHT - 8}
             textAnchor="end"
             className="chart-axis-label"
           >
-            {lastPeriod}
+            {axisLastPeriod}
           </text>
         ) : null}
         <text
