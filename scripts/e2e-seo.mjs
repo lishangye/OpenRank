@@ -440,64 +440,71 @@ async function run() {
     // 4) Developer page regression with mocked GitHub API and new repo links
     // ---------------------------------------------------------------------
     {
+      const demoUser = {
+        login: 'demo',
+        name: 'Demo User',
+        avatar_url: 'https://example.invalid/avatar.png',
+        html_url: 'https://github.com/demo',
+        bio: 'Open source maintainer',
+        company: null,
+        location: null,
+        blog: '',
+        followers: 100,
+        following: 5,
+        public_repos: 1,
+        created_at: '2020-01-01T00:00:00Z',
+      };
+      const demoRepos = [
+        {
+          id: 1,
+          name: 'yaml-tool',
+          full_name: 'demo/yaml-tool',
+          html_url: 'https://github.com/demo/yaml-tool',
+          description: 'YAML helper for TypeScript projects',
+          fork: false,
+          created_at: '2024-01-01T00:00:00Z',
+          updated_at: '2026-12-20T00:00:00Z',
+          pushed_at: '2026-12-20T00:00:00Z',
+          stargazers_count: 500,
+          forks_count: 20,
+          open_issues_count: 3,
+          language: 'TypeScript',
+          topics: ['yaml', 'cli'],
+          archived: false,
+          disabled: false,
+          has_issues: true,
+          license: { spdx_id: 'MIT', name: 'MIT License' },
+          default_branch: 'main',
+        },
+      ];
+      const installGithubMocks = async (targetContext) => {
+        let requests = 0;
+        await targetContext.route('https://api.github.com/users/demo', async (route) => {
+          requests += 1;
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            headers: { 'access-control-allow-origin': '*' },
+            body: JSON.stringify(demoUser),
+          });
+        });
+        await targetContext.route('https://api.github.com/users/demo/repos?*', async (route) => {
+          requests += 1;
+          await route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            headers: { 'access-control-allow-origin': '*' },
+            body: JSON.stringify(demoRepos),
+          });
+        });
+        return () => requests;
+      };
       const { context, page } = await newPage();
-      let githubApiRequests = 0;
-      await context.route('https://api.github.com/users/demo', async (route) => {
-        githubApiRequests += 1;
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          headers: { 'access-control-allow-origin': '*' },
-          body: JSON.stringify({
-            login: 'demo',
-            name: 'Demo User',
-            avatar_url: 'https://example.invalid/avatar.png',
-            html_url: 'https://github.com/demo',
-            bio: 'Open source maintainer',
-            company: null,
-            location: null,
-            blog: '',
-            followers: 100,
-            following: 5,
-            public_repos: 1,
-            created_at: '2020-01-01T00:00:00Z',
-          }),
-        });
-      });
-      await context.route('https://api.github.com/users/demo/repos?*', async (route) => {
-        githubApiRequests += 1;
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          headers: { 'access-control-allow-origin': '*' },
-          body: JSON.stringify([
-            {
-              id: 1,
-              name: 'yaml-tool',
-              full_name: 'demo/yaml-tool',
-              html_url: 'https://github.com/demo/yaml-tool',
-              description: 'YAML helper for TypeScript projects',
-              fork: false,
-              created_at: '2024-01-01T00:00:00Z',
-              updated_at: '2026-12-20T00:00:00Z',
-              pushed_at: '2026-12-20T00:00:00Z',
-              stargazers_count: 500,
-              forks_count: 20,
-              open_issues_count: 3,
-              language: 'TypeScript',
-              topics: ['yaml', 'cli'],
-              archived: false,
-              disabled: false,
-              has_issues: true,
-              license: { spdx_id: 'MIT', name: 'MIT License' },
-              default_branch: 'main',
-            },
-          ]),
-        });
-      });
+      const githubApiRequests = await installGithubMocks(context);
+      await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: localOrigin });
       await page.goto(`${baseUrl}#/dev/demo`, { waitUntil: 'networkidle' });
       await page.waitForSelector('.dev-profile-card');
-      assert.equal(githubApiRequests, 2);
+      assert.equal(githubApiRequests(), 2);
       assert.match(await page.locator('h1').innerText(), /@demo/);
       assert.match(await page.locator('main').innerText(), /Demo User/);
       const matchLinks = await page.locator('.dev-match-card a.dev-match-name').evaluateAll((els) =>
@@ -510,10 +517,10 @@ async function run() {
       // Re-analyze leaves force=true on the request state; switching language afterwards must not refetch.
       await page.locator('.dev-head-actions button.btn-primary').click();
       const deadline = Date.now() + 5000;
-      while (githubApiRequests < 4 && Date.now() < deadline) {
+      while (githubApiRequests() < 4 && Date.now() < deadline) {
         await page.waitForTimeout(25);
       }
-      assert.equal(githubApiRequests, 4);
+      assert.equal(githubApiRequests(), 4);
       await page.waitForSelector('.dev-profile-card');
       await page.waitForFunction(() => !document.querySelector('.dev-loading'));
 
@@ -524,13 +531,101 @@ async function run() {
       assert.equal(page.url(), devUrlBefore);
       assert.match(await page.locator('h1').innerText(), /@demo/);
       await page.waitForTimeout(300);
-      assert.equal(githubApiRequests, 4);
+      assert.equal(githubApiRequests(), 4);
       await page.click('.lang-switch a:has-text("中文")');
       assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
       await page.waitForTimeout(300);
-      assert.equal(githubApiRequests, 4);
+      assert.equal(githubApiRequests(), 4);
+
+      const copyShareLink = async (target) => {
+        const sentinel = '__openrank_share_sentinel__';
+        await target.evaluate((value) => navigator.clipboard.writeText(value), sentinel);
+        await target.locator('.dev-head-actions button.btn:not(.btn-primary)').click();
+        await target.waitForFunction(
+          (value) => navigator.clipboard.readText().then((text) => text !== value),
+          sentinel,
+        );
+        return (await target.evaluate(() => navigator.clipboard.readText())).trim();
+      };
+      const openFresh = async (url) => {
+        const recipient = await newPage();
+        await installGithubMocks(recipient.context);
+        await recipient.page.goto(url, { waitUntil: 'networkidle' });
+        await recipient.page.waitForSelector('.dev-profile-card');
+        assert.equal(await recipient.page.evaluate(() => localStorage.getItem('openrank:lang')), null);
+        return recipient;
+      };
+
+      // Chinese default path / legacy hash link: share link pins zh and stays usable in a fresh context.
+      const zhShare = await copyShareLink(page);
+      assert.equal(zhShare, `${baseUrl}#/dev/demo?lang=zh`);
+      const zhRecipient = await openFresh(zhShare);
+      assert.equal(await zhRecipient.page.locator('html').getAttribute('lang'), 'zh-CN');
+      assert.match(await zhRecipient.page.locator('h1').innerText(), /@demo/);
+      assert.match(await zhRecipient.page.locator('main').innerText(), /Demo User/);
+      await zhRecipient.context.close();
+
+      // EN query param: share link keeps EN, base path and login without copying unrelated query/hash params.
+      await page.goto(`${baseUrl}?lang=en&token=secret&utm_source=history#/dev/demo?foo=bar&token=leak`, {
+        waitUntil: 'networkidle',
+      });
+      await page.waitForSelector('.dev-profile-card');
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      const enShare = await copyShareLink(page);
+      assert.equal(enShare, `${baseUrl}#/dev/demo?lang=en`);
+      const enShareUrl = new URL(enShare);
+      assert.equal(enShareUrl.search, '');
+      assert.equal(enShareUrl.pathname, '/OpenRank/');
+      assert.equal(enShareUrl.hash, '#/dev/demo?lang=en');
+      const enRecipient = await openFresh(enShare);
+      assert.equal(await enRecipient.page.locator('html').getAttribute('lang'), 'en');
+      assert.match(await enRecipient.page.locator('h1').innerText(), /@demo/);
+      assert.match(await enRecipient.page.locator('main').innerText(), /Demo User/);
+      await enRecipient.context.close();
+
+      // English static prefix keeps /OpenRank/en/ in the copied URL and opens EN in a fresh context.
+      await page.goto(`${baseUrl}en/#/dev/demo`, { waitUntil: 'networkidle' });
+      await page.waitForSelector('.dev-profile-card');
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      const prefixShare = await copyShareLink(page);
+      assert.equal(prefixShare, `${baseUrl}en/#/dev/demo?lang=en`);
+      const prefixRecipient = await openFresh(prefixShare);
+      assert.equal(await prefixRecipient.page.locator('html').getAttribute('lang'), 'en');
+      assert.match(await prefixRecipient.page.locator('h1').innerText(), /@demo/);
+      assert.match(await prefixRecipient.page.locator('main').innerText(), /Demo User/);
+      await prefixRecipient.context.close();
+
+      // Nested localized subpath preserves pathname; switching language pins zh in the share link.
+      await page.goto(`${baseUrl}en/repo/astral-sh/uv/#/dev/demo`, { waitUntil: 'networkidle' });
+      await page.waitForSelector('.dev-profile-card');
+      assert.equal(await page.locator('html').getAttribute('lang'), 'en');
+      const subpathShare = await copyShareLink(page);
+      assert.equal(subpathShare, `${baseUrl}en/repo/astral-sh/uv/#/dev/demo?lang=en`);
+      const subpathRecipient = await openFresh(subpathShare);
+      assert.equal(await subpathRecipient.page.locator('html').getAttribute('lang'), 'en');
+      assert.match(await subpathRecipient.page.locator('h1').innerText(), /@demo/);
+      await subpathRecipient.context.close();
+      await page.click('.lang-switch a:has-text("中文")');
+      assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN');
+      const subpathZhShare = await copyShareLink(page);
+      assert.equal(subpathZhShare, `${baseUrl}en/repo/astral-sh/uv/#/dev/demo?lang=zh`);
+      const subpathZhRecipient = await openFresh(subpathZhShare);
+      assert.equal(await subpathZhRecipient.page.locator('html').getAttribute('lang'), 'zh-CN');
+      assert.match(await subpathZhRecipient.page.locator('h1').innerText(), /@demo/);
+      await subpathZhRecipient.context.close();
+
+      // Legacy old link without lang still opens the Chinese developer profile in a clean context.
+      const legacy = await newPage();
+      await installGithubMocks(legacy.context);
+      await legacy.page.goto(`${baseUrl}#/dev/demo`, { waitUntil: 'networkidle' });
+      await legacy.page.waitForSelector('.dev-profile-card');
+      assert.equal(await legacy.page.locator('html').getAttribute('lang'), 'zh-CN');
+      assert.match(await legacy.page.locator('h1').innerText(), /@demo/);
+      assert.match(await legacy.page.locator('main').innerText(), /Demo User/);
+      await legacy.context.close();
+
       await context.close();
-      pass('developer page regression (mocked GitHub API): renders profile, repo links use static paths, page noindex, language switch reuses data');
+      pass('developer page regression (mocked GitHub API): renders profile, repo links use static paths, page noindex, language switch reuses data, share links keep language/base path/login');
     }
 
     // ---------------------------------------------------------------------

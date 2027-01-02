@@ -193,6 +193,16 @@ export function devHash(username?: string | null): string {
   return `#/dev/${encodeURIComponent(trimmed)}`;
 }
 
+/** Absolute share URL for a developer profile, preserving the active UI language. */
+export function devShareUrl(
+  username: string | null | undefined,
+  lang: Lang,
+  origin: string,
+  pathname: string,
+): string {
+  return `${origin}${pathname}${devHash(username)}?lang=${lang}`;
+}
+
 /** Client-side path navigation helper (noop during SSR/tests without window). */
 export function navigateTo(path: string): void {
   if (typeof window === 'undefined') return;

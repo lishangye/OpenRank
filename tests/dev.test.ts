@@ -33,7 +33,7 @@ import {
   inferTaskPersona,
 } from '../src/lib/devProfile';
 import { matchReposForDeveloper } from '../src/lib/devMatch';
-import { devHash, parseHashRoute } from '../src/lib/routes';
+import { devHash, devShareUrl, parseHashRoute } from '../src/lib/routes';
 import type { HealthInfo, LiveInfo, Repo } from '../src/types';
 
 const NOW = '2026-01-01T00:00:00.000Z';
@@ -238,6 +238,37 @@ test('dev hash routes round-trip landing and profile usernames', () => {
   assert.equal(devHash(null), '#/dev');
   assert.deepEqual(parseHashRoute(devHash('antfu')), { name: 'dev', username: 'antfu' });
   assert.deepEqual(parseHashRoute('#/repo/a/b'), { name: 'repo', owner: 'a', repo: 'b' });
+});
+
+test('dev share URL preserves active language, base path and encoded username', () => {
+  const en = devShareUrl('demo-user', 'en', 'https://lishangye.github.io', '/OpenRank/');
+  assert.equal(en, 'https://lishangye.github.io/OpenRank/#/dev/demo-user?lang=en');
+  const parsedEn = new URL(en);
+  assert.equal(new URLSearchParams(parsedEn.hash.split('?')[1]).get('lang'), 'en');
+  assert.deepEqual(parseHashRoute(parsedEn.hash), { name: 'dev', username: 'demo-user' });
+
+  const zhOnLocalizedPath = devShareUrl(
+    'demo-user',
+    'zh',
+    'https://lishangye.github.io',
+    '/OpenRank/en/repo/astral-sh/uv/',
+  );
+  assert.equal(
+    zhOnLocalizedPath,
+    'https://lishangye.github.io/OpenRank/en/repo/astral-sh/uv/#/dev/demo-user?lang=zh',
+  );
+  assert.deepEqual(parseHashRoute(new URL(zhOnLocalizedPath).hash), {
+    name: 'dev',
+    username: 'demo-user',
+  });
+
+  const encoded = devShareUrl('demo?user#1', 'en', 'https://lishangye.github.io', '/OpenRank/');
+  assert.equal(encoded, 'https://lishangye.github.io/OpenRank/#/dev/demo%3Fuser%231?lang=en');
+  assert.deepEqual(parseHashRoute(new URL(encoded).hash), { name: 'dev', username: 'demo?user#1' });
+
+  const legacy = devHash('demo-user');
+  assert.equal(legacy, '#/dev/demo-user');
+  assert.deepEqual(parseHashRoute(legacy), { name: 'dev', username: 'demo-user' });
 });
 
 test('GitHub login, response normalization and rate-limit helpers are safe', () => {

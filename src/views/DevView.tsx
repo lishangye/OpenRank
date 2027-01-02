@@ -25,7 +25,7 @@ import { matchReposForDeveloper, type DevMatch } from '../lib/devMatch';
 import { DOMAIN_LABELS, DOMAIN_LABELS_EN, formatScore, localizedVerdictLabel } from '../lib/health';
 import { useI18n } from '../lib/i18n';
 import { safeExternalUrl } from '../lib/links';
-import { devHash } from '../lib/routes';
+import { devHash, devShareUrl } from '../lib/routes';
 import { repoPath } from '../lib/site';
 import type { IndexRepo } from '../types';
 
@@ -371,7 +371,12 @@ function DevProfilePanel({ rawUsername, repos }: { rawUsername: string; repos: I
 
   const profileUrl =
     typeof window !== 'undefined' && profile
-      ? `${window.location.origin}${window.location.pathname}${devHash(profile.payload.user.login)}`
+      ? devShareUrl(
+          profile.payload.user.login,
+          lang,
+          window.location.origin,
+          window.location.pathname,
+        )
       : '';
 
   function retry(force = true) {
