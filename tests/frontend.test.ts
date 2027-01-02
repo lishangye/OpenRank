@@ -71,7 +71,7 @@ import { safeExternalUrl } from '../src/lib/links';
 import { compareHash, parseCompareRepos, parseHashRoute, repoHash } from '../src/lib/routes';
 import { computeTrend } from '../src/lib/trend';
 import { buildWatchSnapshot, computeWatchlistChanges } from '../src/lib/watchlist';
-import type { ForecastInfo, HealthInfo, LiveInfo, Repo, RepoMetric } from '../src/types';
+import type { ForecastInfo, HealthInfo, LiveInfo, LiveSummary, Repo, RepoMetric } from '../src/types';
 
 function metric(overrides: Partial<RepoMetric> = {}): RepoMetric {
   return {
@@ -1292,6 +1292,97 @@ test('live status helper and Markdown export include live signals, forecast and 
   const markdownNoData = buildMarkdownReport(noForecast);
   assert.match(markdownNoData, /暂不提供预测：missing_series/);
   assert.doesNotMatch(markdownNoData, /## 实时信号/);
+});
+
+test('live status omits missing or invalid fetch dates without dangling punctuation', () => {
+  const badPunctuation = /— 抓取|fetched —|（）|\(\)|（，|，）|\(,|,\)|抓取，|fetched ,/;
+
+  const valid = getLiveStatus(liveInfo({ archived: true, fetchedAt: '2026-12-25T16:08:47.030Z' }));
+  assert.ok(valid);
+  assert.equal(valid.detail, 'GitHub 实时信号：仓库已归档（2026-12-25 抓取，实时护栏封顶为需谨慎 ≤39 分）');
+  assert.equal(
+    valid.detailEn,
+    'GitHub live signal: repository is archived (fetched 2026-12-25, live guardrail caps score at Caution ≤39)',
+  );
+
+  const summary: LiveSummary = {
+    pushedAt: '2024-01-01T00:00:00.000Z',
+    archived: true,
+    disabled: false,
+    license: null,
+    topics: [],
+    releaseStatus: 'none',
+    latestRelease: null,
+    liveActivity: { status: 'archived', daysSincePush: null, daysSinceRelease: null, activityScore: 0 },
+    flags: [],
+  };
+  const missing = getLiveStatus(summary);
+  assert.ok(missing);
+  assert.equal(missing.key, 'archived');
+  assert.equal(missing.detail, 'GitHub 实时信号：仓库已归档（实时护栏封顶为需谨慎 ≤39 分）');
+  assert.equal(
+    missing.detailEn,
+    'GitHub live signal: repository is archived (live guardrail caps score at Caution ≤39)',
+  );
+  assert.doesNotMatch(missing.detail, badPunctuation);
+  assert.doesNotMatch(missing.detailEn, badPunctuation);
+
+  for (const fetchedAt of ['', 'not-a-date', '2026-02-30T00:00:00.000Z']) {
+    const invalid = getLiveStatus(liveInfo({ archived: true, fetchedAt }));
+    assert.ok(invalid);
+    assert.equal(invalid.detail, missing.detail);
+    assert.equal(invalid.detailEn, missing.detailEn);
+  }
+
+  const disabledValid = getLiveStatus(liveInfo({ disabled: true, fetchedAt: '2026-12-25T16:08:47.030Z' }));
+  assert.ok(disabledValid);
+  assert.equal(disabledValid.key, 'disabled');
+  assert.equal(disabledValid.labelZh, '已禁用');
+  assert.equal(disabledValid.detail, 'GitHub 实时信号：仓库已禁用（2026-12-25 抓取，实时护栏封顶为需谨慎 ≤39 分）');
+  assert.equal(
+    disabledValid.detailEn,
+    'GitHub live signal: repository is disabled (fetched 2026-12-25, live guardrail caps score at Caution ≤39)',
+  );
+
+  const disabledMissing = getLiveStatus({ ...summary, archived: false, disabled: true });
+  assert.ok(disabledMissing);
+  assert.equal(disabledMissing.key, 'disabled');
+  assert.equal(disabledMissing.detail, 'GitHub 实时信号：仓库已禁用（实时护栏封顶为需谨慎 ≤39 分）');
+  assert.equal(
+    disabledMissing.detailEn,
+    'GitHub live signal: repository is disabled (live guardrail caps score at Caution ≤39)',
+  );
+  assert.doesNotMatch(disabledMissing.detail, badPunctuation);
+  assert.doesNotMatch(disabledMissing.detailEn, badPunctuation);
+
+  for (const fetchedAt of ['', 'not-a-date', '2026-02-30T00:00:00.000Z']) {
+    const invalid = getLiveStatus(liveInfo({ disabled: true, fetchedAt }));
+    assert.ok(invalid);
+    assert.equal(invalid.detail, disabledMissing.detail);
+    assert.equal(invalid.detailEn, disabledMissing.detailEn);
+  }
+
+  // Normal active status keeps existing fetch-relative wording when a valid timestamp is present.
+  const active = getLiveStatus(liveInfo({ fetchedAt: '2026-12-24T12:00:00.000Z' }));
+  assert.ok(active);
+  assert.equal(active.key, 'active');
+  assert.match(active.detail, /最近推送于 2026-12-20，距实时抓取 4 天/);
+  assert.match(active.detailEn, /last pushed 2026-12-20, 4 days before the live fetch/);
+
+  // Without a valid fetch date, normal status must not fabricate one or show a fetch placeholder.
+  for (const fetchedAt of ['', 'not-a-date']) {
+    const activeNoFetch = getLiveStatus(
+      liveInfo({
+        fetchedAt,
+        pushedAt: null,
+        liveActivity: { status: 'active', daysSincePush: 4, daysSinceRelease: null, activityScore: 98 },
+      }),
+    );
+    assert.ok(activeNoFetch);
+    assert.equal(activeNoFetch.key, 'active');
+    assert.doesNotMatch(activeNoFetch.detail, /—|抓取/);
+    assert.doesNotMatch(activeNoFetch.detailEn, /—|fetched/);
+  }
 });
 
 test('LiveStatusBadge localizes tooltip detail and labels in EN while keeping ZH', () => {
