@@ -42,6 +42,17 @@ export function daysBetweenIso(laterIso: string, earlierIso: string): number | n
   return liveDayDiff(laterIso, earlierIso);
 }
 
+function validFetchedDate(live: LiveInfo | LiveSummary | null | undefined): string | null {
+  if (!live || !('fetchedAt' in live) || typeof live.fetchedAt !== 'string') return null;
+  const value = live.fetchedAt.trim();
+  if (!value || !Number.isFinite(Date.parse(value))) return null;
+  const date = value.slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const parsed = new Date(`${date}T00:00:00.000Z`);
+  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) return null;
+  return date;
+}
+
 /**
  * Live GitHub activity badge derived from repo.live / liveActivity.
  * Uses live.fetchedAt as the reference time so cached snapshots stay honest.
@@ -52,7 +63,9 @@ export function getLiveStatus(
 ): LiveStatus | null {
   const activity = liveActivity ?? live?.liveActivity ?? null;
   if (!live && !activity) return null;
-  const fetchedDate = live && 'fetchedAt' in live && live.fetchedAt ? live.fetchedAt.slice(0, 10) : '—';
+  const fetchedDate = validFetchedDate(live);
+  const fetchedNoteZh = fetchedDate ? `${fetchedDate} 抓取，` : '';
+  const fetchedNoteEn = fetchedDate ? `fetched ${fetchedDate}, ` : '';
   const pushedDate = live?.pushedAt ? live.pushedAt.slice(0, 10) : null;
   const days =
     activity?.daysSincePush !== undefined && activity?.daysSincePush !== null
@@ -71,8 +84,8 @@ export function getLiveStatus(
       tone: 'risk',
       daysSincePush: days,
       activityScore: activityScore ?? 0,
-      detail: `GitHub 实时信号：仓库已归档（${fetchedDate} 抓取，实时护栏封顶为需谨慎 ≤${GUARDRAILS.archived.capScore} 分）`,
-      detailEn: `GitHub live signal: repository is archived (fetched ${fetchedDate}, live guardrail caps score at Caution ≤${GUARDRAILS.archived.capScore})`,
+      detail: `GitHub 实时信号：仓库已归档（${fetchedNoteZh}实时护栏封顶为需谨慎 ≤${GUARDRAILS.archived.capScore} 分）`,
+      detailEn: `GitHub live signal: repository is archived (${fetchedNoteEn}live guardrail caps score at Caution ≤${GUARDRAILS.archived.capScore})`,
     };
   }
   if (live?.disabled) {
@@ -84,8 +97,8 @@ export function getLiveStatus(
       tone: 'risk',
       daysSincePush: days,
       activityScore: activityScore ?? 0,
-      detail: `GitHub 实时信号：仓库已禁用（${fetchedDate} 抓取，实时护栏封顶为需谨慎 ≤${GUARDRAILS.disabled.capScore} 分）`,
-      detailEn: `GitHub live signal: repository is disabled (fetched ${fetchedDate}, live guardrail caps score at Caution ≤${GUARDRAILS.disabled.capScore})`,
+      detail: `GitHub 实时信号：仓库已禁用（${fetchedNoteZh}实时护栏封顶为需谨慎 ≤${GUARDRAILS.disabled.capScore} 分）`,
+      detailEn: `GitHub live signal: repository is disabled (${fetchedNoteEn}live guardrail caps score at Caution ≤${GUARDRAILS.disabled.capScore})`,
     };
   }
   if (days === null) {
